@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>哈基米工作队 · HaGemi Crew</title>
+  <link rel="icon" href="./assets/logo.png" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --bg2: #0d1323;
+      --card: rgba(15, 23, 42, 0.78);
+      --border: rgba(148, 163, 184, 0.16);
+      --txt: #f1f5f9;
+      --sub: #cbd5e1;
+      --dim: #94a3b8;
+      --accent: #818cf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --glow: rgba(99, 102, 241, 0.25);
+    }
+    html.light {
+      --bg: #f4f7fb;
+      --bg2: #ffffff;
+      --card: rgba(255, 255, 255, 0.9);
+      --border: rgba(15, 23, 42, 0.12);
+      --txt: #0f172a;
+      --sub: #334155;
+      --dim: #64748b;
+      --accent: #4f46e5;
+      --ok: #059669;
+      --warn: #d97706;
+      --glow: rgba(79, 70, 229, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at 18% 10%, var(--glow), transparent 42%),
+                  radial-gradient(circle at 85% 25%, rgba(52, 211, 153, 0.12), transparent 40%),
+                  var(--bg);
+      color: var(--txt);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px 72px; }
+    nav {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(14px);
+      background: rgba(7, 11, 20, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+    html.light nav { background: rgba(244, 247, 251, 0.85); }
+    .nav-in {
+      max-width: 1120px; margin: 0 auto; padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; }
+    .pill {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16); color: var(--accent); border: 1px solid rgba(99, 102, 241, 0.35);
+    }
+    .nav-actions { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--card); color: var(--txt); cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .btn.primary {
+      background: linear-gradient(135deg, #6366f1, #0ea5e9);
+      border-color: transparent; color: #fff;
+    }
+    .hero { text-align: center; padding: 54px 0 36px; }
+    .hero-logo { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 12px 36px var(--glow); margin-bottom: 18px; }
+    .hero h1 { font-size: clamp(28px, 4.5vw, 44px); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px; }
+    .hero p { max-width: 720px; margin: 0 auto 24px; color: var(--sub); font-size: 16px; }
+    .hero-cta { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 32px; }
+    .hero-banner {
+      width: 100%; max-width: 860px; border-radius: 16px;
+      border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+    }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px; margin: 32px 0 48px;
+    }
+    .stat {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; text-align: center;
+    }
+    .stat b { display: block; font-size: 26px; color: var(--ok); margin-bottom: 4px; }
+    .stat span { font-size: 12.5px; color: var(--dim); }
+    h2.sec-title { font-size: 22px; font-weight: 700; margin: 42px 0 16px; display: flex; align-items: center; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .card h3 { font-size: 15.5px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+    .card p { font-size: 13.5px; color: var(--sub); }
+    .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; }
+    .tier {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    }
+    .tier-badge {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-bottom: 8px;
+      background: rgba(99, 102, 241, 0.16); color: var(--accent);
+    }
+    .tier.hot { border-color: rgba(139, 92, 246, 0.55); box-shadow: 0 0 24px rgba(139, 92, 246, 0.14); }
+    .tier.hot .tier-badge { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+    footer {
+      margin-top: 60px; padding-top: 24px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      font-size: 13px; color: var(--dim);
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-in">
+      <div class="brand">
+        <img src="./assets/logo.png" alt="Logo" />
+        <span data-i="brand">哈基米工作队</span>
+        <span class="pill">HAGEMI CREW</span>
+      </div>
+      <div class="nav-actions">
+        <button class="btn" id="btn-lang">中 / EN</button>
+        <button class="btn" id="btn-theme">☾ / ☀</button>
+        <a class="btn primary" href="https://github.com/ClearloveUzi7/stitu-workbench" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <section class="hero">
+      <img class="hero-logo" src="./assets/logo.png" alt="HaGemi Crew" />
+      <h1 data-i="heroTitle">哈基米工作队 · Antigravity 全链路协作与省流工作台</h1>
+      <p data-i="heroSub">将 Google Antigravity 主脑调度与外接高性价比模型、442 位哈基米智囊、四生态 Skills 市场、提示词优化及断点续跑因果回放深度融为一体。</p>
+      <div class="hero-cta">
+        <a class="btn primary" href="https://github.com/ClearloveUzi7/stitu-workbench" target="_blank" rel="noopener" data-i="ctaRepo">查看 GitHub 仓库</a>
+        <a class="btn" href="mailto:adversity_e@proton.me" data-i="ctaMail">📧 反馈与合作</a>
+      </div>
+      <img class="hero-banner" src="./assets/theme-hero.jpg" alt="HaGemi Crew Theme Banner" />
+    </section>
+
+    <section class="stats">
+      <div class="stat"><b>50%–80%</b><span data-i="s1">重度任务主脑额度节省</span></div>
+      <div class="stat"><b>442 + 7</b><span data-i="s2">领域哈基米与跨职能大队</span></div>
+      <div class="stat"><b>5 Tiers</b><span data-i="s3">关闭 → 智能 → 强制 → 双轨 → 无敌约束</span></div>
+      <div class="stat"><b>4 Ecos</b><span data-i="s4">Skills / MCP / Workflows / Tools</span></div>
+    </section>
+
+    <h2 class="sec-title" data-i="modTitle">🧩 六大核心模块</h2>
+    <section class="grid-3">
+      <div class="card"><h3 data-i="m1t">1. 执行控制台</h3><p data-i="m1d">哈基米匹配 → 只读会诊 → 沙箱执行，支持 autoHeal 换模型自愈、🐝 一键生成 /swarm 三段式编排指令与 📌 沉淀避坑规则。</p></div>
+      <div class="card"><h3 data-i="m2t">2. 模型与协作</h3><p data-i="m2d">外接渠道测速与移除不通模型、按系列/前缀分组挂载到 IDE 菜单、13 角色跨渠道容灾、⚡ 一键智能分配模型与智能省流账本。</p></div>
+      <div class="card"><h3 data-i="m3t">3. 哈基米与规则</h3><p data-i="m3d">442 位领域哈基米（含 A/B/C/F 行为纪律评分）× 7 大团队，支持独立多轮会话与 .agy/rules/rules.json 避坑规则注入。</p></div>
+      <div class="card"><h3 data-i="m4t">4. Skills 市场</h3><p data-i="m4d">多源聚合四大生态、S/A/B 评级筛选、弹窗选模型精译、红心收藏、GitHub 自定义导入及全局/项目一键装卸。</p></div>
+      <div class="card"><h3 data-i="m5t">5. 提示词优化</h3><p data-i="m5d">同源内置 Prompt Optimizer + Gemini / Antigravity 特调模板 + 双栏 A/B 对比试跑沙盒，一键送入执行或存为规则。</p></div>
+      <div class="card"><h3 data-i="m6t">6. 保障与回放</h3><p data-i="m6d">内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。</p></div>
+    </section>
+
+    <h2 class="sec-title" data-i="tierTitle">🔥 五档协作强度（PreInvocation 自动派单）</h2>
+    <section class="tiers">
+      <div class="tier"><span class="tier-badge">Tier 0</span><h4 data-i="t0t">协作关闭</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t0d">完全静默，由主会话自行决策。</p></div>
+      <div class="tier"><span class="tier-badge">Tier 1 · Default</span><h4 data-i="t1t">智能按需</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t1d">跳过闲聊，仅复杂任务触发派单提醒。</p></div>
+      <div class="tier"><span class="tier-badge">Tier 2</span><h4 data-i="t2t">每轮强制</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t2d">每轮至少拆出一步外派执行或复核。</p></div>
+      <div class="tier"><span class="tier-badge">Tier 3</span><h4 data-i="t3t">双轨交叉</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t3d">外派执行后再派异构模型/哈基米审计。</p></div>
+      <div class="tier hot"><span class="tier-badge">Tier 4 · Max</span><h4 data-i="t4t">无敌约束</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t4d">主脑只调度与验收，重活全量外派。</p></div>
+    </section>
+
+    <footer>
+      <span data-i="footL">© 2026 HaGemi Crew (哈基米工作队) · Built for Google Antigravity</span>
+      <span>Feedback: <a href="mailto:adversity_e@proton.me" style="color:var(--accent)">adversity_e@proton.me</a></span>
+    </footer>
+  </main>
+
+  <script>
+    const DICT = {
+      zh: {
+        brand: '哈基米工作队',
+        heroTitle: '哈基米工作队 · Antigravity 全链路协作与省流工作台',
+        heroSub: '将 Google Antigravity 主脑调度与外接高性价比模型、442 位哈基米智囊、四生态 Skills 市场、提示词优化及断点续跑因果回放深度融为一体。',
+        ctaRepo: '查看 GitHub 仓库',
+        ctaMail: '📧 反馈与合作',
+        s1: '重度任务主脑额度节省',
+        s2: '领域哈基米与跨职能大队',
+        s3: '关闭 → 智能 → 强制 → 双轨 → 无敌约束',
+        s4: 'Skills / MCP / Workflows / Tools',
+        modTitle: '🧩 六大核心模块',
+        m1t: '1. 执行控制台', m1d: '哈基米匹配 → 只读会诊 → 沙箱执行，支持 autoHeal 换模型自愈、🐝 一键生成 /swarm 三段式编排指令与 📌 沉淀避坑规则。',
+        m2t: '2. 模型与协作', m2d: '外接渠道测速与移除不通模型、按系列/前缀分组挂载到 IDE 菜单、13 角色跨渠道容灾、⚡ 一键智能分配模型与智能省流账本。',
+        m3t: '3. 哈基米与规则', m3d: '442 位领域哈基米（含 A/B/C/F 行为纪律评分）× 7 大团队，支持独立多轮会话与 .agy/rules/rules.json 避坑规则注入。',
+        m4t: '4. Skills 市场', m4d: '多源聚合四大生态、S/A/B 评级筛选、弹窗选模型精译、红心收藏、GitHub 自定义导入及全局/项目一键装卸。',
+        m5t: '5. 提示词优化', m5d: '同源内置 Prompt Optimizer + Gemini / Antigravity 特调模板 + 双栏 A/B 对比试跑沙盒，一键送入执行或存为规则。',
+        m6t: '6. 保障与回放', m6d: '内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。',
+        tierTitle: '🔥 五档协作强度（PreInvocation 自动派单）',
+        t0t: '协作关闭', t0d: '完全静默，由主会话自行决策。',
+        t1t: '智能按需', t1d: '跳过闲聊，仅复杂任务触发派单提醒。',
+        t2t: '每轮强制', t2d: '每轮至少拆出一步外派执行或复核。',
+        t3t: '双轨交叉', t3d: '外派执行后再派异构模型/哈基米审计。',
+        t4t: '无敌约束', t4d: '主脑只调度与验收，重活全量外派。',
+        footL: '© 2026 HaGemi Crew (哈基米工作队) · Built for Google Antigravity'
+      },
+      en: {
+        brand: 'HaGemi Crew',
+        heroTitle: 'HaGemi Crew · Multi-Model Orchestration & Quota-Saving Workbench',
+        heroSub: 'Unifies Google Antigravity orchestration with external cost-effective models, 442 HaGemi specialists, 4-ecosystem Skills Market, Prompt Optimization, and Auto-Resume Causal Replay.',
+        ctaRepo: 'View on GitHub',
+        ctaMail: '📧 Feedback & Contact',
+        s1: 'Primary Quota Saved on Heavy Tasks',
+        s2: 'Domain HaGemi & Cross-Functional Squads',
+        s3: 'OFF -> Smart -> Always -> Dual -> Invincible',
+        s4: 'Skills / MCP / Workflows / Tools',
+        modTitle: '🧩 Six Core Modules',
+        m1t: '1. Execution Cockpit', m1d: 'HaGemi Match -> Read-Only Plan -> Sandbox Execution with autoHeal failover, 🐝 /swarm generator & 📌 Distill Rule.',
+        m2t: '2. Models & Collaboration', m2d: 'Channel speed tests & pruning, grouped IDE menu mounting, 13-role failover, ⚡ Auto-Assign Models & Smart Token Ledger with SVG charts.',
+        m3t: '3. HaGemi & Rules', m3d: '442 specialists (with A/B/C/F discipline grades) × 7 squads, standalone multi-turn chat, and .agy/rules/rules.json guardrails.',
+        m4t: '4. Skills Market', m4d: 'Multi-source 4-ecosystem search, S/A/B grading, model-selected AI translation, favorites, custom GitHub import & local scan.',
+        m5t: '5. Prompt Optimization', m5d: 'Built-in Prompt Optimizer + Gemini/Antigravity presets + side-by-side A/B Test Sandbox with 1-click export.',
+        m6t: '6. Safeguards & Replay', m6d: 'Auto-Resume, post-/compact resume, Safe-Tool Auto-Confirm, Causal Trace Replay & 20 low-level tools.',
+        tierTitle: '🔥 Five-Tier Collaboration Intensity (PreInvocation)',
+        t0t: 'Collab OFF', t0d: 'Silent mode; primary model decides everything.',
+        t1t: 'Smart', t1d: 'Skips casual chat; triggers on complex tasks.',
+        t2t: 'Always', t2d: 'Dispatches >= 1 external step every turn.',
+        t3t: 'Dual-Track', t3d: 'External execution + cross-model/HaGemi audit.',
+        t4t: 'Invincible', t4d: 'Primary only plans & verifies; heavy work offloaded.',
+        footL: '© 2026 HaGemi Crew · Built for Google Antigravity'
+      }
+    };
+    let lang = 'zh';
+    function applyLang(l) {
+      lang = l;
+      document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
+      const d = DICT[l] || DICT.zh;
+      document.querySelectorAll('[data-i]').forEach(el => {
+        const k = el.getAttribute('data-i');
+        if (d[k]) el.textContent = d[k];
+      });
+    }
+    document.getElementById('btn-lang').addEventListener('click', () => applyLang(lang === 'zh' ? 'en' : 'zh'));
+    document.getElementById('btn-theme').addEventListener('click', () => document.documentElement.classList.toggle('light'));
+  </script>
+</body>
+</html>
