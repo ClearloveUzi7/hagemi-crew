@@ -1156,7 +1156,8 @@
       <div class="panel">
         <div class="panel-hdr">
           <div class="panel-title">执行手预设与容灾策略（全部角色矩阵 + 新建角色 + 沙箱与步数设置）</div>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn primary" id="btn-orch-auto-assign-roles" title="根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链">⚡ 一键智能分配模型</button>
             <button class="btn ghost" id="btn-orch-reset-all-breakers">重置全部熔断</button>
             <button class="btn ghost" id="btn-refresh-routing">刷新</button>
           </div>
@@ -2636,6 +2637,8 @@ const PHRASE_EN_MAP = {
     ["2 · 每轮强制", "2 · Always"],
     ["3 · 双轨交叉", "3 · Dual-Track"],
     ["4 · 无敌约束", "4 · Invincible"],
+    ["⚡ 一键智能分配模型", "⚡ Auto-Assign Models"],
+    ["根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链", "Auto-assign primary & cross-provider fallback models per role based on enabled channels and latency"],
     ["● 调度总开关：已开启", "● Routing Master Switch: ON"],
     ["● 调度总开关：已暂停", "● Routing Master Switch: OFF"],
     ["● 派单提醒强化：已开启", "● Dispatch Reminder Boost: ON"],
@@ -4578,6 +4581,96 @@ $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
   await API.orchBreakerResetAll();
   toast('已重置全部渠道熔断器');
   refreshModelsHub();
+});
+$('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
+  const btn = $('#btn-orch-auto-assign-roles');
+  const ost = await API.orchState();
+  const provs = (ost?.config?.providers || []).filter(p => p && p.enabled !== false);
+  const pool = [];
+  for (const p of provs) {
+    const ms = Array.isArray(p.models) && p.models.length ? p.models : (p.defaultModel ? [p.defaultModel] : []);
+    for (const m of ms) {
+      if (!m) continue;
+      const latKey = `${p.id}::${m}`;
+      const lat = window._ORCH_LATENCY_MAP?.[latKey];
+      // 跳过明确测速失败的模型
+      if (lat && lat.ok === false) continue;
+      pool.push({
+        provider: p.id,
+        model: m,
+        ms: lat && typeof lat.ms === 'number' ? lat.ms : (p.defaultModel === m ? 350 : 600),
+        isDefault: p.defaultModel === m,
+      });
+    }
+  }
+  if (!pool.length) {
+    toast('当前没有可用的已启用渠道模型，请先在「模型渠道」添加并启用模型', 'err');
+    return;
+  }
+  const scoreTier = (m) => {
+    const s = String(m).toLowerCase();
+    const isStrong = /(opus|o3|o1|r1|reasoner|thinking|2\.5-pro|gpt-5|gpt-4\.1|sonnet|claude|235b|glm-5|kimi-k2)/.test(s);
+    const isFast = /(flash|mini|haiku|nano|lite|8b|7b|instant|turbo|air)/.test(s);
+    const isBalanced = /(coder|deepseek|qwen|gpt-4o|gemini|glm-4|minimax|sonnet)/.test(s);
+    return { isStrong, isFast, isBalanced };
+  };
+  const pickSorted = (tier) => {
+    return [...pool].sort((a, b) => {
+      const ta = scoreTier(a.model), tb = scoreTier(b.model);
+      const ma = tier === 'strong' ? (ta.isStrong ? 2 : ta.isBalanced ? 1 : 0)
+        : tier === 'fast' ? (ta.isFast ? 2 : ta.isBalanced ? 1 : 0)
+        : (ta.isBalanced ? 2 : ta.isStrong ? 1 : 0);
+      const mb = tier === 'strong' ? (tb.isStrong ? 2 : tb.isBalanced ? 1 : 0)
+        : tier === 'fast' ? (tb.isFast ? 2 : tb.isBalanced ? 1 : 0)
+        : (tb.isBalanced ? 2 : tb.isStrong ? 1 : 0);
+      if (mb !== ma) return mb - ma;
+      if (a.isDefault !== b.isDefault) return b.isDefault ? 1 : -1;
+      return a.ms - b.ms;
+    });
+  };
+  const profiles = ost?.config?.routing?.profiles || {};
+  const roleKeys = Object.keys(profiles);
+  if (!roleKeys.length) {
+    toast('未检测到角色预设列表', 'err');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '分配中…'; }
+  try {
+    let updated = 0;
+    for (const rk of roleKeys) {
+      const rv = profiles[rk] || {};
+      const tier = /(reasoner|architect|reviewer|triager|security)/.test(rk) ? 'strong'
+        : /(fast|bulk-scan|doc-write)/.test(rk) ? 'fast'
+        : 'balanced';
+      const ranked = pickSorted(tier);
+      const primary = ranked[0];
+      // 容灾链优先挑选不同渠道的模型，其次同渠道次优模型，最多 2 个
+      const fbs = [];
+      const diffProv = ranked.filter(x => x.provider !== primary.provider);
+      const sameProv = ranked.filter(x => x.provider === primary.provider && x.model !== primary.model);
+      for (const cand of [...diffProv, ...sameProv]) {
+        if (fbs.length >= 2) break;
+        fbs.push({ provider: cand.provider, model: cand.model });
+      }
+      const effort = tier === 'strong' ? (rv.reasoningEffort || 'high')
+        : tier === 'fast' ? (rv.reasoningEffort || 'low')
+        : (rv.reasoningEffort || 'medium');
+      await API.orchSaveRole({
+        ...rv,
+        key: rk,
+        primary: `${primary.provider}:${primary.model}`,
+        provider: primary.provider,
+        model: primary.model,
+        reasoningEffort: effort,
+        fallbacks: fbs.map(x => `${x.provider}:${x.model}`),
+      });
+      updated++;
+    }
+    toast(`已为 ${updated} 个角色一键智能分配主力与跨渠道容灾模型`);
+    await refreshModelsHub();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键智能分配模型'; }
+  }
 });
 $('#btn-orch-save-settings')?.addEventListener('click', async () => {
   await API.orchSaveSettings({
