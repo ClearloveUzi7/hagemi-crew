@@ -1,0 +1,51 @@
+{
+  "project": "stitu-o-studio",
+  "pluginId": "stitu-o-workbench",
+  "toolPrefix": "so_",
+  "envPrefix": "STITUO_",
+  "logTag": "[stitu-o]",
+  "dataDir": "~/.gemini/stitu-o-studio/",
+  "toolCount": 20,
+  "processModel": "hybrid",
+  "processCount": 3,
+  "cBenefits": ["C4-traceId", "C5-atomic-rollback", "C6-in-process-direct"],
+  "upstreams": [
+    {"id": "azure-orbit", "control": "uncontrolled", "processModel": "subprocess-mcp", "mcpTools": 5, "hotModelSwitch": "F6a通过", "eventExposure": "F6b通过"},
+    {"id": "external-orchestrator", "control": "uncontrolled", "processModel": "subprocess-mcp", "mcpTools": 6, "workerFailureExposure": "F6b通过"},
+    {"id": "agy-agency-agents", "control": "controlled", "processModel": "in-process", "mcpTools": 8, "integration": "module-import", "adapterVerified": true, "adapterTest": "19/19 PASS"},
+    {"id": "auto-continue", "control": "controlled", "processModel": "in-process", "mcpTools": 1, "integration": "module-import"}
+  ],
+  "fuse": {
+    "maxAutoContinuePerRun": 3,
+    "noProgressBackoff": 2,
+    "computeUnitsPerRun": 25,
+    "modelWeights": {"fast": 1, "strong-reasoning": 8},
+    "progressAlgorithm": "multi-dimensional-state-fingerprint",
+    "stages": {
+      "readonly": "check-new-conclusion-or-param-duplication",
+      "write": "check-git-diff-semantic-change + 3-round-hash-set-aba-detection",
+      "errorDedup": "same-stack-2x -> escalate-or-fuse"
+    }
+  },
+  "creativePoint1": {"scopedEscalation": true, "autoDeescalateOnSuccess": true, "contextToNewModel": ["original-task", "latest-diff", "error-stack-only"], "noFullHistory": true},
+  "creativePoint4": {"structuredRules": true, "scopeField": true, "createdAtField": true, "dualStorage": {"general": "~/.gemini/stitu-o-studio/rules/", "project": ".agy/rules/"}},
+  "creativePoint6": {"traceIdTimeline": true, "causalChainView": true, "stepBacktrace": true},
+  "cdpSecurity": {"bind": "127.0.0.1", "tokenAuth": false, "lifecycle": "on-demand-short-lived", "ownership": "instanceId"},
+  "instanceKey": {"workspaceId": "sha256(normalizeCwd(cwd)).slice(0,12)", "instanceId": "workspaceId + pid + nonce", "realSelfPrinciple": "page-nonce-not-unique-id; real-pid-from-OS, CDP-target-from-DevToolsActivePort, cross-verify"},
+  "configs": {"merge": false, "crossReadNoRewrite": true},
+  "autoContinueRedLines": {"whitelist6": "ONCE-only", "fileTerminalGitCredential": "never-auto-confirm", "busMustNotPenetrate": true},
+  "prerequisites": ["F1-hook-coexistence", "F2-tools-list-refetch", "F3-multi-window-process", "F4-junction-symlink-publish", "F5-A-shape-exit-conditions", "F6-uncontrolled-upstream-composability"],
+  "license": {"apache2": 2, "mit": 2, "noticesAggregate": true, "H1b": "passed"},
+  "uiBaseline": {
+    "prototype": "stitu_studio.html",
+    "visualTone": "precision-dark + mission-control-hud",
+    "componentLib": "shadcn-ui + tailwind",
+    "aiComponents": ["tool-ui", "prompt-kit", "assistant-ui", "coss-ui", "tremor", "cmdk"],
+    "iconLib": "lucide",
+    "iconLibSecondary": ["phosphor", "tabler", "lobehub-icons", "dicebear"],
+    "siteRefs": ["lobehub-agent-market", "cherry-studio", "roo-code", "cline", "localagent-ui", "temporal-ui", "langfuse", "trigger-dev", "windmill", "n8n", "dify"],
+    "navModel": "3-perspectives (cockpit-loadout-blackbox)",
+    "microInteractions": ["escalation-visual", "gate-visual-layering", "healthbar-3state-breathing", "zero-friction-precipitate", "user-mentality-nav"],
+    "doc": "docs/UI设计基线.md"
+  }
+}

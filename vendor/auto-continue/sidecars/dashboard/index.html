@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AGY-Auto-Continue 控制台</title>
+<style>
+  :root{--bg:#0f1320;--fg:#e6ecf8;--muted:#8b95a7;--card:#161b2b;--border:#262d40;--primary:#6ea8fe;--ok:#3ddc97;--warn:#f5b544;--err:#ff6b6b;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  :root[data-theme="light"]{--bg:#f6f7fb;--fg:#1a1f2e;--muted:#6b7280;--card:#ffffff;--border:#e3e6ee;--primary:#2563eb;--ok:#059669;--warn:#d97706;--err:#dc2626}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--font)}
+  body{padding:12px}
+  h1{font-size:16px;margin:0 0 4px}
+  h2{font-size:13px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .sub{color:var(--muted);font-size:12px;word-break:break-all}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+  .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}
+  .stat{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+  .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  code,pre{font-family:ui-monospace,Consolas,"SFMono-Regular",monospace;font-size:12px}
+  pre{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;max-height:260px;overflow:auto;margin:0;white-space:pre-wrap;word-break:break-all}
+  .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border)}
+  .pill.on{border-color:var(--ok);color:var(--ok)} .pill.off{border-color:var(--err);color:var(--err)} .pill.loop{border-color:var(--warn);color:var(--warn)} .pill.def{color:var(--muted)}
+  button,select,input[type=number],input[type=text]{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:5px 10px}
+  button{cursor:pointer} button:hover{border-color:var(--primary)} button.danger:hover{border-color:var(--err);color:var(--err)} button.primary{border-color:var(--primary);color:var(--primary)}
+  select,input{padding:4px 8px} input[type=number]{width:110px} input[type=text]{width:100%}
+  label.chk{display:flex;align-items:center;gap:8px;cursor:pointer}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px 18px}
+  .field{display:flex;flex-direction:column;gap:3px}
+  .field small{color:var(--muted);font-size:11px}
+  .field.wide{grid-column:1/-1}
+  textarea{font:12px/1.45 ui-monospace,Consolas,monospace;color:inherit;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:6px 8px;width:100%;min-height:54px;resize:vertical}
+  .toast{position:fixed;bottom:16px;right:16px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  .tabs{display:flex;gap:4px;margin-bottom:10px;border-bottom:1px solid var(--border)}
+  .tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:6px 12px}
+  .tab.active{color:var(--fg);border-bottom-color:var(--primary)}
+  .muted{color:var(--muted)} .empty{color:var(--muted);font-size:13px;padding:8px 0}
+  .hist{font-size:12px;color:var(--muted)} .hist div{padding:1px 0}
+  /* 窄面板：细滚动条，跟应用暗色主题一致 */
+  *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+  ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:4px} ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
+  :root[data-theme="light"]{scrollbar-color:rgba(0,0,0,.25) transparent}
+  :root[data-theme="light"] ::-webkit-scrollbar-thumb{background:rgba(0,0,0,.25)}
+  /* 会话列表：每行一张小卡，不挤成 7 列 */
+  .sess{display:flex;flex-direction:column;gap:8px}
+  .sess-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:8px}
+  .sess-main{min-width:0;flex:1 1 auto}
+  .sess-title{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sess-sub{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sess-side{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+  .sess-side select{padding:3px 6px;font-size:12px}
+  .sess-side button{padding:3px 8px;font-size:12px}
+  .sess-nums{display:flex;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+  .sess-nums .num i{font-style:normal;color:var(--muted);font-size:11px;margin-left:1px}
+  @media (max-width:420px){.sess-row{flex-direction:column;align-items:stretch}.sess-side{justify-content:flex-start}}
+.ac-h{font-size:13px;font-weight:600;margin:2px 0 8px}
+.acsel,.acinp{background:var(--bg);color:inherit;border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px}
+.acinp{flex:1;min-width:160px}
+.acsel{max-width:220px}
+#acSessions .sess-row,#acProjects .sess-row{margin-bottom:8px}
+.acproj{margin-bottom:8px}
+.acproj-head{display:flex;align-items:center;gap:8px;cursor:pointer;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:8px}
+.acproj-head:hover{border-color:var(--primary)}
+.acproj-head .ac-caret{width:16px;text-align:center;color:var(--muted);flex:0 0 auto}
+.acproj-head .ac-name{font-weight:600;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acproj-sess{margin:6px 0 2px 16px;border-left:2px solid var(--border);padding-left:10px}
+.acproj-sess .sess-row{background:transparent;border-color:transparent;padding:6px 8px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div>
+      <h1>AGY-Auto-Continue 控制台</h1>
+      <div class="sub" id="paths">加载中…</div>
+    </div>
+    <div class="row">
+      <span id="statusPill" class="pill def">…</span>
+      <button id="toggleBtn">全局开关</button>
+      <button id="resetStats" class="danger">清零统计</button>
+      <button id="refresh">刷新</button>
+      <button id="langBtn" title="Language / 语言" style="min-width:36px">EN</button>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" data-tab="sessions">会话</button>
+  <button class="tab" data-tab="settings">设置</button>
+  <button class="tab" data-tab="confirm">自动确认</button>
+  <button class="tab" data-tab="log">日志</button>
+</div>
+
+<div id="tab-sessions" class="card">
+  <h2>会话</h2>
+  <div class="row" style="margin-bottom:8px;gap:8px"><span class="muted" style="font-size:12px">搜索：</span><input id="sessSearch" type="text" autocomplete="off" class="acinp" placeholder="标题 / 项目 / ID"></div>
+  <div id="sessions" class="sess"></div>
+  <div class="empty" id="sessionsEmpty">还没有会话记录。遇到一次错误续跑或输入 /auto-continue 命令后会出现在这里。</div>
+  <h2 style="margin-top:14px">最近记录</h2>
+  <div class="hist" id="history"></div>
+</div>
+
+<div id="tab-settings" class="card" hidden>
+  <h2>常规</h2>
+  <div class="grid">
+    <label class="chk"><input type="checkbox" data-k="resumeSilentTurns"> 续跑无输出回合（只有思考）</label>
+    <label class="chk"><input type="checkbox" data-k="resumeCompletedTurns"> 默认会话模式 = 自主循环</label>
+    <label class="chk"><input type="checkbox" data-k="guardTools"> 幂等护栏</label>
+    <label class="chk"><input type="checkbox" data-k="loopGuard"> 循环守卫</label>
+    <label class="chk"><input type="checkbox" data-k="injectSessionHint"> 新会话注入说明</label>
+    <label class="chk"><input type="checkbox" data-k="verbose"> 写日志</label>
+    <label class="field">自主循环轮数上限 (0 不限)<input type="number" data-k="loopMaxIterations" min="0"></label>
+    <label class="field wide">自主循环完成标记（模型单独一行写出时停止）<input type="text" data-k="loopStopMarker" placeholder="<<<TASK COMPLETE>>>"></label>
+  </div>
+  <h2 style="margin-top:14px">重试策略</h2>
+  <div class="grid">
+    <label class="field">宽限期 ms<input type="number" data-k="graceMs" min="0"></label>
+    <label class="field">冷却时间 ms<input type="number" data-k="cooldownMs" min="0"></label>
+    <label class="field">最大连续次数<input type="number" data-k="maxConsecutive" min="1"></label>
+    <label class="field">退避系数<input type="number" data-k="backoffFactor" min="1" step="0.5"></label>
+    <label class="field">最大退避间隔 ms<input type="number" data-k="backoffMaxMs" min="1000"></label>
+    <label class="field">单次钩子等待预算 ms<input type="number" data-k="hookBudgetMs" min="0"></label>
+    <label class="chk"><input type="checkbox" data-k="classify"> 只重试临时性错误</label>
+    <label class="chk"><input type="checkbox" data-k="pauseWhenOffline"> 断网时挂起</label>
+    <label class="field">断网复检间隔 ms<input type="number" data-k="offlineCheckMs" min="1000"></label>
+    <label class="field wide">自定义可重试错误片段（每行一个，子串匹配）<textarea data-k="retryableErrorPatterns" placeholder="Upstream rejected the request as invalid"></textarea></label>
+  </div>
+  <h2 style="margin-top:14px">循环守卫阈值</h2>
+  <div class="grid">
+    <label class="field">同工具同结果连续 N 次<input type="number" data-k="loopToolRepeat" min="2"></label>
+    <label class="field">相同文本连续 N 次<input type="number" data-k="loopRepeatText" min="2"></label>
+    <label class="field">两次提醒间隔步数<input type="number" data-k="loopGuardRewarnAfter" min="1"></label>
+  </div>
+  <h2 style="margin-top:14px">继续文本（占位符 {code} {status} {message} {errorCount} {tool} {result} {marker}）</h2>
+  <div class="grid">
+    <label class="field wide">错误续跑<textarea data-k="continueText"></textarea></label>
+    <label class="field wide">超限续跑<textarea data-k="continueTextMaxTokens"></textarea></label>
+    <label class="field wide">无输出续跑<textarea data-k="continueTextSilent"></textarea></label>
+    <label class="field wide">自主循环续跑<textarea data-k="continueTextLoop"></textarea></label>
+    <label class="field wide">循环守卫提示（工具）<textarea data-k="loopText"></textarea></label>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="save" class="primary">保存设置</button>
+    <button id="discard">放弃修改</button>
+    <button id="resetAll" class="danger">全部恢复默认</button>
+    <span class="muted" id="dirty" style="font-size:12px"></span>
+  </div>
+</div>
+
+<div id="tab-confirm" class="card" hidden>
+  <h2>自动确认</h2>
+  <div class="row" style="margin-bottom:8px">
+    <label class="chk"><input type="checkbox" id="acEnabled"> 总开关：自动确认权限卡</label>
+  </div>
+  <div class="row" style="margin-bottom:10px;gap:16px">
+    <span class="muted" style="font-size:12px">模式</span>
+    <label class="chk"><input type="radio" name="acMode" value="all"> 所有项目区</label>
+    <label class="chk"><input type="radio" name="acMode" value="selected"> 仅勾选（项目 / 会话）</label>
+  </div>
+
+  <div class="ac-tools" style="margin:10px 0 8px">
+    <div class="ac-h">自动放行工具白名单 <span class="muted" style="font-weight:400;font-size:12px">（每行一个工具名；仅 ONCE 临时放行）</span></div>
+    <textarea id="acTools" spellcheck="false" style="width:100%;min-height:104px;font:12px/1.45 ui-monospace,Consolas,monospace" placeholder="manage_task&#10;search_web&#10;update_focus&#10;update_steps&#10;invoke_subagent&#10;send_message"></textarea>
+    <div class="row" style="margin-top:6px;gap:10px;align-items:center">
+      <button id="acToolsSave" class="primary">保存工具白名单</button>
+      <span class="muted" style="font-size:12px">终端 / 文件写入 / Git / hook / 凭据类工具即使填了也会被硬拒绝。</span>
+    </div>
+  </div>
+
+  <div class="ac-h">项目区 <span class="muted" style="font-weight:400;font-size:12px">（点项目名展开其下会话，逐项勾选放行；勾「整项目」= 该项目全部放行）</span></div>
+  <div id="acProjects" class="sess"></div>
+  <div id="acArchivedNote" class="muted" style="font-size:12px;margin:6px 0 0;line-height:1.5"></div>
+
+  <div class="row" id="acSupervisor" style="margin-top:12px"></div>
+  <p id="acSafety" style="color:var(--err);font-size:12px;margin:12px 0 0;line-height:1.6"></p>
+</div>
+
+<div id="tab-log" class="card" hidden>
+  <h2>决策日志（最新在前）</h2>
+  <pre id="log"></pre>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+let S = null, timer = null;
+// ---------- i18n：源文本是中文；非中文系统自动显示英文，右上角按钮可切换并记住 ----------
+const EN = {
+  "搜索：": "Search: ",
+  "仅勾选（项目 / 会话）": "Selected only (projects / sessions)",
+  "自动放行工具白名单": "Auto-approve tool whitelist",
+  "（每行一个工具名；仅 ONCE 临时放行）": "(One tool name per line; approved ONCE only)",
+  "保存工具白名单": "Save tool whitelist",
+  "终端 / 文件写入 / Git / hook / 凭据类工具即使填了也会被硬拒绝。": "Terminal / file-write / Git / hook / credential tools are hard-refused even if listed.",
+  "项目区": "Projects",
+  "（点项目名展开其下会话，逐项勾选放行；勾「整项目」= 该项目全部放行）": "(Click a project name to expand its sessions and tick them one by one; ticking \"Whole project\" approves the whole project.)",
+  "刚刚": "just now",
+  "分钟前": " min ago",
+  "小时前": " h ago",
+  "天前": " d ago",
+  "活动会话": "active sessions",
+  "整项目": "Whole project",
+  "另有 ": "Plus ",
+  " 个已归档项目（无活动会话，不参与自动确认）：": " archived project(s) (no active sessions; not auto-approved):",
+  "（该项目暂无活动会话）": "(No active sessions in this project yet)",
+  "项目已放行": "Project approved",
+  "放行": "Approve",
+  "已忽略危险工具（永不放行）：": "Dangerous tools ignored (never approved):",
+  " 步": " steps",
+  "AGY-Auto-Continue 控制台": "AGY-Auto-Continue Console", "加载中…": "Loading…", "全局开关": "Toggle", "清零统计": "Reset stats", "刷新": "Refresh",
+  "会话": "Sessions", "设置": "Settings", "日志": "Log",
+  "还没有会话记录。遇到一次错误续跑或输入 /auto-continue 命令后会出现在这里。": "No sessions yet. They show up here after the first auto-resume, or after you run /auto-continue.",
+  "最近记录": "Recent events", "常规": "General",
+  "续跑无输出回合（只有思考）": "Resume silent turns (thought-only)", "默认会话模式 = 自主循环": "Default session mode = autonomous loop",
+  "幂等护栏": "Idempotency guard", "循环守卫": "Loop guard", "新会话注入说明": "Inject hint into new sessions", "写日志": "Write decision log",
+  "自主循环轮数上限 (0 不限)": "Loop iteration cap (0 = unlimited)",
+  "自主循环完成标记（模型单独一行写出时停止）": "Loop completion marker (stops once the model writes it on its own line)",
+  "重试策略": "Retry policy", "宽限期 ms": "Grace period (ms)", "冷却时间 ms": "Cooldown (ms)", "最大连续次数": "Max consecutive resumes",
+  "退避系数": "Backoff factor", "最大退避间隔 ms": "Max backoff (ms)", "单次钩子等待预算 ms": "Hook wait budget per run (ms)",
+  "只重试临时性错误": "Only retry transient errors", "断网时挂起": "Pause when offline", "断网复检间隔 ms": "Offline recheck interval (ms)",
+  "自定义可重试错误片段（每行一个，子串匹配）": "Custom retryable error patterns (one per line, substring match)",
+  "循环守卫阈值": "Loop guard thresholds", "同工具同结果连续 N 次": "Same tool + same result N times", "相同文本连续 N 次": "Same text N times",
+  "两次提醒间隔步数": "Steps between warnings",
+  "继续文本（占位符 {code} {status} {message} {errorCount} {tool} {result} {marker}）": "Resume prompts (placeholders {code} {status} {message} {errorCount} {tool} {result} {marker})",
+  "错误续跑": "On error", "超限续跑": "On max tokens", "无输出续跑": "On silent turn", "自主循环续跑": "Autonomous loop", "循环守卫提示（工具）": "Loop guard warning (tool)",
+  "保存设置": "Save", "放弃修改": "Discard changes", "全部恢复默认": "Restore defaults", "决策日志（最新在前）": "Decision log (newest first)",
+  "配置": "Config", "数据": "Data", "运行中": "Running", "已暂停": "Paused", "暂停": "Pause", "启用": "Enable",
+  "跟随默认": "Default", "关闭": "Off", "自主循环": "Autonomous loop",
+  "错误续跑次数": "Error retries", "超限续跑次数": "Max-token retries", "循环轮次": "Loop turns", "跳过永久错误": "Permanent skips", "放弃": "Given up",
+  "断网挂起": "Offline pause", "标记停机": "Marker stop", "轮数上限": "Loop cap",
+  "（无标题）": "(untitled)", "续跑": "resumes", "循环": "loop", "守卫": "guard", "无续跑": "no resumes",
+  "清零本会话计数": "Reset counters for this session", "清零": "Reset", "暂无": "None yet", "（空）": "(empty)",
+  "已切换": "Switched", "有未保存的修改": "Unsaved changes", "已保存": "Saved", "无变化": "No changes", "已还原": "Reverted",
+  "删除 config.json 中的全部覆盖值，恢复默认？": "Remove all overrides from config.json and restore defaults?",
+  "已恢复默认": "Defaults restored", "已启用": "Enabled", "已清零": "Counters reset", "加载失败: ": "Load failed: ",
+  "自动确认": "Auto-confirm",
+  "总开关：自动确认权限卡": "Master switch: auto-confirm permission cards",
+  "模式": "Mode", "所有项目区": "All project areas", "仅勾选项目": "Selected projects only",
+  "待处理": "pending", "自动放行": "Auto-approve",
+  "已连接 Antigravity (CDP)": "Connected to Antigravity (CDP)",
+  "未连接：请确认 Antigravity 用带 --remote-debugging-port=0 的快捷方式启动，并已重启": "Not connected: launch Antigravity from a shortcut that has --remote-debugging-port=0, then restart",
+  "（没有可用的项目区；请确认 Antigravity 已连接）": "(No project areas available. Make sure Antigravity is connected.)",
+  "安全说明：只自动放行上方白名单内的工具，且仅 ONCE；终端 / 文件写入 / Git / hook / 凭据类工具即使写入白名单也会被硬拒绝，永不自动确认。": "Safety: only tools in the whitelist above are auto-approved, and only ONCE. Terminal / file-write / Git / hook / credential tools are hard-denied even if listed, and never auto-confirmed.",
+};
+const MODE = { default: "跟随默认", off: "关闭", loop: "自主循环" };
+const STAT = { errorRetries: "错误续跑次数", maxTokenRetries: "超限续跑次数", loopTurns: "循环轮次", skippedPermanent: "跳过永久错误", givenUp: "放弃", offlineSuspended: "断网挂起", loopStoppedByMarker: "标记停机", loopCapReached: "轮数上限" };
+let LANG = localStorage.getItem("ac_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+const t = (zh) => (LANG === "en" ? (EN[zh] ?? zh) : zh);
+const origText = new WeakMap();
+function applyStatic(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!origText.has(n)) origText.set(n, n.nodeValue);
+    const raw = origText.get(n), key = raw.trim();
+    if (EN[key]) n.nodeValue = LANG === "en" ? raw.replace(key, EN[key]) : raw;
+  }
+  document.title = t("AGY-Auto-Continue 控制台");
+  $("#langBtn").textContent = LANG === "en" ? "中" : "EN";
+}
+$("#langBtn").onclick = () => { LANG = LANG === "en" ? "zh" : "en"; localStorage.setItem("ac_lang", LANG); applyStatic(document.body); if (S) { render(); renderConfirm(); } };
+applyStatic(document.body);
+const TIME_FMT = (t) => { if (!t) return "—"; const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+async function api(p, body) {
+  const r = await fetch(p, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1800); }
+
+function render() {
+  const c = S.config;
+  $("#paths").textContent = `${t("配置")} ${S.configPath} · ${t("数据")} ${S.dataDir}`;
+  const pill = $("#statusPill");
+  pill.textContent = c.enabled ? t("运行中") : t("已暂停");
+  pill.className = "pill " + (c.enabled ? "on" : "off");
+  $("#toggleBtn").textContent = c.enabled ? t("暂停") : t("启用");
+
+  const st = S.stats || {};
+  const keys = ["errorRetries", "maxTokenRetries", "loopTurns", "skippedPermanent", "givenUp", "offlineSuspended"];
+  $("#stats").innerHTML = keys.map((k) => `<div class="stat"><b>${st[k] || 0}</b><span>${t(STAT[k])}</span></div>`).join("");
+
+  const tb = $("#sessions"); const hist = [];
+  const kw = (($("#sessSearch") && $("#sessSearch").value) || "").trim().toLowerCase();
+  let sessList = S.sessions || [];
+  if (kw) sessList = sessList.filter((s) => String(s.title || "").toLowerCase().includes(kw) || String(s.preview || "").toLowerCase().includes(kw) || String(s.projectName || "").toLowerCase().includes(kw) || String(s.id || "").toLowerCase().includes(kw));
+  tb.innerHTML = sessList.map((s) => {
+    (s.history || []).forEach((h) => hist.push(`<div>${TIME_FMT(h.t).slice(5)} · ${esc(h.event)} ${esc(h.detail || "")}</div>`));
+    const cls = s.mode === "off" ? "off" : s.mode === "loop" ? "loop" : "def";
+    let name;
+    if (s.title && s.title.trim()) name = esc(s.title.trim());
+    else if (s.preview && s.preview.trim()) name = esc(s.preview.trim());
+    else name = `<span class="muted">${t("（无标题）")}</span>`;
+    const meta = [];
+    if (s.projectName) meta.push(esc(s.projectName));
+    meta.push(`<code>${esc(String(s.id).slice(0, 8))}</code>`);
+    meta.push(TIME_FMT(s.lastContinueAt));
+    if (s.steps) meta.push(s.steps + t(" 步"));
+    const nums = [[s.count, "续跑"], [s.loopCount, "循环"], [s.loopWarnings, "守卫"]].filter(([v]) => v > 0).map(([v, l]) => `<span class="num">${v} <i>${t(l)}</i></span>`).join("") || `<span class="muted" style="font-size:12px">${t("无续跑")}</span>`;
+    return `<div class="sess-row">
+      <div class="sess-main">
+        <div class="sess-title" title="${esc(s.id)}">${name}</div>
+        <div class="sess-sub">${meta.join(" · ")}</div>
+      </div>
+      <div class="sess-side">
+        <span class="pill ${cls}">${t(MODE[s.mode] || s.mode)}</span>
+        <select data-mode="${esc(s.id)}">
+          ${Object.entries(MODE).map(([k, v]) => `<option value="${k}" ${k === s.mode ? "selected" : ""}>${t(v)}</option>`).join("")}</select>
+        <div class="sess-nums">${nums}</div>
+        <button data-reset="${esc(s.id)}" title="${t("清零本会话计数")}">${t("清零")}</button>
+      </div>
+    </div>`;
+  }).join("");
+  $("#sessionsEmpty").hidden = sessList.length > 0;
+  $("#history").innerHTML = hist.join("") || `<span class="muted">${t("暂无")}</span>`;
+  $("#log").textContent = (S.log || []).join("\n") || t("（空）");
+  $$("[data-mode]").forEach((el) => el.onchange = () => api("/api/mode", { conversationId: el.dataset.mode, mode: el.value }).then((j) => { S = j.state; render(); toast(t("已切换")); }).catch((e) => toast(e.message)));
+  $$("[data-reset]").forEach((el) => el.onclick = () => api("/api/session/reset", { conversationId: el.dataset.reset }).then((j) => { S = j.state; render(); }).catch((e) => toast(e.message)));
+}
+
+function fillForm() {
+  const c = S.config;
+  $$("[data-k]").forEach((el) => {
+    const k = el.dataset.k;
+    if (el.type === "checkbox") el.checked = !!c[k]; else el.value = c[k] ?? "";
+  });
+  $("#dirty").textContent = "";
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m])); }
+
+async function refresh() { S = await api("/api/state"); render(); fillForm(); renderConfirm(); }
+
+// ---------- 自动确认（项目区折叠 → 会话逐项勾选） ----------
+let AC = { projects: [], allProjects: [], pending: [], supervisor: { connected: false }, error: null };
+let ACExpanded = new Set();   // 已展开的项目 id
+let ACProjSess = {};          // projectId -> 会话数组（null = 加载中）
+function normUri(u) { return String(u || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(); }
+function projPending(p) { const set = new Set((p.folderUris || []).map(normUri)); return (AC.pending || []).filter((x) => x.folder && set.has(normUri(x.folder))).length; }
+function projChecked(p) { const sel = new Set(((S && S.config && S.config.autoConfirmProjects) || []).map(normUri)); return (p.folderUris || []).some((u) => sel.has(normUri(u))); }
+function sessChecked(id) { return ((S && S.config && S.config.autoConfirmSessions) || []).indexOf(id) !== -1; }
+function relTime(sec) {
+  if (!sec) return "";
+  const d = Date.now() / 1000 - sec;
+  if (d < 60) return t("刚刚");
+  if (d < 3600) return Math.floor(d / 60) + t("分钟前");
+  if (d < 86400) return Math.floor(d / 3600) + t("小时前");
+  return Math.floor(d / 86400) + t("天前");
+}
+function renderConfirm() {
+  if (!S) return;
+  const c = S.config || {};
+  const en = $("#acEnabled"); if (en) en.checked = c.autoConfirm !== false;
+  const mode = c.autoConfirmMode === "all" ? "all" : "selected";
+  $$('input[name="acMode"]').forEach((el) => { el.checked = el.value === mode; });
+  const toolsEl = $("#acTools"); if (toolsEl && document.activeElement !== toolsEl) toolsEl.value = String(c.autoConfirmTools || "");
+  const box = $("#acProjects");
+  const projs = AC.projects || [];
+  if (!projs.length) {
+    box.innerHTML = `<div class="empty">${esc(AC.error || t("（没有可用的项目区；请确认 Antigravity 已连接）"))}</div>`;
+  } else {
+    box.innerHTML = projs.map((p) => {
+      const checked = projChecked(p);
+      const cnt = projPending(p);
+      const open = ACExpanded.has(p.id);
+      const acnt = (p.active != null ? p.active : "");
+      return `<div class="acproj">
+        <div class="acproj-head" data-actoggle="${esc(p.id)}">
+          <span class="ac-caret">${open ? "▾" : "▸"}</span>
+          <span class="ac-name">${esc(p.name || p.id || "")} ${acnt !== "" ? `<span class="muted" style="font-weight:400;font-size:12px">· ${acnt} ${t("活动会话")}</span>` : ""}</span>
+          ${cnt > 0 ? `<span class="pill loop">${cnt} ${t("待处理")}</span>` : ""}
+          <label class="chk" onclick="event.stopPropagation()"><input type="checkbox" data-acproj="${esc(p.id)}" ${checked ? "checked" : ""}> ${t("整项目")}</label>
+        </div>
+        <div class="acproj-sess" data-acpbody="${esc(p.id)}" ${open ? "" : "hidden"}></div>
+      </div>`;
+    }).join("");
+    $$("[data-actoggle]").forEach((el) => { el.onclick = () => {
+      const id = el.dataset.actoggle;
+      if (ACExpanded.has(id)) ACExpanded.delete(id);
+      else { ACExpanded.add(id); if (ACProjSess[id] == null) loadProjectSessions(id); }
+      renderConfirm();
+    }; });
+    $$("[data-acproj]").forEach((el) => { el.onchange = () => toggleProject(el.dataset.acproj, el.checked).catch((e) => toast(e.message)); });
+    for (const id of ACExpanded) renderProjectSessions(id);
+  }
+  const arch = (AC.allProjects || []).filter((p) => p.visible === false);
+  const note = $("#acArchivedNote");
+  if (note) note.textContent = arch.length
+    ? t("另有 ") + arch.length + t(" 个已归档项目（无活动会话，不参与自动确认）：") + arch.map((p) => p.name).join("、")
+    : "";
+  const safety = $("#acSafety"); if (safety) safety.textContent = "⚠ " + t("安全说明：只自动放行上方白名单内的工具，且仅 ONCE；终端 / 文件写入 / Git / hook / 凭据类工具即使写入白名单也会被硬拒绝，永不自动确认。");
+  const sup = $("#acSupervisor");
+  const conn = AC.supervisor && AC.supervisor.connected;
+  sup.innerHTML = conn
+    ? `<span class="pill on">● ${t("已连接 Antigravity (CDP)")}</span>`
+    : `<span class="pill off">● ${t("未连接：请确认 Antigravity 用带 --remote-debugging-port=0 的快捷方式启动，并已重启")}</span>`;
+}
+async function loadProjectSessions(pid) {
+  ACProjSess[pid] = null;
+  renderProjectSessions(pid);
+  try {
+    const r = await api("/api/sessions?projectId=" + encodeURIComponent(pid) + "&limit=500");
+    ACProjSess[pid] = (r && r.sessions) || [];
+  } catch (e) { ACProjSess[pid] = []; }
+  renderProjectSessions(pid);
+}
+function renderProjectSessions(pid) {
+  const body = document.querySelector(`[data-acpbody="${pid}"]`); if (!body) return;
+  const proj = (AC.projects || []).find((p) => p.id === pid) || {};
+  const inherited = projChecked(proj);
+  const list = ACProjSess[pid];
+  if (list == null) { body.innerHTML = `<div class="empty">${t("加载中…")}</div>`; return; }
+  if (!list.length) { body.innerHTML = `<div class="empty">${t("（该项目暂无活动会话）")}</div>`; return; }
+  body.innerHTML = list.map((s) => {
+    const checked = sessChecked(s.id);
+    const label = (s.title && s.title.trim()) ? esc(s.title.trim()) : `<span class="muted">${esc(s.projectName || "") || t("（无标题）")}</span>`;
+    return `<div class="sess-row">
+      <div class="sess-main">
+        <div class="sess-title" title="${esc(s.id)}">${label}</div>
+        <div class="sess-sub"><code>${esc(String(s.id).slice(0, 8))}</code> <span class="muted">· ${esc(relTime(s.lastModified))}</span></div>
+      </div>
+      <div class="sess-side">
+        ${inherited ? `<span class="pill on" style="font-size:11px">${t("项目已放行")}</span>` : ""}
+        <label class="chk"><input type="checkbox" data-acsess="${esc(s.id)}" ${checked ? "checked" : ""}> ${t("放行")}</label>
+      </div>
+    </div>`;
+  }).join("");
+  body.querySelectorAll("[data-acsess]").forEach((el) => { el.onchange = () => toggleSession(el.dataset.acsess, el.checked).catch((e) => toast(e.message)); });
+}
+async function loadConfirmProjects() {
+  try {
+    const r = await api("/api/projects");
+    AC = { projects: r.projects || [], allProjects: r.allProjects || [], pending: r.pending || [], supervisor: r.supervisor || { connected: false }, error: r.error || null };
+  } catch (e) {
+    AC = { projects: [], allProjects: [], pending: [], supervisor: { connected: false }, error: e.message };
+  }
+  renderConfirm();
+}
+async function saveAutoConfirm(patch) {
+  if (!S) return;
+  const c = S.config || {};
+  const body = {
+    autoConfirm: c.autoConfirm !== false,
+    autoConfirmMode: c.autoConfirmMode === "all" ? "all" : "selected",
+    autoConfirmProjects: Array.isArray(c.autoConfirmProjects) ? c.autoConfirmProjects.slice() : [],
+    autoConfirmSessions: Array.isArray(c.autoConfirmSessions) ? c.autoConfirmSessions.slice() : [],
+    ...patch,
+  };
+  try {
+    const j = await api("/api/config", body);
+    S = j.state; render(); renderConfirm();
+    toast(j.changed ? t("已保存") : t("无变化"));
+  } catch (e) { toast(e.message); renderConfirm(); }
+}
+async function toggleProject(id, checked) {
+  const p = (AC.projects || []).find((x) => x.id === id);
+  if (!p || !S) return;
+  const cur = Array.isArray(S.config.autoConfirmProjects) ? S.config.autoConfirmProjects.slice() : [];
+  const targets = new Set((p.folderUris || []).map(normUri));
+  let next;
+  if (checked) {
+    next = cur.slice();
+    for (const u of (p.folderUris || [])) { if (!next.some((x) => normUri(x) === normUri(u))) next.push(u); }
+  } else {
+    next = cur.filter((u) => !targets.has(normUri(u)));
+  }
+  await saveAutoConfirm({ autoConfirmProjects: next });
+}
+async function toggleSession(id, checked) {
+  if (!S) return;
+  const cur = Array.isArray(S.config.autoConfirmSessions) ? S.config.autoConfirmSessions.slice() : [];
+  let next;
+  if (checked) { next = cur.slice(); if (next.indexOf(id) === -1) next.push(id); }
+  else { next = cur.filter((x) => x !== id); }
+  await saveAutoConfirm({ autoConfirmSessions: next });
+}
+$("#acEnabled").addEventListener("change", () => saveAutoConfirm({ autoConfirm: $("#acEnabled").checked }));
+$$('input[name="acMode"]').forEach((el) => el.addEventListener("change", () => saveAutoConfirm({ autoConfirmMode: el.value })));
+
+// 工具白名单编辑器：保存到 autoConfirmTools；危险工具客户端提示将被忽略（服务端/放行器再硬拒一次）
+const AC_DENY_RE = /^(run_|write_|edit_|replace_|multi_replace_|apply_|delete_|remove_|create_|move_|rename_|git|bash|shell|powershell|pwsh|terminal|exec|credential|secret|password|token|hook)/i;
+function acToolsRejected(text) { const out = []; String(text || "").split(/[\r\n,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean).forEach((x) => { if (AC_DENY_RE.test(x)) out.push(x); }); return out; }
+(() => { const btn = $("#acToolsSave"); if (!btn) return; btn.onclick = async () => { const v = $("#acTools").value; const rej = acToolsRejected(v); await saveAutoConfirm({ autoConfirmTools: v }); if (rej.length) toast(t("已忽略危险工具（永不放行）：") + rej.join("、")); }; })();
+(() => { const el = $("#sessSearch"); if (!el) return; let tm; el.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => render(), 200); }); })();
+
+
+$$(".tab").forEach((b) => b.onclick = () => {
+  $$(".tab").forEach((x) => x.classList.toggle("active", x === b));
+  ["sessions", "settings", "confirm", "log"].forEach((t) => $("#tab-" + t).hidden = t !== b.dataset.tab);
+  if (b.dataset.tab === "confirm") loadConfirmProjects().catch(() => {});
+});
+$$("[data-k]").forEach((el) => el.addEventListener("input", () => { $("#dirty").textContent = t("有未保存的修改"); }));
+$("#save").onclick = async () => {
+  const patch = {};
+  $$("[data-k]").forEach((el) => { const k = el.dataset.k; patch[k] = el.type === "checkbox" ? el.checked : (typeof S.config[k] === "number" ? Number(el.value) : el.value); });
+  try { const j = await api("/api/config", patch); S = j.state; render(); fillForm(); toast(j.changed ? t("已保存") : t("无变化")); } catch (e) { toast(e.message); }
+};
+$("#discard").onclick = () => { fillForm(); toast(t("已还原")); };
+$("#resetAll").onclick = async () => { if (!confirm(t("删除 config.json 中的全部覆盖值，恢复默认？"))) return; const j = await api("/api/config/reset", {}); S = j.state; render(); fillForm(); toast(t("已恢复默认")); };
+$("#toggleBtn").onclick = async () => { const j = await api("/api/toggle", {}); S = j.state; render(); toast(S.config.enabled ? t("已启用") : t("已暂停")); };
+$("#resetStats").onclick = async () => { const j = await api("/api/stats/reset", {}); S = j.state; render(); toast(t("已清零")); };
+$("#refresh").onclick = () => refresh().catch((e) => toast(e.message));
+
+refresh().catch((e) => toast(t("加载失败: ") + e.message));
+loadConfirmProjects().catch(() => {});
+timer = setInterval(() => {
+  if ($("#tab-settings").hidden) refresh().catch(() => {});
+  if (!$("#tab-confirm").hidden) loadConfirmProjects().catch(() => {});
+}, 5000);
+</script>
+</body>
+</html>

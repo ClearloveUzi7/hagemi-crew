@@ -1,0 +1,11 @@
+{
+  "name": "antigravity-azure-orbit",
+  "version": "1.2.4",
+  "description": "苍蓝星轨 (Azure Orbit) — Native primary model injector and sidecar console for Google Antigravity",
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@electron/asar": "^3.2.18",
+    "typescript": "^5.7.3"
+  }
+}

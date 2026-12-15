@@ -1,0 +1,1504 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>思图工作台 · Stitu Studio — 多工具编排控制台原型</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-canvas: #09090b;
+      --bg-panel: #111114;
+      --bg-card: #16161a;
+      --bg-elevated: #1c1c22;
+      --border-subtle: #27272a;
+      --border-strong: #3f3f46;
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+    }
+    html:not(.dark) {
+      --bg-canvas: #f8fafc;
+      --bg-panel: #ffffff;
+      --bg-card: #ffffff;
+      --bg-elevated: #f1f5f9;
+      --border-subtle: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+    }
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .surface-panel { background-color: var(--bg-panel); border-color: var(--border-subtle); }
+    .surface-card { background-color: var(--bg-card); border-color: var(--border-subtle); }
+    .surface-elevated { background-color: var(--bg-elevated); border-color: var(--border-subtle); }
+    .text-main { color: var(--text-primary); }
+    .text-sub { color: var(--text-secondary); }
+    .text-dim { color: var(--text-muted); }
+    .border-base { border-color: var(--border-subtle); }
+    .border-hi { border-color: var(--border-strong); }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(113, 113, 122, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(113, 113, 122, 0.6); }
+
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.35); }
+      50% { box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12); }
+    }
+    .escalate-pulse { animation: pulse-border 1.8s ease-in-out infinite; }
+
+    @keyframes fuse-glow {
+      0%, 100% { box-shadow: inset 0 -2px 0 0 #ef4444; }
+      50% { box-shadow: inset 0 -2px 10px 0 rgba(239, 68, 68, 0.65); }
+    }
+    .fused-bar { animation: fuse-glow 1.5s ease-in-out infinite; }
+
+    .dot-grid {
+      background-image: radial-gradient(rgba(113, 113, 122, 0.18) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col select-none antialiased">
+
+  <!-- TOP TELEMETRY BAR (自治健康度顶栏) -->
+  <header id="top-bar" class="h-12 shrink-0 surface-panel border-b flex items-center justify-between px-3 gap-2 z-30 transition-colors">
+    <!-- Left: Brand + Mobile Nav + Scenario Preset Switcher -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="btn-mobile-menu" class="lg:hidden p-1.5 rounded-md hover:bg-zinc-500/10 text-sub" title="切换侧栏">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="w-6 h-6 rounded-md bg-gradient-to-br from-sky-400 via-indigo-500 to-violet-500 flex items-center justify-center shadow-sm">
+          <i data-lucide="orbit" class="w-3.5 h-3.5 text-white"></i>
+        </div>
+        <span class="font-semibold text-sm tracking-tight hidden sm:inline">思图工作台</span>
+        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-500/15 text-sub border border-base hidden md:inline">v5</span>
+      </div>
+
+      <div class="h-4 w-px bg-zinc-500/20 hidden sm:block"></div>
+
+      <!-- Scenario Selector -->
+      <div class="relative flex items-center">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-violet-400 absolute left-2.5 pointer-events-none"></i>
+        <select id="top-scenario-select" class="text-xs font-medium pl-7 pr-7 py-1.5 rounded-md surface-elevated border border-base text-main focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer">
+          <option value="frontend">前端精修模式</option>
+          <option value="refactor">大型重构模式</option>
+          <option value="debug">极限排错模式</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Center: Live Telemetry Pills -->
+    <div class="hidden md:flex items-center gap-2">
+      <!-- Model Pill (苍蓝星轨) -->
+      <div id="pill-model" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-sky-500/30 bg-sky-500/10 text-xs transition-all">
+        <span id="pill-model-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+        <span class="text-sky-400 font-medium">星轨</span>
+        <span id="pill-model-name" class="font-mono text-[11px] text-main">Gemini 2.5 Flash</span>
+        <span id="pill-escalate-badge" class="hidden text-[10px] font-mono px-1.5 py-0.2 rounded bg-sky-500 text-white font-semibold">换脑×1</span>
+      </div>
+
+      <!-- Auto-continue Counter -->
+      <div id="pill-autocontinue" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-base surface-elevated text-xs tabular-nums">
+        <i data-lucide="repeat" class="w-3 h-3 text-emerald-400"></i>
+        <span class="text-sub">续跑</span>
+        <span id="pill-ac-val" class="font-mono font-semibold text-emerald-400">1/3</span>
+      </div>
+
+      <!-- Compute Units Progress -->
+      <div class="flex items-center gap-2 px-2.5 py-1 rounded-full border border-base surface-elevated text-xs tabular-nums" title="算力积分预算（替代易失真的美元估算）">
+        <i data-lucide="gauge" class="w-3 h-3 text-indigo-400"></i>
+        <span class="text-sub">算力</span>
+        <div class="w-16 h-1.5 rounded-full bg-zinc-500/20 overflow-hidden">
+          <div id="pill-cu-bar" class="h-full bg-indigo-400 transition-all duration-300" style="width: 30%"></div>
+        </div>
+        <span id="pill-cu-val" class="font-mono text-[11px] text-main">9/30 CU</span>
+      </div>
+    </div>
+
+    <!-- Right: Cmd+K + Theme + Kill Switch -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-cmdk" class="flex items-center gap-1.5 px-2 py-1.5 rounded-md surface-elevated border border-base text-xs text-sub hover:text-main hover:border-hi transition-colors" title="全局命令面板 (Ctrl+K)">
+        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+        <span class="hidden xl:inline">命令 / 442 专家</span>
+        <kbd class="font-mono text-[10px] px-1 rounded bg-zinc-500/15 border border-base hidden sm:inline">⌘K</kbd>
+      </button>
+
+      <button id="btn-theme" class="p-1.5 rounded-md surface-elevated border border-base text-sub hover:text-main transition-colors" title="切换深色/浅色主题">
+        <i id="icon-theme" data-lucide="sun" class="w-3.5 h-3.5"></i>
+      </button>
+
+      <button id="btn-fuse-toggle" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-all bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-400">
+        <i id="icon-fuse" data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+        <span id="label-fuse" class="hidden sm:inline">护栏正常</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- FUSED ALERT BANNER (Hidden unless bus.fused == true) -->
+  <div id="fused-banner" class="hidden shrink-0 bg-rose-500/15 border-b border-rose-500/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex items-center gap-2 text-rose-400 font-medium">
+      <i data-lucide="octagon-alert" class="w-4 h-4 shrink-0"></i>
+      <span id="fused-reason">B27 跨轮次熔断已触发：auto-continue 连续无进展 2 次且达到续跑上限 (3/3)，已停止注入续跑提示并切回人工接管。</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btn-inspect-fuse" class="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition-colors">定位报错节点</button>
+      <button id="btn-reset-fuse" class="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-600 text-white font-medium transition-colors">解除熔断并人工接管</button>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE BODY -->
+  <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+    <!-- LEFT SIDEBAR (导航 + 四上游状态) -->
+    <aside id="left-sidebar" class="w-56 shrink-0 surface-panel border-r flex flex-col justify-between z-20 transition-transform duration-200 max-lg:fixed max-lg:inset-y-12 max-lg:left-0 max-lg:-translate-x-full max-lg:shadow-2xl">
+      <div class="p-2.5 space-y-4 overflow-y-auto">
+        <!-- Main Navigation (3 Mental-Model Perspectives) -->
+        <div>
+          <div class="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-dim">工作台视角</div>
+          <nav class="space-y-0.5" id="main-nav">
+            <button data-view="cockpit" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium transition-colors bg-sky-500/12 text-sky-400 border border-sky-500/25">
+              <span class="flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4"></i>驾驶舱 · Run</span>
+              <span id="badge-gate-count" class="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400">1 闸门</span>
+            </button>
+            <button data-view="loadout" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium text-sub hover:text-main hover:bg-zinc-500/10 border border-transparent transition-colors">
+              <span class="flex items-center gap-2"><i data-lucide="layers" class="w-4 h-4"></i>装备库 · 预设/专家</span>
+              <span class="text-[10px] font-mono text-dim">442</span>
+            </button>
+            <button data-view="blackbox" class="nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium text-sub hover:text-main hover:bg-zinc-500/10 border border-transparent transition-colors">
+              <span class="flex items-center gap-2"><i data-lucide="git-branch" class="w-4 h-4"></i>黑匣子 · Trace/规则</span>
+              <span id="badge-rule-count" class="text-[10px] font-mono text-dim">3 规则</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Active Workspace Context -->
+        <div class="px-2 py-2.5 rounded-lg surface-elevated border border-base space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] text-dim">
+            <span>双 Key 隔离实例</span>
+            <span class="text-emerald-400 font-mono">● ISOLATED</span>
+          </div>
+          <div class="font-mono text-[11px] text-main truncate" title="E:\反重力工作区\思图工作台">ws_8a4f2c19e0b3</div>
+          <div class="flex items-center justify-between text-[10px] font-mono text-dim">
+            <span>PID: 18492</span>
+            <span>127.0.0.1:49210</span>
+          </div>
+        </div>
+
+        <!-- Mounted Experts Quick List -->
+        <div>
+          <div class="px-2 pb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-dim">
+            <span>已挂载专家</span>
+            <span id="sidebar-expert-count" class="font-mono">2</span>
+          </div>
+          <div id="sidebar-experts" class="space-y-1"></div>
+        </div>
+      </div>
+
+      <!-- Bottom: 4-Upstream Hybrid Architecture Health -->
+      <div class="p-2.5 border-t border-base space-y-1.5 bg-zinc-500/5">
+        <div class="text-[10px] font-semibold uppercase tracking-wider text-dim flex items-center justify-between">
+          <span>四上游连接面</span>
+          <span class="font-mono text-[9px] text-sky-400">Hybrid</span>
+        </div>
+        <div class="space-y-1 text-[11px]">
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-sub"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>苍蓝星轨</span>
+            <span class="font-mono text-[10px] text-dim">MCP · 18ms</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-sub"><span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>苍蓝协奏台</span>
+            <span class="font-mono text-[10px] text-dim">MCP · 24ms</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-sub"><span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span>专家工作台</span>
+            <span class="font-mono text-[10px] text-emerald-400">直调 · 1ms</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-sub"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>auto-continue</span>
+            <span class="font-mono text-[10px] text-emerald-400">直调 · 1ms</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER MAIN WORKSPACE -->
+    <main class="flex-1 min-w-0 overflow-y-auto dot-grid p-4 lg:p-6">
+
+      <!-- ==================== VIEW 1: 驾驶舱 (COCKPIT) ==================== -->
+      <section id="view-cockpit" class="max-w-4xl mx-auto space-y-5">
+        <!-- Header & Interactive Simulation Bar -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-semibold tracking-tight">无人值守专家流水线</h1>
+              <span class="font-mono text-[11px] px-2 py-0.5 rounded surface-elevated border border-base text-sub">trace_9f82a1c4</span>
+            </div>
+            <p class="text-xs text-sub mt-0.5">只读分析阶段由 auto-continue 自动推进，精准停靠在高危红线等待人工一键放行。</p>
+          </div>
+          <button id="btn-toggle-inspector" class="self-start sm:self-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-md surface-card border border-base text-xs text-sub hover:text-main transition-colors">
+            <i data-lucide="panel-right" class="w-3.5 h-3.5"></i>
+            <span>检视抽屉</span>
+          </button>
+        </div>
+
+        <!-- Interactive Demo Controls (让用户亲手点出 5 个创意点) -->
+        <div class="surface-card border rounded-xl p-3 flex flex-wrap items-center gap-2 shadow-sm">
+          <span class="text-[11px] font-medium text-dim mr-1 flex items-center gap-1">
+            <i data-lucide="flask-conical" class="w-3.5 h-3.5 text-sky-400"></i>交互模拟：
+          </span>
+          <button id="sim-escalate" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition-colors">
+            <i data-lucide="zap" class="w-3.5 h-3.5"></i>模拟 Worker 失败→自动换脑
+          </button>
+          <button id="sim-advance" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/25 transition-colors">
+            <i data-lucide="play" class="w-3.5 h-3.5"></i>推进至下一阶段
+          </button>
+          <button id="sim-fuse" class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 transition-colors">
+            <i data-lucide="flame" class="w-3.5 h-3.5"></i>模拟死循环→触发 B27 熔断
+          </button>
+          <button id="sim-reset" class="ml-auto flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs text-sub hover:text-main hover:bg-zinc-500/10 transition-colors">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>重置演示
+          </button>
+        </div>
+
+        <!-- Parallel Worker Mini-Swimlane (Temporal-inspired) -->
+        <div class="surface-card border rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium flex items-center gap-1.5">
+              <i data-lucide="cpu" class="w-3.5 h-3.5 text-indigo-400"></i>
+              苍蓝协奏台 · 并发 Worker 泳道
+            </span>
+            <span id="worker-strategy-label" class="font-mono text-[11px] text-dim">策略: 单 Worker 精修</span>
+          </div>
+          <div id="worker-swimlanes" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Vertical Stepper Pipeline -->
+        <div id="pipeline-list" class="space-y-3 relative"></div>
+      </section>
+
+      <!-- ==================== VIEW 2: 装备库 (LOADOUT) ==================== -->
+      <section id="view-loadout" class="hidden max-w-4xl mx-auto space-y-6">
+        <div>
+          <h1 class="text-base font-semibold tracking-tight">一键场景预设 · 四家联动</h1>
+          <p class="text-xs text-sub mt-0.5">替代分别配置 4 个插件的摩擦，一键同步星轨模型、协奏台并发、专家挂载与 auto-continue 策略。</p>
+        </div>
+
+        <!-- Scenario Preset Cards -->
+        <div id="scenario-cards" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+
+        <!-- 442 Experts Browser (LobeHub-inspired) -->
+        <div class="space-y-3 pt-2">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold flex items-center gap-2">
+                专家工作台
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 border border-violet-500/30">442 角色库</span>
+              </h2>
+              <p class="text-xs text-sub">只读引用上游数据，项目避坑规则独立写入本地覆写文件。</p>
+            </div>
+            <div class="relative">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-dim absolute left-2.5 top-2.5"></i>
+              <input id="expert-search" type="text" placeholder="搜索专家名称、技能或标签..." class="w-full sm:w-60 pl-8 pr-3 py-1.5 text-xs rounded-md surface-card border border-base text-main placeholder:text-dim focus:outline-none focus:ring-1 focus:ring-violet-500" />
+            </div>
+          </div>
+
+          <!-- Category Filter Pills -->
+          <div id="expert-categories" class="flex flex-wrap gap-1.5"></div>
+
+          <!-- Expert Cards Grid -->
+          <div id="expert-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: 黑匣子 (BLACKBOX) ==================== -->
+      <section id="view-blackbox" class="hidden max-w-4xl mx-auto space-y-6">
+        <!-- Langfuse-style Causal Trace Tree -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h1 class="text-base font-semibold tracking-tight">因果时间线回放 · Trace Timeline (C4)</h1>
+              <p class="text-xs text-sub mt-0.5">跨四上游统一 traceId 串联，点击任意 Span 在右侧检视完整入参、出参与一键沉淀。</p>
+            </div>
+            <span class="font-mono text-xs px-2.5 py-1 rounded-md surface-card border border-base text-sub tabular-nums">总耗时 4.82s</span>
+          </div>
+          <div id="trace-tree" class="surface-card border rounded-xl divide-y divide-zinc-500/15 overflow-hidden"></div>
+        </div>
+
+        <!-- Local Project Rules (创意点 4) -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-semibold flex items-center gap-2">
+                已沉淀的本地项目避坑规则
+                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded surface-elevated border border-base text-dim">.agy/rules/</span>
+              </h2>
+              <p class="text-xs text-sub">按文件通配符动态注入对应专家，不污染上游 442 原始数据。</p>
+            </div>
+            <button id="btn-open-add-rule" class="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-violet-500/15 text-violet-400 border border-violet-500/30 hover:bg-violet-500/25 transition-colors">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>手动新增规则
+            </button>
+          </div>
+
+          <!-- Quick Add Rule Form (Hidden by default) -->
+          <div id="add-rule-panel" class="hidden surface-card border border-violet-500/40 rounded-xl p-3.5 space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select id="new-rule-expert" class="text-xs px-2.5 py-1.5 rounded-md surface-elevated border border-base text-main">
+                <option value="排错审计专家">排错审计专家</option>
+                <option value="前端架构与审美专家">前端架构与审美专家</option>
+                <option value="系统重构架构师">系统重构架构师</option>
+                <option value="安全与合规审查官">安全与合规审查官</option>
+              </select>
+              <input id="new-rule-scope" type="text" placeholder="作用域 glob，如 core/*.mjs" value="core/*.mjs" class="text-xs font-mono px-2.5 py-1.5 rounded-md surface-elevated border border-base text-main" />
+              <div class="flex items-center gap-1.5 justify-end">
+                <button id="btn-cancel-rule" class="px-2.5 py-1.5 rounded-md text-xs text-sub hover:bg-zinc-500/10">取消</button>
+                <button id="btn-save-rule" class="px-3 py-1.5 rounded-md text-xs font-medium bg-violet-500 hover:bg-violet-600 text-white">落盘保存</button>
+              </div>
+            </div>
+            <textarea id="new-rule-text" rows="2" placeholder="输入避坑规则（例如：Windows 下 normalizeCwd 必须大小写折叠并统一反斜杠，避免双窗口 workspaceId 碰撞）" class="w-full text-xs px-2.5 py-2 rounded-md surface-elevated border border-base text-main focus:outline-none focus:ring-1 focus:ring-violet-500"></textarea>
+          </div>
+
+          <div id="rules-list" class="space-y-2"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- RIGHT INSPECTOR DRAWER (Langfuse-style Detail + Rule Precipitation) -->
+    <aside id="right-inspector" class="w-80 xl:w-96 shrink-0 surface-panel border-l flex flex-col z-20 transition-all duration-200 max-md:fixed max-md:inset-y-12 max-md:right-0 max-md:shadow-2xl">
+      <div class="h-11 px-3.5 border-b border-base flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="file-code-2" class="w-4 h-4 text-sky-400 shrink-0"></i>
+          <span id="inspector-title" class="text-xs font-semibold truncate">检视器 · Span 详情</span>
+        </div>
+        <button id="btn-close-inspector" class="p-1 rounded hover:bg-zinc-500/10 text-sub" title="收起抽屉">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+      <div id="inspector-body" class="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs"></div>
+    </aside>
+  </div>
+
+  <!-- CMD+K COMMAND PALETTE MODAL -->
+  <div id="cmdk-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-[14vh] px-4">
+    <div class="w-full max-w-lg surface-panel border border-hi rounded-xl shadow-2xl overflow-hidden">
+      <div class="flex items-center px-3.5 border-b border-base">
+        <i data-lucide="search" class="w-4 h-4 text-dim shrink-0"></i>
+        <input id="cmdk-input" type="text" placeholder="输入命令、切换场景预设、或检索 442 专家..." class="w-full px-3 py-3 text-sm bg-transparent text-main placeholder:text-dim focus:outline-none" />
+        <kbd class="font-mono text-[10px] px-1.5 py-0.5 rounded surface-elevated border border-base text-dim">ESC</kbd>
+      </div>
+      <div id="cmdk-results" class="max-h-72 overflow-y-auto p-1.5 space-y-0.5"></div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // ==================== API BRIDGE (spa-proxy 真接口) ====================
+    // 接 core/spa-proxy.mjs 的 4 个真端点：health / traces / preset / rules
+    const StituApi = (() => {
+      const BASE = '';
+      async function j(path, opts = {}) {
+        const r = await fetch(BASE + path, {
+          headers: { 'Content-Type': 'application/json' },
+          ...opts,
+        });
+        return r.json();
+      }
+      return {
+        health: () => j('/api/health'),
+        traces: () => j('/api/traces'),
+        preset: (name) => j('/api/preset', { method: 'POST', body: JSON.stringify({ preset: name }) }),
+        rules: () => j('/api/rules'),
+        addRule: (rule) => j('/api/rules', { method: 'POST', body: JSON.stringify(rule) }),
+      };
+    })();
+
+    // 状态栏：把真接口结果显示到页面顶部（找不到元素则创建一个）
+    async function refreshHealth() {
+      try {
+        const h = await StituApi.health();
+        const el = document.getElementById('stitu-health') || document.getElementById('healthbar');
+        if (el) {
+          el.textContent = `state=${h.state} preset=${h.preset || '-'} auto=${h.autoContinue} cost=${h.cost} escalations=${h.escalationsUsed}`;
+          el.dataset.state = h.state;
+        }
+        return h;
+      } catch (e) { console.error('[stitu-api] health', e); return null; }
+    }
+    async function refreshTraces() {
+      try {
+        const t = await StituApi.traces();
+        const el = document.getElementById('stitu-traces');
+        if (el) el.textContent = `traces=${t.count}`;
+        return t;
+      } catch (e) { console.error('[stitu-api] traces', e); return null; }
+    }
+    async function refreshRules() {
+      try {
+        const r = await StituApi.rules();
+        const el = document.getElementById('stitu-rules');
+        if (el) el.textContent = `rules=${r.count}`;
+        return r;
+      } catch (e) { console.error('[stitu-api] rules', e); return null; }
+    }
+    // 场景切换：POST /api/preset，参数来自 SCENARIOS id
+    async function applyPreset(id) {
+      try {
+        const r = await StituApi.preset(id);
+        const el = document.getElementById('stitu-preset');
+        if (el) el.textContent = `preset=${r.preset} cut=${r.cutRules ?? '-'} remaining=${r.remainingRules ?? '-'}`;
+        await refreshHealth();
+        return r;
+      } catch (e) { console.error('[stitu-api] preset', e); return null; }
+    }
+    // 沉淀规则：POST /api/rules
+    async function沉淀Rule(content, scope) {
+      const r = await StituApi.addRule({ content, scope: scope || ['*.ts'], storage: 'general' });
+      await refreshRules();
+      return r;
+    }
+    // 启动即拉取真状态
+    window.addEventListener('DOMContentLoaded', () => { refreshHealth(); refreshTraces(); refreshRules(); });
+    // 暴露给全局，方便 UI 按钮直接调用
+    window.StituApi = StituApi;
+    window.refreshHealth = refreshHealth;
+    window.refreshTraces = refreshTraces;
+    window.refreshRules = refreshRules;
+    window.applyPreset = applyPreset;
+    window.沉淀Rule =沉淀Rule;
+
+    // ==================== STATE MODEL ====================
+    const SCENARIOS = {
+      frontend: {
+        id: 'frontend',
+        name: '前端精修模式',
+        desc: '单 Worker 精细打磨，挂载前端审美专家，保守型自动续跑。',
+        model: 'Gemini 2.5 Flash',
+        escalateModel: 'Gemini 2.5 Pro',
+        workerStrategy: '单 Worker 精修 (concurrency=1)',
+        acPolicy: '保守型 · 写文件即停',
+        experts: ['exp-ui', 'exp-debug'],
+        color: 'sky'
+      },
+      refactor: {
+        id: 'refactor',
+        name: '大型重构模式',
+        desc: '多 Worker 并行拆解，挂载系统架构师，严格拦截 Git 与终端。',
+        model: 'Claude 3.7 Sonnet',
+        escalateModel: 'Claude 3.7 Thinking',
+        workerStrategy: '3 Worker 并行 (concurrency=3)',
+        acPolicy: '严格型 · 终端/Git 强制闸门',
+        experts: ['exp-arch', 'exp-sec'],
+        color: 'indigo'
+      },
+      debug: {
+        id: 'debug',
+        name: '极限排错模式',
+        desc: '直接挂载强推理模型与排错专家，开启失败自动沉淀提示。',
+        model: 'Gemini 2.5 Pro',
+        escalateModel: 'Claude 3.7 Thinking',
+        workerStrategy: '双 Worker 对照验证',
+        acPolicy: '单步确认 · 熔断上限 2 次',
+        experts: ['exp-debug', 'exp-test'],
+        color: 'violet'
+      }
+    };
+
+    const EXPERTS = [
+      { id: 'exp-ui', name: '前端架构与审美专家', category: '前端', icon: 'layout', color: '#38bdf8', desc: '专注高密度深色工程台、Tailwind 排版与微交互规范。', rulesCount: 1 },
+      { id: 'exp-debug', name: '排错审计专家', category: '排错', icon: 'bug', color: '#f43f5e', desc: '专攻跨进程死锁、Windows 路径规范化与 MCP 协议超时定位。', rulesCount: 2 },
+      { id: 'exp-arch', name: '系统重构架构师', category: '架构', icon: 'compass', color: '#818cf8', desc: '负责依赖解耦、事件总线契约设计与渐进式重构方案拆解。', rulesCount: 0 },
+      { id: 'exp-sec', name: '安全与合规审查官', category: '安全', icon: 'shield-alert', color: '#f59e0b', desc: '审计本地端口绑定、CDP 生命周期、凭据隔离与高危命令红线。', rulesCount: 1 },
+      { id: 'exp-test', name: '混沌与回归测试专家', category: '测试', icon: 'flask-conical', color: '#34d399', desc: '编写 B27 无限续跑熔断、双窗口并发隔离等边界混沌用例。', rulesCount: 0 },
+      { id: 'exp-perf', name: '性能与内存剖析专家', category: '排错', icon: 'gauge', color: '#a78bfa', desc: '优化子进程冷启动耗时、内存峰值与事件总线吞吐。', rulesCount: 0 }
+    ];
+
+    const state = {
+      activeView: 'cockpit',
+      scenarioId: 'frontend',
+      model: 'Gemini 2.5 Flash',
+      escalated: false,
+      escalateCount: 0,
+      autoContinueCount: 1,
+      maxAutoContinue: 3,
+      computeUnits: 9,
+      maxComputeUnits: 30,
+      fused: false,
+      fusedReason: '',
+      inspectorOpen: true,
+      selectedSpanId: 'sp-2',
+      expertSearch: '',
+      expertCategory: '全部',
+      mountedExperts: ['exp-ui', 'exp-debug'],
+      gateNote: '',
+      workers: [
+        { id: 'W1', name: 'Worker #1 · core/instance.mjs', status: 'done', progress: 100, duration: '1.12s', model: 'Gemini 2.5 Flash' },
+        { id: 'W2', name: 'Worker #2 · bus/circuit-breaker.mjs', status: 'running', progress: 68, duration: '2.40s', model: 'Gemini 2.5 Flash', retries: 0 }
+      ],
+      stages: [
+        {
+          id: 'st-1',
+          spanId: 'sp-1',
+          title: '阶段 1 · 需求拆解与影响面分析',
+          upstream: '专家工作台',
+          upstreamColor: 'violet',
+          mode: '只读分析 · auto-continue 自动放行',
+          status: 'done', // done | running | escalated | gate | fused | pending
+          autoAdvance: true,
+          summary: '已识别 core/instance.mjs 双 key 隔离边界与 bus.mjs 熔断状态机接口。',
+          duration: '0.84s',
+          cu: '+2 CU'
+        },
+        {
+          id: 'st-2',
+          spanId: 'sp-2',
+          title: '阶段 2 · 编码 Worker 并行实现',
+          upstream: '苍蓝协奏台',
+          upstreamColor: 'indigo',
+          mode: '受控执行 · 失败 2 次自动触发换脑',
+          status: 'done',
+          autoAdvance: true,
+          summary: '完成 workspaceId / instanceId 双 key 拆分与 normalizeCwd 大小写折叠。',
+          duration: '2.40s',
+          cu: '+4 CU'
+        },
+        {
+          id: 'st-3',
+          spanId: 'sp-3',
+          title: '阶段 3 · 安全红线与代码审查',
+          upstream: '专家工作台',
+          upstreamColor: 'violet',
+          mode: '只读审查 · auto-continue 自动放行',
+          status: 'done',
+          autoAdvance: true,
+          summary: '校验通过：CDP 仅绑定 127.0.0.1，无硬编码凭据，符合 B22 隔离约束。',
+          duration: '0.96s',
+          cu: '+3 CU'
+        },
+        {
+          id: 'st-4',
+          spanId: 'sp-4',
+          title: '阶段 4 · 写入变更并执行 Git 提交',
+          upstream: 'auto-continue',
+          upstreamColor: 'amber',
+          mode: '高危红线闸门 · 永不自动确认',
+          status: 'gate',
+          autoAdvance: false,
+          summary: '等待人工审批：准备修改 2 个本地文件并执行 git commit。',
+          command: 'git add core/instance.mjs bus.mjs && git commit -m "feat: dual-key isolation + B27 fuse"',
+          diffPreview: '+42 -11  core/instance.mjs\n+68 -4   bus.mjs',
+          duration: '等待放行',
+          cu: '0 CU'
+        }
+      ],
+      traces: [
+        {
+          id: 'sp-1',
+          upstream: '专家工作台',
+          color: 'violet',
+          name: 'agency_summon_expert(系统重构架构师)',
+          model: 'Gemini 2.5 Flash',
+          status: 'ok',
+          duration: '840ms',
+          cu: '+2 CU',
+          canPrecipitate: false,
+          input: { expertId: 'exp-arch', scope: 'core/instance.mjs', mode: 'readonly' },
+          output: { planSteps: 4, affectedFiles: ['core/instance.mjs', 'bus.mjs'], risk: 'LOW' }
+        },
+        {
+          id: 'sp-2',
+          upstream: '苍蓝协奏台',
+          color: 'indigo',
+          name: 'orch_dispatch_worker(W2 · circuit-breaker)',
+          model: 'Gemini 2.5 Flash',
+          status: 'ok',
+          duration: '2.40s',
+          cu: '+4 CU',
+          canPrecipitate: true,
+          precipitateHint: 'Windows 下 normalizeCwd 必须大小写折叠并统一反斜杠，否则双窗口开 E:\\A 与 e:/a 会碰撞。',
+          precipitateScope: 'core/instance.mjs',
+          precipitateExpert: '排错审计专家',
+          input: { worker: 'W2', task: 'Implement dual-key instanceId + B27 fuse' },
+          output: { filesModified: 2, testsPassed: 14, note: '已修复大小写路径哈希不一致问题' }
+        },
+        {
+          id: 'sp-3',
+          upstream: '专家工作台',
+          color: 'violet',
+          name: 'agency_review_security(安全与合规审查官)',
+          model: 'Gemini 2.5 Flash',
+          status: 'ok',
+          duration: '960ms',
+          cu: '+3 CU',
+          canPrecipitate: false,
+          input: { checkRules: ['CDP_127_ONLY', 'NO_TOKEN_ON_CDP', 'B22_ISOLATION'] },
+          output: { verdict: 'PASS', warnings: 0 }
+        },
+        {
+          id: 'sp-4',
+          upstream: 'auto-continue',
+          color: 'amber',
+          name: 'hook_stop_gate(高危红线拦截)',
+          model: 'Local Guard',
+          status: 'waiting',
+          duration: '待放行',
+          cu: '0 CU',
+          canPrecipitate: false,
+          input: { action: 'git_commit', autoConfirmAllowed: false, policy: 'ONCE_ONLY' },
+          output: { status: 'PAUSED_FOR_HUMAN_APPROVAL', reason: '命中高危红线：写仓库与 Git 提交' }
+        }
+      ],
+      rules: [
+        {
+          id: 'r-1',
+          expert: '排错审计专家',
+          scope: 'core/cdp*.mjs',
+          text: 'Chromium 原生 --remote-debugging-port 不支持 Bearer Token，必须改为 127.0.0.1 绑定 + 按需启停短生命周期。',
+          hits: 4,
+          active: true,
+          createdAt: '2026-12-12'
+        },
+        {
+          id: 'r-2',
+          expert: '排错审计专家',
+          scope: 'core/instance.mjs',
+          text: '双窗口同开同一目录必须拆分 workspaceId（数据归属）与 instanceId（pid+nonce 进程归属），禁止单 key 复用。',
+          hits: 2,
+          active: true,
+          createdAt: '2026-12-13'
+        },
+        {
+          id: 'r-3',
+          expert: '前端架构与审美专家',
+          scope: 'spa/**/*.tsx',
+          text: '所有耗时、traceId、算力积分与续跑计数必须启用 tabular-nums 等宽数字，防止实时刷新抖动。',
+          hits: 7,
+          active: true,
+          createdAt: '2026-12-11'
+        }
+      ]
+    };
+
+    // ==================== HELPERS ====================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'border-sky-500/40 bg-zinc-900/95 text-sky-300',
+        success: 'border-emerald-500/40 bg-zinc-900/95 text-emerald-300',
+        warn: 'border-amber-500/40 bg-zinc-900/95 text-amber-300',
+        error: 'border-rose-500/40 bg-zinc-900/95 text-rose-300'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-3.5 py-2 rounded-lg border text-xs font-medium shadow-xl flex items-center gap-2 transition-all duration-200 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+      }, 2800);
+    }
+
+    function badgeClasses(color) {
+      const map = {
+        sky: 'bg-sky-500/12 text-sky-400 border-sky-500/30',
+        indigo: 'bg-indigo-500/12 text-indigo-400 border-indigo-500/30',
+        violet: 'bg-violet-500/12 text-violet-400 border-violet-500/30',
+        emerald: 'bg-emerald-500/12 text-emerald-400 border-emerald-500/30',
+        amber: 'bg-amber-500/15 text-amber-400 border-amber-500/35',
+        rose: 'bg-rose-500/15 text-rose-400 border-rose-500/35'
+      };
+      return map[color] || map.sky;
+    }
+
+    // ==================== RENDER FUNCTIONS ====================
+    function renderTopBar() {
+      const topBar = document.getElementById('top-bar');
+      const fusedBanner = document.getElementById('fused-banner');
+      const select = document.getElementById('top-scenario-select');
+      select.value = state.scenarioId;
+
+      // Model Pill
+      const pillModel = document.getElementById('pill-model');
+      document.getElementById('pill-model-name').textContent = state.model;
+      const escBadge = document.getElementById('pill-escalate-badge');
+      if (state.escalated) {
+        pillModel.classList.add('escalate-pulse', 'border-sky-400', 'bg-sky-500/20');
+        escBadge.classList.remove('hidden');
+        escBadge.textContent = `换脑×${state.escalateCount}`;
+      } else {
+        pillModel.classList.remove('escalate-pulse', 'border-sky-400', 'bg-sky-500/20');
+        escBadge.classList.add('hidden');
+      }
+
+      // Auto-continue Pill
+      const acVal = document.getElementById('pill-ac-val');
+      acVal.textContent = `${state.autoContinueCount}/${state.maxAutoContinue}`;
+      acVal.className = 'font-mono font-semibold ' + (
+        state.autoContinueCount >= state.maxAutoContinue ? 'text-rose-400' :
+        state.autoContinueCount === state.maxAutoContinue - 1 ? 'text-amber-400' : 'text-emerald-400'
+      );
+
+      // Compute Units Pill
+      const cuPct = Math.min(100, Math.round((state.computeUnits / state.maxComputeUnits) * 100));
+      const cuBar = document.getElementById('pill-cu-bar');
+      cuBar.style.width = `${cuPct}%`;
+      cuBar.className = 'h-full transition-all duration-300 ' + (
+        cuPct >= 85 ? 'bg-rose-500' : cuPct >= 60 ? 'bg-amber-400' : 'bg-indigo-400'
+      );
+      document.getElementById('pill-cu-val').textContent = `${state.computeUnits}/${state.maxComputeUnits} CU`;
+
+      // Fuse Button & Banner
+      const btnFuse = document.getElementById('btn-fuse-toggle');
+      const labelFuse = document.getElementById('label-fuse');
+      if (state.fused) {
+        topBar.classList.add('fused-bar');
+        fusedBanner.classList.remove('hidden');
+        document.getElementById('fused-reason').textContent = state.fusedReason || '手动触发紧急熔断：已暂停所有自动续跑与 Worker 派发，等待人工接管。';
+        btnFuse.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-all bg-rose-500 text-white border-rose-500 hover:bg-rose-600';
+        labelFuse.textContent = '已熔断';
+      } else {
+        topBar.classList.remove('fused-bar');
+        fusedBanner.classList.add('hidden');
+        btnFuse.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition-all bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-400';
+        labelFuse.textContent = '护栏正常';
+      }
+    }
+
+    function renderSidebar() {
+      // Nav active styling
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.view === state.activeView;
+        btn.className = active
+          ? 'nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium transition-colors bg-sky-500/12 text-sky-400 border border-sky-500/25'
+          : 'nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium text-sub hover:text-main hover:bg-zinc-500/10 border border-transparent transition-colors';
+      });
+
+      const gateCount = state.stages.filter(s => s.status === 'gate').length;
+      const badgeGate = document.getElementById('badge-gate-count');
+      if (gateCount > 0) {
+        badgeGate.classList.remove('hidden');
+        badgeGate.textContent = `${gateCount} 闸门`;
+      } else {
+        badgeGate.classList.add('hidden');
+      }
+
+      document.getElementById('badge-rule-count').textContent = `${state.rules.length} 规则`;
+      document.getElementById('sidebar-expert-count').textContent = String(state.mountedExperts.length);
+
+      const container = document.getElementById('sidebar-experts');
+      container.innerHTML = state.mountedExperts.map(id => {
+        const exp = EXPERTS.find(e => e.id === id);
+        if (!exp) return '';
+        return `
+          <div class="flex items-center justify-between px-2 py-1.5 rounded-md surface-elevated border border-base text-[11px]">
+            <span class="flex items-center gap-1.5 truncate">
+              <span class="w-2 h-2 rounded-sm shrink-0" style="background:${exp.color}"></span>
+              <span class="truncate text-main">${exp.name}</span>
+            </span>
+            <button data-unmount="${exp.id}" class="text-dim hover:text-rose-400 ml-1" title="卸载">×</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCockpit() {
+      const scenario = SCENARIOS[state.scenarioId];
+      document.getElementById('worker-strategy-label').textContent = `策略: ${scenario.workerStrategy}`;
+
+      // Worker Swimlanes
+      const lanes = document.getElementById('worker-swimlanes');
+      lanes.innerHTML = state.workers.map(w => {
+        const barColor = w.status === 'failed' ? 'bg-rose-500' : w.status === 'escalated' ? 'bg-sky-400' : w.status === 'done' ? 'bg-emerald-400' : 'bg-indigo-400';
+        const statusText = w.status === 'failed' ? '失败熔断' : w.status === 'escalated' ? '换脑重跑通过' : w.status === 'done' ? '已完成' : '运行中';
+        return `
+          <div class="grid grid-cols-12 items-center gap-2 text-[11px] py-1 px-2 rounded-md surface-elevated border border-base">
+            <div class="col-span-5 sm:col-span-4 font-mono truncate text-main">${w.name}</div>
+            <div class="col-span-4 sm:col-span-5 h-2 rounded-full bg-zinc-500/20 overflow-hidden">
+              <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width:${w.progress}%"></div>
+            </div>
+            <div class="col-span-3 flex items-center justify-end gap-1.5 font-mono tabular-nums">
+              <span class="text-[10px] ${w.status === 'failed' ? 'text-rose-400' : w.status === 'escalated' ? 'text-sky-400' : 'text-sub'}">${statusText}</span>
+              <span class="text-dim hidden sm:inline">${w.duration}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Vertical Stepper Pipeline
+      const list = document.getElementById('pipeline-list');
+      list.innerHTML = state.stages.map(st => {
+        const isSelected = state.selectedSpanId === st.spanId;
+        const isGate = st.status === 'gate';
+        const isFused = st.status === 'fused';
+        const isEscalated = st.status === 'escalated';
+
+        let borderClass = isSelected ? 'border-sky-500/60 ring-1 ring-sky-500/30' : 'border-base hover:border-hi';
+        if (isGate) borderClass = 'border-amber-500/50 bg-amber-500/5';
+        if (isFused) borderClass = 'border-rose-500/60 bg-rose-500/5';
+        if (isEscalated) borderClass = 'border-sky-400/70 escalate-pulse';
+
+        const statusIcon = st.status === 'done' ? '<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>'
+          : st.status === 'gate' ? '<i data-lucide="shield-alert" class="w-4 h-4 text-amber-400 shrink-0"></i>'
+          : st.status === 'fused' ? '<i data-lucide="octagon-alert" class="w-4 h-4 text-rose-400 shrink-0"></i>'
+          : st.status === 'escalated' ? '<i data-lucide="zap" class="w-4 h-4 text-sky-400 shrink-0"></i>'
+          : '<i data-lucide="circle-dashed" class="w-4 h-4 text-dim shrink-0"></i>';
+
+        return `
+          <div data-select-span="${st.spanId}" class="surface-card border rounded-xl p-3.5 cursor-pointer transition-all ${borderClass}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <div class="mt-0.5">${statusIcon}</div>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-semibold text-main">${st.title}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded border ${badgeClasses(st.upstreamColor)}">${st.upstream}</span>
+                    ${isEscalated ? '<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500 text-white font-medium">自动换脑 + 召唤排错专家</span>' : ''}
+                  </div>
+                  <div class="text-[11px] text-sub mt-1">${st.summary}</div>
+                </div>
+              </div>
+              <div class="text-right shrink-0 font-mono text-[11px] tabular-nums">
+                <div class="text-sub">${st.duration}</div>
+                <div class="text-[10px] text-dim">${st.cu}</div>
+              </div>
+            </div>
+
+            ${isGate ? `
+              <div class="mt-3 pt-3 border-t border-amber-500/25 space-y-2.5" data-stop-prop="true">
+                <div class="flex items-center justify-between text-[11px] text-amber-400 font-medium">
+                  <span class="flex items-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i>auto-continue 高危红线拦截（仅允许 ONCE 人工放行）</span>
+                  <span class="font-mono text-[10px]">autoConfirmAllowed: false</span>
+                </div>
+                <pre class="font-mono text-[11px] p-2.5 rounded-lg bg-black/40 border border-amber-500/20 text-amber-200 overflow-x-auto">$ ${st.command}\n\n${st.diffPreview}</pre>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <input id="gate-feedback-input" type="text" value="${state.gateNote}" placeholder="可选：输入拒绝理由或补充修改指令..." class="flex-1 min-w-[180px] text-xs px-2.5 py-1.5 rounded-md surface-elevated border border-base text-main focus:outline-none focus:ring-1 focus:ring-amber-400" />
+                  <div class="flex items-center gap-2">
+                    <button id="btn-gate-reject" class="px-3 py-1.5 rounded-md text-xs font-medium surface-elevated border border-base text-sub hover:text-rose-400 hover:border-rose-500/40 transition-colors">拒绝并打回</button>
+                    <button id="btn-gate-approve" class="px-3 py-1.5 rounded-md text-xs font-medium bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition-colors">仅本次放行 (ONCE)</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLoadout() {
+      // Scenario Cards
+      const cards = document.getElementById('scenario-cards');
+      cards.innerHTML = Object.values(SCENARIOS).map(sc => {
+        const active = sc.id === state.scenarioId;
+        return `
+          <div data-apply-scenario="${sc.id}" class="surface-card border rounded-xl p-3.5 cursor-pointer transition-all flex flex-col justify-between gap-3 ${active ? 'border-sky-500 ring-1 ring-sky-500/40' : 'border-base hover:border-hi'}">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-main">${sc.name}</span>
+                ${active ? '<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-400">生效中</span>' : '<span class="text-[10px] text-dim">点击切换</span>'}
+              </div>
+              <p class="text-[11px] text-sub mt-1 leading-relaxed">${sc.desc}</p>
+            </div>
+            <div class="space-y-1 pt-2 border-t border-base text-[11px] font-mono">
+              <div class="flex justify-between"><span class="text-dim">星轨:</span><span class="text-sky-400">${sc.model}</span></div>
+              <div class="flex justify-between"><span class="text-dim">协奏:</span><span class="text-indigo-400 truncate max-w-[140px]">${sc.workerStrategy}</span></div>
+              <div class="flex justify-between"><span class="text-dim">闸门:</span><span class="text-emerald-400 truncate max-w-[140px]">${sc.acPolicy}</span></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Expert Category Pills
+      const categories = ['全部', '架构', '前端', '排错', '安全', '测试'];
+      document.getElementById('expert-categories').innerHTML = categories.map(cat => {
+        const active = state.expertCategory === cat;
+        return `<button data-exp-cat="${cat}" class="px-2.5 py-1 rounded-full text-xs border transition-colors ${active ? 'bg-violet-500/20 text-violet-300 border-violet-500/40 font-medium' : 'surface-card border-base text-sub hover:text-main'}">${cat}</button>`;
+      }).join('');
+
+      // Filtered Experts Grid
+      const q = state.expertSearch.trim().toLowerCase();
+      const filtered = EXPERTS.filter(e => {
+        const matchCat = state.expertCategory === '全部' || e.category === state.expertCategory;
+        const matchQ = !q || e.name.toLowerCase().includes(q) || e.desc.toLowerCase().includes(q) || e.category.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      document.getElementById('expert-grid').innerHTML = filtered.map(exp => {
+        const mounted = state.mountedExperts.includes(exp.id);
+        return `
+          <div class="surface-card border rounded-xl p-3.5 flex flex-col justify-between gap-3 ${mounted ? 'border-violet-500/45' : 'border-base'}">
+            <div class="flex items-start gap-2.5">
+              <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background:${exp.color}22; border:1px solid ${exp.color}55; color:${exp.color}">
+                <i data-lucide="${exp.icon}" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-main truncate">${exp.name}</div>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                  <span class="text-[10px] px-1.5 py-0.2 rounded surface-elevated text-sub">${exp.category}</span>
+                  ${exp.rulesCount > 0 ? `<span class="text-[10px] font-mono text-violet-400">+${exp.rulesCount} 本地规则</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <p class="text-[11px] text-sub leading-relaxed">${exp.desc}</p>
+            <button data-toggle-expert="${exp.id}" class="w-full py-1.5 rounded-md text-xs font-medium border transition-colors ${mounted ? 'bg-violet-500/15 text-violet-300 border-violet-500/35 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-500/35' : 'surface-elevated border-base text-main hover:border-violet-500/50'}">
+              ${mounted ? '已挂载 · 点击卸载' : '+ 挂载到当前工作区'}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderBlackbox() {
+      // Langfuse-style Trace Tree
+      const tree = document.getElementById('trace-tree');
+      tree.innerHTML = state.traces.map(sp => {
+        const selected = state.selectedSpanId === sp.id;
+        return `
+          <div data-select-span="${sp.id}" class="px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${selected ? 'bg-sky-500/10' : 'hover:bg-zinc-500/5'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${badgeClasses(sp.color)}">${sp.upstream}</span>
+              <span class="font-mono text-xs text-main truncate">${sp.name}</span>
+              ${sp.canPrecipitate ? '<span class="hidden sm:inline text-[10px] px-1.5 py-0.2 rounded bg-violet-500/15 text-violet-300">可沉淀规则</span>' : ''}
+            </div>
+            <div class="flex items-center gap-3 shrink-0 font-mono text-[11px] tabular-nums">
+              <span class="text-dim hidden sm:inline">${sp.model}</span>
+              <span class="text-sub">${sp.duration}</span>
+              <span class="text-indigo-400 w-12 text-right">${sp.cu}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Local Rules List
+      const rulesList = document.getElementById('rules-list');
+      rulesList.innerHTML = state.rules.map(r => `
+        <div class="surface-card border rounded-xl p-3 flex items-start justify-between gap-3 ${r.active ? 'border-base' : 'border-base opacity-55'}">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[10px] px-1.5 py-0.5 rounded border bg-violet-500/12 text-violet-400 border-violet-500/30">${r.expert}</span>
+              <span class="font-mono text-[11px] text-sky-400">${r.scope}</span>
+              <span class="text-[10px] font-mono text-dim">命中 ${r.hits} 次 · ${r.createdAt}</span>
+            </div>
+            <p class="text-xs text-main leading-relaxed">${r.text}</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button data-toggle-rule="${r.id}" class="px-2 py-1 rounded text-[11px] border border-base surface-elevated text-sub hover:text-main">${r.active ? '启用中' : '已停用'}</button>
+            <button data-delete-rule="${r.id}" class="p-1 rounded text-dim hover:text-rose-400" title="删除规则"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderInspector() {
+      const drawer = document.getElementById('right-inspector');
+      if (state.inspectorOpen) {
+        drawer.classList.remove('hidden');
+      } else {
+        drawer.classList.add('hidden');
+        return;
+      }
+
+      const sp = state.traces.find(t => t.id === state.selectedSpanId) || state.traces[0];
+      document.getElementById('inspector-title').textContent = `检视器 · ${sp.id}`;
+
+      const body = document.getElementById('inspector-body');
+      body.innerHTML = `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] px-1.5 py-0.5 rounded border ${badgeClasses(sp.color)}">${sp.upstream}</span>
+            <span class="font-mono text-[11px] text-dim tabular-nums">${sp.duration} · ${sp.cu}</span>
+          </div>
+          <div class="font-mono text-xs font-semibold text-main break-all">${sp.name}</div>
+          <div class="flex items-center gap-2 text-[11px] text-sub">
+            <span>模型: <strong class="font-mono text-main">${sp.model}</strong></span>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-dim">Input Payload</div>
+          <pre class="font-mono text-[11px] p-2.5 rounded-lg surface-elevated border border-base text-sub overflow-x-auto">${JSON.stringify(sp.input, null, 2)}</pre>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-dim">Output / Telemetry</div>
+          <pre class="font-mono text-[11px] p-2.5 rounded-lg surface-elevated border border-base text-emerald-300 overflow-x-auto">${JSON.stringify(sp.output, null, 2)}</pre>
+        </div>
+
+        ${sp.canPrecipitate ? `
+          <div class="p-3 rounded-xl border border-violet-500/35 bg-violet-500/10 space-y-2.5">
+            <div class="flex items-center gap-1.5 text-violet-300 font-semibold text-xs">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              <span>一键沉淀为本地避坑规则 (创意点 4)</span>
+            </div>
+            <p class="text-[11px] text-sub leading-relaxed">该排错节点已解决，可提取根因直接追加到 <span class="font-mono text-violet-300">${sp.precipitateExpert}</span> 的本地项目覆写中。</p>
+            <input id="precipitate-scope" type="text" value="${sp.precipitateScope}" class="w-full font-mono text-[11px] px-2 py-1 rounded surface-elevated border border-base text-main" />
+            <textarea id="precipitate-text" rows="3" class="w-full text-[11px] px-2 py-1.5 rounded surface-elevated border border-base text-main">${sp.precipitateHint}</textarea>
+            <button id="btn-precipitate-save" data-expert="${sp.precipitateExpert}" class="w-full py-1.5 rounded-md text-xs font-medium bg-violet-500 hover:bg-violet-600 text-white transition-colors">
+              沉淀至 .agy/rules/ 并挂载
+            </button>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function renderViews() {
+      ['cockpit', 'loadout', 'blackbox'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', state.activeView !== v);
+      });
+      renderTopBar();
+      renderSidebar();
+      renderCockpit();
+      renderLoadout();
+      renderBlackbox();
+      renderInspector();
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    // ==================== ACTIONS ====================
+    function applyScenario(id) {
+      const sc = SCENARIOS[id];
+      if (!sc) return;
+      state.scenarioId = id;
+      state.model = sc.model;
+      state.escalated = false;
+      state.mountedExperts = [...sc.experts];
+      showToast(`已切换至「${sc.name}」：四家状态同步完成`, 'success');
+      renderViews();
+    }
+
+    function simulateEscalation() {
+      if (state.fused) {
+        showToast('当前处于熔断状态，请先解除熔断', 'error');
+        return;
+      }
+      const sc = SCENARIOS[state.scenarioId];
+      state.escalated = true;
+      state.escalateCount += 1;
+      state.model = sc.escalateModel;
+      state.computeUnits = Math.min(state.maxComputeUnits, state.computeUnits + 8);
+      if (!state.mountedExperts.includes('exp-debug')) state.mountedExperts.push('exp-debug');
+
+      state.workers[1] = {
+        id: 'W2',
+        name: 'Worker #2 · bus/circuit-breaker.mjs',
+        status: 'escalated',
+        progress: 100,
+        duration: '3.15s',
+        model: sc.escalateModel,
+        retries: 2
+      };
+
+      const st2 = state.stages.find(s => s.id === 'st-2');
+      st2.status = 'escalated';
+      st2.summary = `Worker #2 连续失败 2 次 → 星轨临时升级为 ${sc.escalateModel} + 召唤排错审计专家重跑通过，准备自动回切。`;
+      st2.cu = '+8 CU';
+
+      const newSpanId = `sp-esc-${Date.now()}`;
+      state.traces.splice(2, 0, {
+        id: newSpanId,
+        upstream: '苍蓝星轨',
+        color: 'sky',
+        name: `orbit_escalate(${sc.model} → ${sc.escalateModel}) + summon(排错专家)`,
+        model: sc.escalateModel,
+        status: 'ok',
+        duration: '3.15s',
+        cu: '+8 CU',
+        canPrecipitate: true,
+        precipitateHint: 'Worker #2 报错根因：未对 Windows 路径尾点与盘符大小写归一化，已由强推理模型修复。',
+        precipitateScope: 'core/instance.mjs',
+        precipitateExpert: '排错审计专家',
+        input: { trigger: 'worker:failed ×2', prevModel: sc.model, nextModel: sc.escalateModel },
+        output: { rerunStatus: 'SUCCEEDED', autoDowngradeScheduled: true }
+      });
+      st2.spanId = newSpanId;
+      state.selectedSpanId = newSpanId;
+      state.inspectorOpen = true;
+
+      showToast(`⚡ 自动换脑触发：切至 ${sc.escalateModel} 并召唤排错专家！`, 'info');
+      renderViews();
+
+      // Auto-downgrade after 3.5s to demonstrate Scoped Escalation
+      setTimeout(() => {
+        if (!state.fused && state.escalated) {
+          state.escalated = false;
+          state.model = SCENARIOS[state.scenarioId].model;
+          st2.status = 'done';
+          showToast(`✅ 子步已通过，星轨自动回切至常规模型 ${state.model} 省钱`, 'success');
+          renderViews();
+        }
+      }, 3600);
+    }
+
+    function simulateFuse() {
+      state.fused = true;
+      state.autoContinueCount = state.maxAutoContinue;
+      state.computeUnits = Math.min(state.maxComputeUnits, state.computeUnits + 12);
+      state.fusedReason = 'B27 跨轮次熔断已触发：Worker 连续 2 次无有效进展且达到续跑上限 (3/3)，已停止注入续跑提示。';
+      state.workers[1].status = 'failed';
+      state.stages[1].status = 'fused';
+      state.stages[1].summary = '已熔断：连续 2 轮文件树与报错指纹无变化，等待人工介入排查。';
+      showToast('🛑 B27 无限续跑熔断触发！已切回人工接管', 'error');
+      renderViews();
+    }
+
+    function simulateAdvance() {
+      if (state.fused) {
+        showToast('熔断状态下禁止自动推进，请先解除熔断', 'error');
+        return;
+      }
+      const gate = state.stages.find(s => s.status === 'gate');
+      if (gate) {
+        showToast('已停靠在 auto-continue 高危红线闸门，请点击「仅本次放行」', 'warn');
+        state.selectedSpanId = gate.spanId;
+        state.inspectorOpen = true;
+        renderViews();
+        return;
+      }
+      state.autoContinueCount = Math.min(state.maxAutoContinue, state.autoContinueCount + 1);
+      state.computeUnits = Math.min(state.maxComputeUnits, state.computeUnits + 2);
+      showToast('全部阶段已完成，等待新任务输入', 'success');
+      renderViews();
+    }
+
+    function resetDemo() {
+      state.fused = false;
+      state.escalated = false;
+      state.escalateCount = 0;
+      state.autoContinueCount = 1;
+      state.computeUnits = 9;
+      state.model = SCENARIOS[state.scenarioId].model;
+      state.workers[1] = { id: 'W2', name: 'Worker #2 · bus/circuit-breaker.mjs', status: 'running', progress: 68, duration: '2.40s', model: state.model, retries: 0 };
+      state.stages[1].status = 'done';
+      state.stages[1].spanId = 'sp-2';
+      state.stages[1].summary = '完成 workspaceId / instanceId 双 key 拆分与 normalizeCwd 大小写折叠。';
+      state.stages[1].cu = '+4 CU';
+      state.stages[3].status = 'gate';
+      state.stages[3].summary = '等待人工审批：准备修改 2 个本地文件并执行 git commit。';
+      state.selectedSpanId = 'sp-2';
+      showToast('已重置为初始演示状态', 'info');
+      renderViews();
+    }
+
+    // ==================== CMD+K PALETTE ====================
+    function openCmdk() {
+      const modal = document.getElementById('cmdk-modal');
+      modal.classList.remove('hidden');
+      const input = document.getElementById('cmdk-input');
+      input.value = '';
+      renderCmdkResults('');
+      setTimeout(() => input.focus(), 20);
+    }
+
+    function closeCmdk() {
+      document.getElementById('cmdk-modal').classList.add('hidden');
+    }
+
+    function renderCmdkResults(query) {
+      const q = query.trim().toLowerCase();
+      const items = [
+        ...Object.values(SCENARIOS).map(sc => ({
+          group: '场景预设',
+          label: `切换至：${sc.name}`,
+          sub: sc.model,
+          action: () => applyScenario(sc.id)
+        })),
+        { group: '快捷动作', label: '⚡ 模拟 Worker 失败触发自动换脑', sub: '创意点 1', action: () => { state.activeView = 'cockpit'; simulateEscalation(); } },
+        { group: '快捷动作', label: '🛑 触发 / 解除紧急熔断护栏', sub: 'B27 熔断', action: () => { state.fused ? (state.fused = false, renderViews()) : simulateFuse(); } },
+        ...EXPERTS.map(e => ({
+          group: '442 专家库',
+          label: `挂载/切换专家：${e.name}`,
+          sub: e.category,
+          action: () => {
+            if (!state.mountedExperts.includes(e.id)) state.mountedExperts.push(e.id);
+            state.activeView = 'loadout';
+            showToast(`已挂载专家：${e.name}`, 'success');
+            renderViews();
+          }
+        }))
+      ].filter(it => !q || it.label.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q) || it.group.toLowerCase().includes(q));
+
+      const container = document.getElementById('cmdk-results');
+      if (!items.length) {
+        container.innerHTML = '<div class="p-4 text-center text-xs text-dim">无匹配命令或专家</div>';
+        return;
+      }
+      container.innerHTML = items.map((it, idx) => `
+        <button data-cmd-idx="${idx}" class="w-full px-3 py-2 rounded-md flex items-center justify-between text-left hover:bg-sky-500/15 transition-colors">
+          <div>
+            <span class="text-[10px] font-mono text-dim mr-2">[${it.group}]</span>
+            <span class="text-xs text-main">${it.label}</span>
+          </div>
+          <span class="text-[11px] font-mono text-sub">${it.sub}</span>
+        </button>
+      `).join('');
+
+      container.querySelectorAll('[data-cmd-idx]').forEach((btn, i) => {
+        btn.addEventListener('click', () => {
+          closeCmdk();
+          items[i].action();
+        });
+      });
+    }
+
+    // ==================== EVENT WIRING ====================
+    document.getElementById('top-scenario-select').addEventListener('change', e => applyScenario(e.target.value));
+    document.getElementById('btn-cmdk').addEventListener('click', openCmdk);
+    document.getElementById('cmdk-modal').addEventListener('click', e => { if (e.target.id === 'cmdk-modal') closeCmdk(); });
+    document.getElementById('cmdk-input').addEventListener('input', e => renderCmdkResults(e.target.value));
+
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmdk();
+      } else if (e.key === 'Escape') {
+        closeCmdk();
+      }
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      const icon = document.getElementById('icon-theme');
+      icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      if (window.lucide) window.lucide.createIcons();
+    });
+
+    document.getElementById('btn-mobile-menu').addEventListener('click', () => {
+      document.getElementById('left-sidebar').classList.toggle('max-lg:-translate-x-full');
+    });
+
+    document.getElementById('btn-toggle-inspector').addEventListener('click', () => {
+      state.inspectorOpen = !state.inspectorOpen;
+      renderInspector();
+      if (window.lucide) window.lucide.createIcons();
+    });
+
+    document.getElementById('btn-close-inspector').addEventListener('click', () => {
+      state.inspectorOpen = false;
+      renderInspector();
+    });
+
+    document.getElementById('btn-fuse-toggle').addEventListener('click', () => {
+      if (state.fused) {
+        state.fused = false;
+        showToast('已手动解除熔断护栏', 'success');
+        renderViews();
+      } else {
+        state.fused = true;
+        state.fusedReason = '已手动按下紧急熔断开关：所有自动续跑与子进程派发已暂停。';
+        showToast('🛑 紧急熔断已生效', 'error');
+        renderViews();
+      }
+    });
+
+    document.getElementById('btn-reset-fuse').addEventListener('click', () => {
+      state.fused = false;
+      state.autoContinueCount = 0;
+      state.stages[1].status = 'done';
+      state.workers[1].status = 'done';
+      showToast('熔断已解除，计数器清零，已切回人工接管', 'success');
+      renderViews();
+    });
+
+    document.getElementById('btn-inspect-fuse').addEventListener('click', () => {
+      state.activeView = 'cockpit';
+      state.selectedSpanId = state.stages[1].spanId;
+      state.inspectorOpen = true;
+      renderViews();
+    });
+
+    // Simulation buttons
+    document.getElementById('sim-escalate').addEventListener('click', simulateEscalation);
+    document.getElementById('sim-advance').addEventListener('click', simulateAdvance);
+    document.getElementById('sim-fuse').addEventListener('click', simulateFuse);
+    document.getElementById('sim-reset').addEventListener('click', resetDemo);
+
+    // Manual Add Rule controls
+    document.getElementById('btn-open-add-rule').addEventListener('click', () => {
+      document.getElementById('add-rule-panel').classList.toggle('hidden');
+    });
+    document.getElementById('btn-cancel-rule').addEventListener('click', () => {
+      document.getElementById('add-rule-panel').classList.add('hidden');
+    });
+    document.getElementById('btn-save-rule').addEventListener('click', () => {
+      const text = document.getElementById('new-rule-text').value.trim();
+      if (!text) {
+        showToast('请先填写避坑规则内容', 'warn');
+        return;
+      }
+      state.rules.unshift({
+        id: `r-${Date.now()}`,
+        expert: document.getElementById('new-rule-expert').value,
+        scope: document.getElementById('new-rule-scope').value.trim() || '**/*',
+        text,
+        hits: 0,
+        active: true,
+        createdAt: '2026-12-13'
+      });
+      document.getElementById('new-rule-text').value = '';
+      document.getElementById('add-rule-panel').classList.add('hidden');
+      showToast('已落盘写入本地避坑规则 (.agy/rules/)', 'success');
+      renderViews();
+    });
+
+    // Expert search input
+    document.getElementById('expert-search').addEventListener('input', e => {
+      state.expertSearch = e.target.value;
+      renderLoadout();
+      if (window.lucide) window.lucide.createIcons();
+    });
+
+    // Delegated click listeners for dynamic elements
+    document.body.addEventListener('click', e => {
+      // Nav switch
+      const navBtn = e.target.closest('.nav-btn');
+      if (navBtn) {
+        state.activeView = navBtn.dataset.view;
+        document.getElementById('left-sidebar').classList.add('max-lg:-translate-x-full');
+        renderViews();
+        return;
+      }
+
+      // Unmount expert from sidebar
+      const unmountBtn = e.target.closest('[data-unmount]');
+      if (unmountBtn) {
+        const id = unmountBtn.dataset.unmount;
+        state.mountedExperts = state.mountedExperts.filter(x => x !== id);
+        renderViews();
+        return;
+      }
+
+      // Apply scenario card
+      const scCard = e.target.closest('[data-apply-scenario]');
+      if (scCard) {
+        applyScenario(scCard.dataset.applyScenario);
+        return;
+      }
+
+      // Expert category filter
+      const catBtn = e.target.closest('[data-exp-cat]');
+      if (catBtn) {
+        state.expertCategory = catBtn.dataset.expCat;
+        renderLoadout();
+        if (window.lucide) window.lucide.createIcons();
+        return;
+      }
+
+      // Toggle mount expert
+      const toggleExp = e.target.closest('[data-toggle-expert]');
+      if (toggleExp) {
+        const id = toggleExp.dataset.toggleExpert;
+        const exp = EXPERTS.find(x => x.id === id);
+        if (state.mountedExperts.includes(id)) {
+          state.mountedExperts = state.mountedExperts.filter(x => x !== id);
+          showToast(`已卸载专家：${exp.name}`, 'info');
+        } else {
+          state.mountedExperts.push(id);
+          showToast(`已挂载专家：${exp.name}`, 'success');
+        }
+        renderViews();
+        return;
+      }
+
+      // High-risk gate approve / reject
+      if (e.target.id === 'btn-gate-approve') {
+        const st4 = state.stages.find(s => s.id === 'st-4');
+        st4.status = 'done';
+        st4.summary = '人工已放行 (ONCE)：2 个文件已写入并完成 Git 提交 (commit 7e21c0a)。';
+        st4.duration = '0.41s';
+        st4.cu = '+1 CU';
+        state.computeUnits = Math.min(state.maxComputeUnits, state.computeUnits + 1);
+        const tr4 = state.traces.find(t => t.id === 'sp-4');
+        if (tr4) {
+          tr4.status = 'ok';
+          tr4.duration = '410ms';
+          tr4.output = { status: 'APPROVED_ONCE', commit: '7e21c0a' };
+        }
+        showToast('✅ 已放行本次高危操作，流水线全部收尾！', 'success');
+        renderViews();
+        return;
+      }
+      if (e.target.id === 'btn-gate-reject') {
+        const input = document.getElementById('gate-feedback-input');
+        const reason = input ? input.value.trim() : '';
+        state.gateNote = '';
+        showToast(reason ? `已拒绝并回传指令：「${reason}」` : '已拒绝本次高危操作，停留在人工审查态', 'warn');
+        return;
+      }
+
+      // Precipitate rule from inspector
+      if (e.target.id === 'btn-precipitate-save') {
+        const scope = document.getElementById('precipitate-scope').value.trim() || '**/*';
+        const text = document.getElementById('precipitate-text').value.trim();
+        const expert = e.target.dataset.expert || '排错审计专家';
+        if (!text) return;
+        state.rules.unshift({
+          id: `r-${Date.now()}`,
+          expert,
+          scope,
+          text,
+          hits: 1,
+          active: true,
+          createdAt: '2026-12-13'
+        });
+        showToast(`✨ 已一键沉淀至「${expert}」本地避坑规则！`, 'success');
+        renderViews();
+        return;
+      }
+
+      // Toggle or delete rule
+      const togRule = e.target.closest('[data-toggle-rule]');
+      if (togRule) {
+        const r = state.rules.find(x => x.id === togRule.dataset.toggleRule);
+        if (r) r.active = !r.active;
+        renderBlackbox();
+        if (window.lucide) window.lucide.createIcons();
+        return;
+      }
+      const delRule = e.target.closest('[data-delete-rule]');
+      if (delRule) {
+        state.rules = state.rules.filter(x => x.id !== delRule.dataset.deleteRule);
+        showToast('已删除该本地规则', 'info');
+        renderViews();
+        return;
+      }
+
+      // Select span/stage for inspector (ignore clicks inside gate form)
+      if (!e.target.closest('[data-stop-prop="true"]')) {
+        const spanEl = e.target.closest('[data-select-span]');
+        if (spanEl) {
+          state.selectedSpanId = spanEl.dataset.selectSpan;
+          state.inspectorOpen = true;
+          renderViews();
+        }
+      }
+    });
+
+    // Initial render
+    renderViews();
+  </script>
+</body>
+</html>

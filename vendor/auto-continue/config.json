@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "resumeSilentTurns": true,
+  "resumeCompletedTurns": false,
+  "loopMaxIterations": 0,
+  "loopStopMarker": "",
+  "guardTools": true,
+  "loopGuard": true,
+  "injectSessionHint": true,
+  "verbose": true,
+  "graceMs": 3000,
+  "cooldownMs": 20000,
+  "maxConsecutive": 3,
+  "backoffFactor": 2,
+  "backoffMaxMs": 300000,
+  "classify": true,
+  "retryableErrorPatterns": "",
+  "pauseWhenOffline": true,
+  "offlineCheckMs": 15000,
+  "offlineMaxWaitMs": 300000,
+  "hookBudgetMs": 100000
+}

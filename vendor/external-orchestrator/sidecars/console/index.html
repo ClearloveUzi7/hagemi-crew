@@ -1,0 +1,3090 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>苍蓝协奏台</title>
+  <style>
+    :root {
+      --bg: #131622;
+      --panel: #1b1f30;
+      --panel-2: #23283d;
+      --panel-hover: #282f48;
+      --border: #2e354d;
+      --text: #eef1f8;
+      --muted: #8e98b4;
+      --accent: #7c9cff;
+      --accent-2: #5b7cfa;
+      --ok: #3ddc97;
+      --warn: #f5b942;
+      --danger: #ff6b7a;
+      --ink: #ffffff;
+      --pill-bg: rgba(142, 152, 180, 0.14);
+    }
+    [data-theme="light"] {
+      --bg: #f3f5fb;
+      --panel: #ffffff;
+      --panel-2: #eef2fa;
+      --panel-hover: #e6ecf8;
+      --border: #d7dfef;
+      --text: #182032;
+      --muted: #5c6b86;
+      --accent: #4c6ef5;
+      --accent-2: #3b5bdb;
+      --ok: #0ca678;
+      --warn: #d97706;
+      --danger: #e03131;
+      --ink: #ffffff;
+      --pill-bg: rgba(92, 107, 134, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    button, input, select, textarea { font-family: inherit; font-size: 12.5px; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { margin: 0; font-size: 14.5px; font-weight: 600; }
+    .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(124, 156, 255, 0.16);
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .badge.ok { background: rgba(61, 220, 151, 0.16); color: var(--ok); }
+    .badge.warn { background: rgba(245, 185, 66, 0.18); color: var(--warn); }
+    .badge.danger { background: rgba(255, 107, 122, 0.18); color: var(--danger); }
+    .badge.neutral { background: var(--pill-bg); color: var(--muted); }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--panel-hover); border-color: var(--accent); transform: translateY(-1px); }
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: var(--accent-2); border-color: var(--accent-2); color: var(--ink); }
+    .btn.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+    .btn.danger { color: var(--danger); border-color: transparent; background: rgba(255, 107, 122, 0.1); }
+    .btn.danger:hover:not(:disabled) { background: rgba(255, 107, 122, 0.2); border-color: var(--danger); }
+    .btn.sm { padding: 4px 9px; font-size: 12px; }
+    .icon-btn {
+      width: 30px;
+      height: 28px;
+      padding: 0;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      line-height: 1;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.12s;
+    }
+    .icon-btn:hover:not(:disabled) { background: var(--panel-hover); border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+    .icon-btn:active:not(:disabled) { transform: scale(0.94); }
+    @keyframes spin360 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .icon-btn.spinning { animation: spin360 0.65s linear infinite; }
+    select:hover, input[type="text"]:hover, input[type="password"]:hover, input[type="number"]:hover, textarea:hover { border-color: var(--accent); }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 6px 16px 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      overflow-x: auto;
+    }
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 13px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active,
+    .tabs button.tab.active,
+    .tabs button.tab.active:hover {
+      background: var(--neko-grad, linear-gradient(135deg, #2563eb 0%, #3b82f6 58%, #7c3aed 100%)) !important;
+      border-color: rgba(147, 197, 253, 0.75) !important;
+      color: #ffffff !important;
+      font-weight: 700 !important;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+    }
+    .tabs button.tab.active .badge {
+      background: rgba(255, 255, 255, 0.22) !important;
+      color: #ffffff !important;
+      border-color: rgba(255, 255, 255, 0.38) !important;
+    }
+
+    main { max-width: 1080px; margin: 0 auto; padding: 16px; }
+    .hidden { display: none !important; }
+    .subtitle { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+
+    /* Quick presets bar */
+    .presets-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 11px 16px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+    }
+    .presets-label { color: var(--muted); font-size: 12.5px; font-weight: 500; margin-right: 4px; }
+
+    /* Provider rows */
+    .provider-list { display: flex; flex-direction: column; gap: 10px; }
+    .provider-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: border-color 0.15s, background 0.15s;
+      flex-wrap: wrap;
+    }
+    .provider-row:hover { border-color: rgba(124, 156, 255, 0.55); }
+    .provider-row.disabled-row { opacity: 0.68; }
+    .provider-left { display: flex; flex-direction: column; gap: 4px; min-width: 220px; flex: 1; }
+    .provider-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .provider-name { font-size: 14px; font-weight: 600; }
+    .tag-pill {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--panel-2);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 6px rgba(61, 220, 151, 0.55); }
+    .dot.warn { background: var(--warn); }
+    .dot.danger { background: var(--danger); }
+    .dot.off { background: #6b7590; }
+
+    .provider-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .provider-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 34px;
+      height: 19px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #424963;
+      border-radius: 999px;
+      transition: 0.2s;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 13px;
+      width: 13px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+    .switch input:checked + .slider { background: var(--ok); }
+    .switch input:checked + .slider:before { transform: translateX(15px); }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .card h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 7px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 76px; }
+    .hint { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+    /* Fallback chain chips */
+    .fb-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .fb-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 9px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 12px;
+      cursor: grab;
+      user-select: none;
+      transition: border-color 0.14s, background 0.14s, opacity 0.14s, transform 0.12s;
+    }
+    .fb-item:active { cursor: grabbing; }
+    .fb-item.dragging { opacity: 0.42; border-style: dashed; border-color: var(--accent, #7c9cff); }
+    .fb-item.drag-over-top { box-shadow: inset 0 2.5px 0 0 #38bdf8; border-top-color: #38bdf8; }
+    .fb-item.drag-over-bottom { box-shadow: inset 0 -2.5px 0 0 #38bdf8; border-bottom-color: #38bdf8; }
+    .fb-drag-handle {
+      color: var(--muted, #94a3b8);
+      font-size: 13px;
+      line-height: 1;
+      letter-spacing: -1px;
+      margin-right: 4px;
+      cursor: grab;
+      flex-shrink: 0;
+    }
+    .fb-label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .inline-row { display: flex; gap: 6px; align-items: center; }
+    .inline-row > *:first-child { flex: 1; }
+
+    /* Model chips inside modal */
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip.default-chip { border-color: var(--ok); background: rgba(61, 220, 151, 0.14); color: var(--ok); }
+    .chip button,
+    .chip button.link-btn {
+      border: none !important;
+      background: transparent !important;
+      color: var(--muted) !important;
+      cursor: pointer;
+      padding: 0 2px !important;
+      font-size: 13px;
+      line-height: 1;
+      border-radius: 4px !important;
+      box-shadow: none !important;
+    }
+    .chip button:hover,
+    .chip button.link-btn:hover { color: var(--danger) !important; background: rgba(244, 63, 94, 0.14) !important; }
+
+    /* Runs list */
+    .run-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .run-card:hover { border-color: rgba(124, 156, 255, 0.55); }
+    .run-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .run-title { font-weight: 600; font-size: 13px; margin-top: 5px; word-break: break-word; }
+    .run-meta { font-size: 11.5px; color: var(--muted); margin-top: 5px; display: flex; gap: 12px; flex-wrap: wrap; }
+    .run-detail {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      cursor: default;
+    }
+    pre.codebox {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      margin: 6px 0;
+      max-height: 360px;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 18, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 620px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 15px; }
+    .modal-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .fetched-picker {
+      margin-top: 8px;
+      padding: 0 8px 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .fetched-toolbar {
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      padding: 8px 0 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 6px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .fetched-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .fetched-item:hover { background: var(--panel-2); }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      padding: 9px 14px;
+      border-radius: 9px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: 0.2s;
+      z-index: 12000;
+      max-width: 360px;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .md-summary {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--text);
+      max-height: 600px;
+      overflow: auto;
+      margin: 6px 0 0 0;
+      word-break: break-word;
+    }
+    .trace-scroll {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      margin: 6px 0 0 0;
+    }
+    .trace-scroll > div:last-child { margin-bottom: 0 !important; }
+    .md-summary h1, .md-summary h2, .md-summary h3, .md-summary h4 {
+      margin: 10px 0 6px 0;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--text);
+    }
+    .md-summary h1 { font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-summary h2 { font-size: 15px; border-bottom: 1px solid var(--border); padding-bottom: 3px; }
+    .md-summary h3 { font-size: 14px; }
+    .md-summary h4 { font-size: 13px; }
+    .md-summary p { margin: 6px 0; }
+    .md-summary ul, .md-summary ol { margin: 6px 0; padding-left: 20px; }
+    .md-summary li { margin: 3px 0; }
+    .md-summary code {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12px;
+    }
+    .md-summary pre {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+    .md-summary pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 12px;
+    }
+    .md-summary blockquote {
+      margin: 6px 0;
+      padding: 4px 10px;
+      border-left: 3px solid var(--accent, #7aa2f7);
+      color: var(--muted);
+      background: rgba(122, 162, 247, 0.06);
+      border-radius: 0 6px 6px 0;
+    }
+    .md-summary hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 10px 0;
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+    .live-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok, #3ddc97);
+      flex-shrink: 0;
+    }
+    .live-dot.running {
+      background: var(--accent, #7c9cff);
+      box-shadow: 0 0 8px rgba(124, 156, 255, 0.75);
+      animation: livePulse 1.3s ease-in-out infinite;
+    }
+    .live-card {
+      border: 1px solid rgba(124, 156, 255, 0.5);
+      background: linear-gradient(180deg, rgba(124, 156, 255, 0.08), rgba(124, 156, 255, 0.02));
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .live-progress-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      overflow: hidden;
+      margin: 8px 0;
+    }
+    .live-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent, #7c9cff), #3ddc97);
+      transition: width 0.3s ease;
+    }
+    .live-steps {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .live-step-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .master-switch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding: 11px 14px;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .master-switch-bar.is-paused {
+      border-color: rgba(245, 185, 66, 0.55);
+      background: linear-gradient(90deg, rgba(245, 185, 66, 0.08), var(--panel) 55%);
+    }
+    .master-switch-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+    .master-switch-title {
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .master-switch-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .master-switch-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>✦ 苍蓝协奏台</h1>
+      <span id="summary-badge" class="badge">加载中...</span>
+    </div>
+    <div class="header-actions">
+      <button class="btn sm" onclick="openConfigFile()" title="在资源管理器中定位 config.json">打开配置文件</button>
+      <button class="btn sm" onclick="copyWebUrl()" title="复制浏览器独立访问链接">复制全屏地址</button>
+      <button id="refresh-btn" class="icon-btn" onclick="refreshAllData()" title="刷新面板数据">↻</button>
+      <button id="theme-btn" class="icon-btn" onclick="toggleTheme()" title="切换明暗主题">☀️</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="runs" onclick="switchTab('runs')">执行监控</button>
+    <button class="tab" data-tab="providers" onclick="switchTab('providers')">模型渠道</button>
+    <button class="tab" data-tab="routing" onclick="switchTab('routing')">路由与容灾</button>
+    <button class="tab" data-tab="analytics" onclick="switchTab('analytics')">省流账本</button>
+    <button class="tab" data-tab="playground" onclick="switchTab('playground')">在线试跑</button>
+    <button class="tab" data-tab="archive" onclick="switchTab('archive')">归档箱 <span id="archived-count-badge" class="badge neutral" style="margin-left:4px;font-size:10px;padding:1px 6px;">0</span></button>
+  </nav>
+
+  <main>
+    <div id="eo-master-switch-bar" class="card master-switch-bar">
+      <div class="master-switch-left">
+        <label class="switch" title="一键启用或休眠苍蓝协奏台（无需在插件市场启停或重启）">
+          <input type="checkbox" id="eo-master-switch" checked onchange="toggleMasterSwitch(this.checked)" />
+          <span class="slider"></span>
+        </label>
+        <div>
+          <div class="master-switch-title">
+            <span>苍蓝协奏台总开关（启用 / 休眠）</span>
+            <span id="eo-master-switch-badge" class="badge ok">● 运行中</span>
+          </div>
+          <div id="eo-master-switch-desc" class="master-switch-desc">运行中 · 允许主脑按角色路由自动派单给外部执行手。</div>
+        </div>
+      </div>
+      <div class="master-switch-right">
+        <span id="eo-master-rule-status" class="hint" style="margin:0;">静态规则：检查中...</span>
+      </div>
+    </div>
+
+    <div id="eo-top-reinforce-card" class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;">
+      <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;user-select:none;">
+        <input type="checkbox" id="eo-top-reinforce" onchange="toggleTopReinforce(this.checked)" style="width:auto;margin:0;accent-color:var(--accent);" />
+        <span>开启每轮 PreInvocation 派单提醒强化（仅对外接模型生效，Antigravity内部模型自动跳过）</span>
+      </label>
+      <span id="eo-top-reinforce-status" class="hint" style="margin:0;">当前：加载中...</span>
+    </div>
+
+    <!-- Tab 1: Providers -->
+    <section id="tab-providers" class="hidden">
+      <p class="subtitle">填入各提供商的 API 密钥或接入本地转发端口，主脑（Antigravity）即可按角色自动调度这些外部模型干活。</p>
+      <div class="presets-bar">
+        <span class="presets-label">快速添加渠道：</span>
+        <div id="preset-buttons" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"></div>
+      </div>
+      <div id="providers-list" class="provider-list"></div>
+    </section>
+
+    <!-- Tab 2: Routing & Fallback & Safety -->
+    <section id="tab-routing" class="hidden">
+      <p class="subtitle">为不同任务角色指定首选外部模型与自动容灾备用链（Fallback）。当主渠道连续报错达到阈值时，断路器会暂时熔断并无缝切换下一顺位渠道。</p>
+      <div class="card">
+        <h3>
+          <span>默认调度角色与角色管理</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn sm" onclick="openProfileModal()">+ 新建调度角色</button>
+            <button class="btn primary sm" onclick="saveRoutingSettings()">保存全部设置</button>
+          </div>
+        </h3>
+        <div class="grid-2" style="gap:10px;align-items:end;">
+          <div class="field" style="margin-bottom:0;">
+            <label>未显式指定角色时的默认 Profile</label>
+            <select id="default-profile-select"></select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>快速过滤下方模型下拉选项</label>
+            <input id="routing-model-filter" type="text" placeholder="🔍 输入关键词过滤（如 deepseek / glm / claude）..." oninput="applyRoutingModelFilter(this.value)" />
+          </div>
+        </div>
+      </div>
+
+      <div id="profiles-grid" class="grid-2"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>
+            <span>断路器与实时熔断状态</span>
+            <button class="btn sm" onclick="resetBreakers()">重置全部熔断</button>
+          </h3>
+          <div class="grid-2" style="gap:8px;">
+            <div class="field">
+              <label>启用断路器</label>
+              <select id="cb-enabled">
+                <option value="true">开启（推荐）</option>
+                <option value="false">关闭</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>连续失败触发次数</label>
+              <input id="cb-threshold" type="number" min="1" max="20" />
+            </div>
+            <div class="field">
+              <label>冷却时间（秒）</label>
+              <input id="cb-cooldown" type="number" min="5" max="3600" />
+            </div>
+          </div>
+          <div id="breaker-status-box" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card">
+          <h3><span>执行手沙箱与步数默认配置</span></h3>
+          <div class="grid-2" style="gap:8px;">
+            <div class="field">
+              <label>默认权限模式</label>
+              <select id="wk-mode">
+                <option value="readonly">readonly（仅只读探索）</option>
+                <option value="edit">edit（读写改文件，推荐）</option>
+                <option value="full">full（允许跑终端命令）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>默认最大循环步数（默认 28）</label>
+              <input id="wk-default-steps" type="number" min="1" max="100" placeholder="28" />
+            </div>
+            <div class="field">
+              <label>单次任务步数上限（默认 60）</label>
+              <input id="wk-max-steps" type="number" min="5" max="100" placeholder="60" />
+            </div>
+            <div class="field">
+              <label>命令执行超时（毫秒）</label>
+              <input id="wk-cmd-timeout" type="number" min="3000" max="300000" />
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px;font-size:12px;">
+            <input id="wk-allow-outside" type="checkbox" style="width:auto;" />
+            允许执行手读写工作区（cwd）以外的路径（默认关闭，更安全）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px;font-size:12px;">
+            <input id="wk-per-turn-reinforce" type="checkbox" style="width:auto;" />
+            开启每轮 PreInvocation 派单前置提醒（专治外接主模型忘记调用协奏台，默认开启）
+          </label>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+        <button class="btn primary" onclick="saveRoutingSettings()">保存路由与容灾策略</button>
+      </div>
+    </section>
+
+    <!-- Tab 3: Runs Monitoring -->
+    <section id="tab-runs">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+        <p class="subtitle" style="margin:0;">记录每次主脑派发给外部执行手的多步操作、Token 消耗、修改的文件及容灾切换情况。点击卡片展开完整轨迹。</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btn-only-running" class="btn sm" onclick="toggleOnlyRunning()">仅看运行中</button>
+          <button class="btn sm" onclick="refreshAll()">刷新记录</button>
+          <button id="btn-batch-select" class="btn sm" onclick="toggleBatchSelect()">批量选择</button>
+          <button class="btn primary sm" onclick="confirmArchiveAll()">全部归档</button>
+        </div>
+      </div>
+      <div id="runs-batch-bar" class="card hidden" style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;font-size:12px;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="chk-select-all-runs" type="checkbox" style="width:auto;" onchange="toggleSelectAllRuns(this.checked)" />
+            <span>全选当前列表</span>
+          </label>
+          <span id="batch-selected-count" style="color:var(--muted);">已选 0 条</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn primary sm" onclick="archiveSelectedRuns()">归档选中</button>
+          <button class="btn sm" onclick="toggleBatchSelect(false)">取消批量</button>
+        </div>
+      </div>
+      <div id="active-runs-section" style="margin-bottom:12px;"></div>
+      <div id="runs-list"></div>
+    </section>
+
+    <!-- Tab 5: Archive Box -->
+    <section id="tab-archive" class="hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+        <p class="subtitle" style="margin:0;">已归档的执行记录会保存在这里，可随时展开查看、恢复回执行监控，或永久删除。</p>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm" onclick="refreshAll()">刷新归档</button>
+          <button class="btn danger sm" onclick="confirmClearArchived()">清空归档</button>
+        </div>
+      </div>
+      <div id="archived-runs-list"></div>
+    </section>
+
+    <!-- Confirm Modal -->
+    <div id="confirm-modal" class="modal-backdrop hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.55);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px;">
+      <div class="card" style="width:100%;max-width:400px;margin:0;padding:18px;">
+        <h3 id="confirm-modal-title" style="margin:0 0 8px 0;">确认操作</h3>
+        <p id="confirm-modal-msg" style="margin:0 0 16px 0;font-size:13px;color:var(--muted);line-height:1.6;"></p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn sm" onclick="closeConfirmModal()">取消</button>
+          <button id="confirm-modal-ok" class="btn primary sm" onclick="runConfirmModalAction()">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Playground -->
+    <section id="tab-analytics" class="hidden">
+      <div id="v15-analytics-root"><div class="hint">正在加载省流账本...</div></div>
+    </section>
+
+    <section id="tab-playground" class="hidden">
+      <p class="subtitle">快速测试当前渠道、角色路由、Fallback 容灾链与模型输出效果（不修改任何本地文件）。</p>
+      <div class="card">
+        <div class="grid-2" style="gap:10px;">
+          <div class="field">
+            <label>调度方式</label>
+            <select id="pg-target-mode" onchange="togglePgMode()">
+              <option value="profile">按路由角色（带自动 Fallback）</option>
+              <option value="direct">指定具体渠道与模型</option>
+            </select>
+          </div>
+          <div id="pg-profile-wrap" class="field">
+            <label>选择路由角色</label>
+            <select id="pg-profile"></select>
+          </div>
+          <div id="pg-direct-wrap" class="field hidden">
+            <label>选择具体模型（渠道:模型）</label>
+            <input id="pg-model-filter" type="text" placeholder="🔍 过滤模型..." style="margin-bottom:6px;" oninput="applyPgModelFilter(this.value)" />
+            <select id="pg-model"></select>
+          </div>
+        </div>
+        <div class="field">
+          <label>System Prompt（可选）</label>
+          <input id="pg-system" type="text" placeholder="例如：你是一个精简的代码助理，用中文简明作答。" />
+        </div>
+        <div class="field">
+          <label>测试输入 Prompt</label>
+          <textarea id="pg-prompt" rows="4" placeholder="输入一段提示词来试试看，例如：用 3 句话总结冒泡排序的时间复杂度。"></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button id="pg-run-btn" class="btn primary" onclick="runPlayground()">▶ 发送试跑</button>
+        </div>
+      </div>
+      <div id="pg-result-card" class="card hidden">
+        <h3>
+          <span>试跑结果</span>
+          <span id="pg-meta-badges" style="display:flex;gap:6px;flex-wrap:wrap;"></span>
+        </h3>
+        <div id="pg-reasoning-wrap" class="hidden">
+          <details>
+            <summary style="cursor:pointer;color:var(--muted);font-size:12px;">展开推理过程 (Reasoning)</summary>
+            <pre id="pg-reasoning" class="codebox"></pre>
+          </details>
+        </div>
+        <pre id="pg-output" class="codebox"></pre>
+        <div id="pg-attempts" class="hint"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Provider Modal -->
+  <div id="provider-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="pm-title">编辑模型渠道</h2>
+        <button class="btn sm" onclick="closeProviderModal()">✕</button>
+      </div>
+      <input type="hidden" id="pm-id" />
+      <input type="hidden" id="pm-preset" />
+      <div class="grid-2" style="gap:10px;">
+        <div class="field">
+          <label>渠道名称 *</label>
+          <input id="pm-name" type="text" placeholder="例如：DeepSeek / 本地聚合网关" />
+        </div>
+        <div class="field">
+          <label>标签（Tag）</label>
+          <input id="pm-tag" type="text" placeholder="例如：官方 / 本地聚合 / 自定义" />
+        </div>
+        <div class="field">
+          <label>接口协议 *</label>
+          <select id="pm-protocol">
+            <option value="openai">OpenAI 兼容 (/chat/completions)</option>
+            <option value="anthropic">Anthropic 兼容 (/v1/messages)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>请求超时（毫秒）</label>
+          <input id="pm-timeout" type="number" min="5000" max="600000" value="120000" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Base URL *</label>
+        <input id="pm-baseurl" type="text" placeholder="例如：https://api.deepseek.com/v1 或 http://127.0.0.1:18899/v1" />
+        <div class="hint">支持自动补全 /v1/chat/completions，避免出现重复 /v1/v1 路径。</div>
+      </div>
+      <div class="field">
+        <label>API Key</label>
+        <input id="pm-apikey" type="password" autocomplete="off" placeholder="填入 API 密钥（本地 Ollama 可留空）" />
+        <div id="pm-key-hint" class="hint"></div>
+        <label id="pm-clearkey-wrap" class="hidden" style="display:flex;align-items:center;gap:6px;margin-top:4px;cursor:pointer;font-size:12px;">
+          <input id="pm-clearkey" type="checkbox" style="width:auto;" /> 清空已保存的密钥
+        </label>
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;justify-content:space-between;">
+          <span>可用模型列表（点击设为默认模型）</span>
+          <button type="button" class="btn sm" onclick="fetchModelsInModal()">↻ 从接口拉取模型</button>
+        </label>
+        <div class="inline-row" style="margin-bottom:6px;">
+          <input id="pm-new-model" type="text" placeholder="手动输入模型 ID 后点添加，如 deepseek-chat" onkeydown="if(event.key==='Enter'){event.preventDefault();addModalModel();}" />
+          <button type="button" class="btn sm" onclick="addModalModel()">+ 添加</button>
+        </div>
+        <div id="pm-selected-filter-bar" class="inline-row hidden" style="margin-bottom:6px;">
+          <input id="pm-selected-search" type="text" placeholder="筛选已添加的模型..." oninput="modalSelectedQuery=this.value;renderModalModels();" />
+          <button type="button" class="btn danger sm" onclick="clearModalModels()">清空列表</button>
+        </div>
+        <div id="pm-models-chips" class="chips"></div>
+        <div id="pm-fetched-box" class="fetched-picker hidden"></div>
+      </div>
+      <div class="field">
+        <label>自定义附加请求头 Headers（可选 JSON）</label>
+        <textarea id="pm-headers" rows="2" placeholder='例如：{"HTTP-Referer":"https://example.com"}'></textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeProviderModal()">取消</button>
+        <button class="btn primary" onclick="saveProviderModal()">保存渠道</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile Modal (新建 / 编辑调度角色) -->
+  <div id="profile-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="prof-modal-title">新建调度角色</h2>
+        <button class="btn sm" onclick="closeProfileModal()">✕</button>
+      </div>
+      <input type="hidden" id="prof-modal-is-edit" value="false" />
+      <div class="grid-2" style="gap:10px;">
+        <div class="field">
+          <label>角色 ID（英文标识）*</label>
+          <input id="prof-modal-key" type="text" placeholder="例如：reviewer / translator / architect" />
+          <div class="hint">派单时传入 profile 参数的标识（字母、数字、-、_）。</div>
+        </div>
+        <div class="field">
+          <label>角色显示名称 *</label>
+          <input id="prof-modal-label" type="text" placeholder="例如：代码审查员 / 文档翻译官" />
+          <div class="hint">在执行监控与控制台卡片中展示的中文名称。</div>
+        </div>
+        <div class="field">
+          <label>默认权限模式</label>
+          <select id="prof-modal-mode">
+            <option value="">跟随全局默认设置</option>
+            <option value="readonly">readonly（仅只读探索）</option>
+            <option value="edit">edit（读写改文件）</option>
+            <option value="full">full（允许跑终端命令）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>首选模型 (Primary)</label>
+          <select id="prof-modal-primary"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label>角色说明（适用场景）</label>
+        <input id="prof-modal-desc" type="text" placeholder="例如：专注于只读代码审查、边界条件检查与潜在缺陷排查" />
+      </div>
+      <div class="field">
+        <label>角色专属 System Prompt（可选）</label>
+        <textarea id="prof-modal-sysprompt" rows="3" placeholder="可选：使用该角色执行任务或单轮生成时，自动附加的系统提示词约束..."></textarea>
+      </div>
+      <div class="field">
+        <label>不适合外派的场景 avoidWhen（可选，每行一条）</label>
+        <textarea id="prof-modal-avoid" rows="2" placeholder="例如：单文件 15 行以内的局部微调"></textarea>
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px;font-size:12px;">
+        <input id="prof-modal-default-chk" type="checkbox" style="width:auto;" />
+        将该角色设为未指定 profile 时的默认调度角色
+      </label>
+      <div class="modal-foot">
+        <button class="btn" onclick="closeProfileModal()">取消</button>
+        <button class="btn primary" onclick="saveProfileModal()">保存角色</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const TOKEN = params.get("token") || "";
+    let state = { config: { providers: [], routing: { profiles: {} }, circuitBreaker: {}, worker: {} }, presets: [], breakerStates: {}, runs: [], configPath: "", webUrl: "" };
+    let modalModels = [];
+    let modalDefaultModel = "";
+    let modalFetchedModels = [];
+    let modalFetchedQuery = "";
+    let modalSelectedQuery = "";
+    let routingFilterQuery = "";
+    let pgModelFilterQuery = "";
+    let expandedRunIds = new Set();
+    let runDetailsCache = {};
+
+    function matchesKeywords(text, query) {
+      const q = String(query || "").trim().toLowerCase();
+      if (!q) return true;
+      const lower = String(text || "").toLowerCase();
+      const tokens = q.split(/\s+/).filter(Boolean);
+      return tokens.every((t) => lower.includes(t));
+    }
+
+    function api(url, opts = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+      if (TOKEN) headers["X-Codeium-Sidecar-Token"] = TOKEN;
+      return fetch(url, Object.assign({}, opts, { headers })).then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+        return data;
+      });
+    }
+
+    function toast(msg, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.borderColor = isError ? "var(--danger)" : "var(--accent)";
+      el.classList.add("show");
+      clearTimeout(window._eoToastTimer);
+      window._eoToastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function applyTheme(t) {
+      const mode = t === "light" ? "light" : "dark";
+      if (mode === "light") document.documentElement.setAttribute("data-theme", "light");
+      else document.documentElement.removeAttribute("data-theme");
+      const btn = document.getElementById("theme-btn");
+      if (btn) {
+        btn.textContent = mode === "light" ? "🌙" : "☀️";
+        btn.title = mode === "light" ? "切换到深色主题" : "切换到浅色主题";
+      }
+      try { localStorage.setItem("eo_console_theme", mode); } catch {}
+    }
+
+    async function refreshAllData() {
+      const btn = document.getElementById("refresh-btn");
+      if (btn) btn.classList.add("spinning");
+      try {
+        if (typeof refreshAll === "function") await refreshAll();
+        if (typeof toast === "function") toast("已刷新最新状态");
+      } finally {
+        if (btn) setTimeout(() => btn.classList.remove("spinning"), 260);
+      }
+    }
+
+    function toggleTheme() {
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      applyTheme(isLight ? "dark" : "light");
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      ["runs", "providers", "routing", "analytics", "playground", "archive"].forEach((t) => {
+        const el = document.getElementById("tab-" + t);
+        if (el) el.classList.toggle("hidden", t !== name);
+      });
+      if (name === "runs" || name === "archive") refreshAll();
+      if (name === "analytics" && typeof window.loadV15Analytics === "function") window.loadV15Analytics();
+    }
+
+    function copyWebUrl() {
+      const url = state.webUrl || location.href;
+      navigator.clipboard?.writeText(url).then(() => toast("已复制全屏访问地址")).catch(() => toast(url));
+    }
+
+    async function openConfigFile() {
+      try {
+        const res = await api("/api/open-config", { method: "POST", body: "{}" });
+        toast("配置文件位置：" + res.path);
+      } catch (e) {
+        toast("打开失败：" + e.message, true);
+      }
+    }
+
+    async function toggleMasterSwitch(enabled) {
+      const next = Boolean(enabled);
+      const chk = document.getElementById("eo-master-switch");
+      if (chk) chk.disabled = true;
+      try {
+        const res = await api("/api/master-switch", {
+          method: "POST",
+          body: JSON.stringify({ enabled: next })
+        });
+        if (res && res.state) state = res.state;
+        renderAll();
+        if (res && res.ruleSync && res.ruleSync.ok === false) {
+          const reason = res.ruleSync.error ? `（${res.ruleSync.error}）` : "";
+          toast(
+            `总开关已切换，但 AGENTS.md 同步失败${reason}（运行时 Hook 与 MCP 拦截仍生效）`,
+            true
+          );
+        } else {
+          toast(
+            next
+              ? "苍蓝协奏台已唤醒：外部执行手调度与静态规则已恢复"
+              : "苍蓝协奏台已休眠：Hook 提醒与 MCP 派单已拦截（静态规则将在新对话清空）"
+          );
+        }
+      } catch (e) {
+        toast("切换失败：" + e.message, true);
+        if (typeof refreshAll === "function") await refreshAll();
+      } finally {
+        if (chk) chk.disabled = false;
+      }
+    }
+
+    function renderMasterSwitch() {
+      const masterOn = state.config?.worker?.enabled !== false;
+      const bar = document.getElementById("eo-master-switch-bar");
+      const chk = document.getElementById("eo-master-switch");
+      const badge = document.getElementById("eo-master-switch-badge");
+      const desc = document.getElementById("eo-master-switch-desc");
+      const ruleEl = document.getElementById("eo-master-rule-status");
+      const reinforceCard = document.getElementById("eo-top-reinforce-card");
+
+      if (chk) chk.checked = masterOn;
+      if (bar) bar.classList.toggle("is-paused", !masterOn);
+      if (badge) {
+        badge.textContent = masterOn ? "● 运行中" : "⏸ 已休眠";
+        badge.className = "badge " + (masterOn ? "ok" : "warn");
+      }
+      if (desc) {
+        desc.textContent = masterOn
+          ? "运行中 · 允许主脑按角色路由自动派单给外部执行手；需要切回原生模式时可随时一键休眠。"
+          : "已休眠 · Hook 派单提醒与 MCP 外部执行已即刻停用（零外部调用/零扣费），在线试跑仍可手动调试。";
+      }
+      if (ruleEl) {
+        const mode = state.agentsRule?.mode;
+        if (mode === "standby") {
+          ruleEl.textContent = "AGENTS.md：已静默（新对话彻底清空）";
+        } else if (mode === "active") {
+          ruleEl.textContent = "AGENTS.md：已激活";
+        } else if (mode === "error") {
+          ruleEl.textContent = "AGENTS.md：同步失败";
+        } else if (mode === "missing") {
+          ruleEl.textContent = "AGENTS.md：文件缺失";
+        } else {
+          ruleEl.textContent = masterOn ? "AGENTS.md：已激活" : "AGENTS.md：已静默";
+        }
+      }
+      if (reinforceCard) {
+        reinforceCard.style.opacity = masterOn ? "1" : "0.62";
+      }
+    }
+
+    async function toggleTopReinforce(enabled) {
+      const topStatus = document.getElementById("eo-top-reinforce-status");
+      try {
+        const res = await api("/api/reinforce", {
+          method: "POST",
+          body: JSON.stringify({ enabled: Boolean(enabled) })
+        });
+        if (res && res.state) state = res.state;
+        const wkChk = document.getElementById("wk-per-turn-reinforce");
+        if (wkChk) wkChk.checked = Boolean(enabled);
+        const masterOn = state.config?.worker?.enabled !== false;
+        if (topStatus) {
+          topStatus.textContent = !masterOn
+            ? "当前：总开关已休眠（自动跳过）"
+            : (enabled ? "当前：已开启（外接模型）" : "当前：已关闭");
+        }
+        toast(enabled ? "已开启每轮派单提醒强化（仅外接模型生效）" : "已关闭每轮派单提醒强化");
+      } catch (e) {
+        toast("保存失败：" + e.message, true);
+        if (typeof refreshAll === "function") await refreshAll();
+      }
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "-";
+      const d = new Date(ts);
+      return d.toLocaleString("zh-CN", { hour12: false });
+    }
+
+    function getAllModelOptions() {
+      const opts = [];
+      for (const p of state.config.providers || []) {
+        const models = (p.models && p.models.length) ? p.models : (p.defaultModel ? [p.defaultModel] : []);
+        for (const m of models) {
+          opts.push({
+            value: `${p.id}:${m}`,
+            label: `${p.name} / ${m}${p.enabled ? "" : " (未启用)"}`,
+            enabled: p.enabled
+          });
+        }
+      }
+      return opts;
+    }
+
+    async function refreshAll() {
+      state = await api("/api/state");
+      renderAll();
+    }
+
+    function renderAll() {
+      const providers = state.config.providers || [];
+      const activeCount = providers.filter((p) => p.enabled && (p.hasApiKey || /127\.0\.0\.1|localhost/.test(p.baseUrl))).length;
+      const masterOn = state.config?.worker?.enabled !== false;
+      const badge = document.getElementById("summary-badge");
+      if (masterOn) {
+        badge.textContent = `${activeCount}/${providers.length} 渠道就绪`;
+        badge.className = "badge " + (activeCount > 0 ? "ok" : "warn");
+      } else {
+        badge.textContent = `⏸ 已休眠 · ${activeCount}/${providers.length} 渠道待命`;
+        badge.className = "badge warn";
+      }
+
+      renderMasterSwitch();
+      renderPresetButtons();
+      renderProviders();
+      renderRouting();
+      renderRuns();
+      renderArchivedRuns();
+      renderPlaygroundSelectors();
+    }
+
+    function renderPresetButtons() {
+      const box = document.getElementById("preset-buttons");
+      box.innerHTML = "";
+      for (const preset of state.presets || []) {
+        const btn = document.createElement("button");
+        btn.className = "btn sm";
+        btn.textContent = "+ " + preset.name;
+        btn.onclick = () => openProviderModal(null, preset);
+        box.appendChild(btn);
+      }
+      const customBtn = document.createElement("button");
+      customBtn.className = "btn primary sm";
+      customBtn.textContent = "+ 自定义渠道";
+      customBtn.onclick = () => openProviderModal(null, null);
+      box.appendChild(customBtn);
+    }
+
+    function isLocalUrl(u) {
+      return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(String(u || ""));
+    }
+
+    function renderProviders() {
+      const box = document.getElementById("providers-list");
+      box.innerHTML = "";
+      const providers = state.config.providers || [];
+      if (!providers.length) {
+        box.innerHTML = '<div class="card">还没有配置任何外部渠道，点上方快捷按钮添加一个吧~</div>';
+        return;
+      }
+
+      for (const p of providers) {
+        const br = state.breakerStates?.[p.id];
+        let dotClass = "off";
+        let statusText = "已停用";
+        if (p.enabled) {
+          if (br && br.isOpen) {
+            dotClass = "danger";
+            statusText = `熔断冷却中 (${br.remainingSec}s)`;
+          } else if (!p.hasApiKey && !isLocalUrl(p.baseUrl)) {
+            dotClass = "warn";
+            statusText = "待填入 API Key";
+          } else if (p.lastTest) {
+            dotClass = p.lastTest.ok ? "ok" : "danger";
+            statusText = p.lastTest.ok
+              ? `连通正常 · ${p.lastTest.latencyMs}ms (${p.lastTest.model})`
+              : `上次测试失败：${p.lastTest.message.slice(0, 60)}`;
+          } else {
+            dotClass = "ok";
+            statusText = p.hasApiKey ? `密钥 ${p.apiKeyMasked}` : "本地免密端口";
+          }
+        }
+
+        const row = document.createElement("div");
+        row.className = "provider-row" + (p.enabled ? "" : " disabled-row");
+        row.innerHTML = `
+          <div class="provider-left">
+            <div class="provider-title-line">
+              <span class="provider-name">${escapeHtml(p.name)}</span>
+              <span class="tag-pill">${escapeHtml(p.tag || "自定义")}</span>
+              <span class="dot ${dotClass}" title="${escapeHtml(statusText)}"></span>
+              <span style="font-size:12px;color:var(--muted);">${escapeHtml(statusText)}</span>
+            </div>
+            <div class="provider-sub">
+              <span>协议: ${escapeHtml(p.protocol)}</span>
+              <span>地址: ${escapeHtml(p.baseUrl)}</span>
+              <span>默认模型: ${escapeHtml(p.defaultModel || (p.models && p.models[0]) || "未设置")}</span>
+              <span>模型数: ${(p.models || []).length}</span>
+            </div>
+          </div>
+          <div class="provider-actions">
+            <label class="switch" title="启用/停用该渠道">
+              <input type="checkbox" ${p.enabled ? "checked" : ""} onchange="toggleProviderEnabled('${escapeHtml(p.id)}', this.checked)" />
+              <span class="slider"></span>
+            </label>
+            <button class="btn sm" onclick="testProviderAction('${escapeHtml(p.id)}', this)">测试</button>
+            <button class="btn sm" onclick="openProviderModal('${escapeHtml(p.id)}')">编辑</button>
+            <button class="btn danger sm" onclick="deleteProviderAction('${escapeHtml(p.id)}', '${escapeHtml(p.name)}')">删除</button>
+          </div>
+        `;
+        box.appendChild(row);
+      }
+    }
+
+    async function toggleProviderEnabled(id, enabled) {
+      try {
+        const res = await api("/api/provider/toggle", { method: "POST", body: JSON.stringify({ id, enabled }) });
+        state = res.state;
+        renderAll();
+        toast(enabled ? "已启用渠道" : "已停用渠道");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function testProviderAction(id, btn) {
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "测试中...";
+      try {
+        const res = await api("/api/provider/test", { method: "POST", body: JSON.stringify({ id }) });
+        state = res.state;
+        renderAll();
+        if (res.result.ok) {
+          toast(`✅ ${res.result.providerName} 连通正常 (${res.result.latencyMs}ms)`);
+        } else {
+          toast(`❌ ${res.result.providerName} 测试失败：${res.result.message}`, true);
+        }
+      } catch (e) {
+        toast("测试失败：" + e.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    }
+
+    function azureConfirm({ title = "确认操作", message = "", note = "", okText = "确认", cancelText = "取消", danger = true } = {}) {
+      return new Promise((resolve) => {
+        if (!document.getElementById("az-confirm-style")) {
+          const st = document.createElement("style");
+          st.id = "az-confirm-style";
+          st.textContent = `
+            .az-confirm-mask{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.56);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;}
+            .az-confirm-box{width:100%;max-width:390px;background:var(--card,var(--panel,#181e2e));color:var(--text,#e6edf7);border:1px solid var(--border,rgba(148,163,184,0.24));border-radius:12px;padding:16px;box-shadow:0 18px 42px rgba(0,0,0,0.42);}
+            .az-confirm-box h3{margin:0 0 10px;font-size:15px;font-weight:600;color:var(--text,#e6edf7);}
+            .az-confirm-msg{margin:0 0 6px;font-size:13px;line-height:1.6;color:var(--text,#e6edf7);}
+            .az-confirm-note{margin:0 0 4px;font-size:12px;line-height:1.5;color:var(--muted,#94a3b8);}
+            .az-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;}
+            .az-confirm-btn{padding:6px 13px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid var(--border,rgba(148,163,184,0.28));background:var(--panel-2,rgba(148,163,184,0.1));color:var(--text,#e6edf7);transition:all .15s ease;}
+            .az-confirm-btn:hover{border-color:var(--accent,#3b82f6);transform:translateY(-1px);}
+            .az-confirm-btn.danger{background:rgba(247,118,142,0.16);border-color:var(--danger,#f7768e);color:var(--danger,#f7768e);}
+            .az-confirm-btn.danger:hover{background:var(--danger,#f7768e);color:#fff;}
+            .az-confirm-btn.primary{background:var(--accent,#3b82f6);border-color:var(--accent,#3b82f6);color:#fff;}
+          `;
+          document.head.appendChild(st);
+        }
+        const mask = document.createElement("div");
+        mask.className = "az-confirm-mask";
+        const box = document.createElement("div");
+        box.className = "az-confirm-box";
+        box.setAttribute("role", "dialog");
+        box.setAttribute("aria-modal", "true");
+        const h3 = document.createElement("h3");
+        h3.textContent = title;
+        const pMsg = document.createElement("p");
+        pMsg.className = "az-confirm-msg";
+        pMsg.textContent = message;
+        box.appendChild(h3);
+        box.appendChild(pMsg);
+        if (note) {
+          const pNote = document.createElement("p");
+          pNote.className = "az-confirm-note";
+          pNote.textContent = note;
+          box.appendChild(pNote);
+        }
+        const actions = document.createElement("div");
+        actions.className = "az-confirm-actions";
+        const btnCancel = document.createElement("button");
+        btnCancel.className = "az-confirm-btn";
+        btnCancel.textContent = cancelText;
+        const btnOk = document.createElement("button");
+        btnOk.className = "az-confirm-btn " + (danger ? "danger" : "primary");
+        btnOk.textContent = okText;
+        actions.appendChild(btnCancel);
+        actions.appendChild(btnOk);
+        box.appendChild(actions);
+        mask.appendChild(box);
+        const close = (val) => {
+          window.removeEventListener("keydown", onKey);
+          mask.remove();
+          resolve(val);
+        };
+        const onKey = (e) => { if (e.key === "Escape") close(false); };
+        btnCancel.onclick = () => close(false);
+        btnOk.onclick = () => close(true);
+        // 禁止点击遮罩误关弹窗（防止框选文字拖出窗口时误关）
+        window.addEventListener("keydown", onKey);
+        document.body.appendChild(mask);
+      });
+    }
+
+    async function deleteProviderAction(id, name) {
+      const ok = await azureConfirm({
+        title: "确认删除渠道",
+        message: `确定要删除渠道「${name}」吗？`,
+        note: "删除后将移除该渠道配置，无法撤销。",
+        okText: "确认删除",
+        danger: true
+      });
+      if (!ok) return;
+      try {
+        const res = await api("/api/provider/delete", { method: "POST", body: JSON.stringify({ id }) });
+        state = res.state;
+        renderAll();
+        toast("已删除渠道：" + name);
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    // Provider Modal
+    function openProviderModal(providerId, presetObj) {
+      const modal = document.getElementById("provider-modal");
+      document.getElementById("pm-fetched-box").classList.add("hidden");
+      document.getElementById("pm-fetched-box").innerHTML = "";
+      document.getElementById("pm-new-model").value = "";
+      document.getElementById("pm-selected-search").value = "";
+      document.getElementById("pm-clearkey").checked = false;
+      modalFetchedModels = [];
+      modalFetchedQuery = "";
+      modalSelectedQuery = "";
+
+      if (providerId) {
+        const p = (state.config.providers || []).find((x) => x.id === providerId);
+        if (!p) return;
+        document.getElementById("pm-title").textContent = "编辑渠道 · " + p.name;
+        document.getElementById("pm-id").value = p.id;
+        document.getElementById("pm-preset").value = p.preset || "custom";
+        document.getElementById("pm-name").value = p.name;
+        document.getElementById("pm-tag").value = p.tag || "自定义";
+        document.getElementById("pm-protocol").value = p.protocol || "openai";
+        document.getElementById("pm-timeout").value = p.timeoutMs || 120000;
+        document.getElementById("pm-baseurl").value = p.baseUrl || "";
+        document.getElementById("pm-apikey").value = "";
+        document.getElementById("pm-headers").value = p.headers && Object.keys(p.headers).length ? JSON.stringify(p.headers) : "";
+        document.getElementById("pm-key-hint").textContent = p.hasApiKey
+          ? `当前已保存密钥：${p.apiKeyMasked}（留空则保持不变）`
+          : "当前未设置密钥，请填入（本地免密端口可留空）";
+        document.getElementById("pm-clearkey-wrap").classList.toggle("hidden", !p.hasApiKey);
+        modalModels = [...(p.models || [])];
+        modalDefaultModel = p.defaultModel || modalModels[0] || "";
+      } else {
+        const src = presetObj || { preset: "custom", name: "", tag: "自定义", protocol: "openai", baseUrl: "", models: [], defaultModel: "" };
+        document.getElementById("pm-title").textContent = src.name ? ("添加渠道 · " + src.name) : "添加自定义渠道";
+        document.getElementById("pm-id").value = "";
+        document.getElementById("pm-preset").value = src.preset || "custom";
+        document.getElementById("pm-name").value = src.name || "";
+        document.getElementById("pm-tag").value = src.tag || "自定义";
+        document.getElementById("pm-protocol").value = src.protocol || "openai";
+        document.getElementById("pm-timeout").value = 120000;
+        document.getElementById("pm-baseurl").value = src.baseUrl || "";
+        document.getElementById("pm-apikey").value = "";
+        document.getElementById("pm-headers").value = "";
+        document.getElementById("pm-key-hint").textContent = src.preset === "local-gateway"
+          ? "若本地转发网关开启了密钥校验，请填入对应转发 Key；无校验可留空。"
+          : "密钥将安全保存在本地 ~/.gemini/external-orchestrator/config.json";
+        document.getElementById("pm-clearkey-wrap").classList.add("hidden");
+        modalModels = [...(src.models || [])];
+        modalDefaultModel = src.defaultModel || modalModels[0] || "";
+      }
+      renderModalModels();
+      modal.classList.remove("hidden");
+    }
+
+    function closeProviderModal() {
+      document.getElementById("provider-modal").classList.add("hidden");
+    }
+
+    function renderModalModels() {
+      const filterBar = document.getElementById("pm-selected-filter-bar");
+      const searchInput = document.getElementById("pm-selected-search");
+      if (modalModels.length > 6) {
+        filterBar.classList.remove("hidden");
+        searchInput.placeholder = `筛选已添加的 ${modalModels.length} 个模型...`;
+      } else {
+        filterBar.classList.add("hidden");
+        if (modalSelectedQuery) {
+          modalSelectedQuery = "";
+          searchInput.value = "";
+        }
+      }
+
+      const box = document.getElementById("pm-models-chips");
+      box.innerHTML = "";
+      if (!modalModels.length) {
+        box.innerHTML = '<span class="hint">暂无模型，可点上方「从接口拉取模型」或手动输入添加。</span>';
+        if (modalFetchedModels.length) renderFetchedItems();
+        return;
+      }
+
+      const visible = modalModels.filter((m) => matchesKeywords(m, modalSelectedQuery));
+      if (!visible.length) {
+        box.innerHTML = '<span class="hint">没有匹配的已选模型。</span>';
+        if (modalFetchedModels.length) renderFetchedItems();
+        return;
+      }
+
+      for (const m of visible) {
+        const chip = document.createElement("span");
+        const isDef = m === modalDefaultModel;
+        chip.className = "chip" + (isDef ? " default-chip" : "");
+        chip.title = isDef ? "当前默认模型" : "点击设为默认模型";
+        chip.onclick = (e) => {
+          if (e.target.tagName === "BUTTON") return;
+          modalDefaultModel = m;
+          renderModalModels();
+        };
+        chip.innerHTML = `<span>${isDef ? "★ " : ""}${escapeHtml(m)}</span><button type="button" class="link-btn" title="移除">×</button>`;
+        chip.querySelector("button").onclick = () => {
+          modalModels = modalModels.filter((x) => x !== m);
+          if (modalDefaultModel === m) modalDefaultModel = modalModels[0] || "";
+          renderModalModels();
+        };
+        box.appendChild(chip);
+      }
+      if (modalFetchedModels.length) renderFetchedItems();
+    }
+
+    function clearModalModels() {
+      if (!modalModels.length) return;
+      modalModels = [];
+      modalDefaultModel = "";
+      modalSelectedQuery = "";
+      document.getElementById("pm-selected-search").value = "";
+      renderModalModels();
+    }
+
+    function addModalModel() {
+      const inp = document.getElementById("pm-new-model");
+      const val = inp.value.trim();
+      if (!val) return;
+      for (const item of val.split(/[,，\n]+/)) {
+        const m = item.trim();
+        if (m && !modalModels.includes(m)) modalModels.push(m);
+      }
+      if (!modalDefaultModel && modalModels.length) modalDefaultModel = modalModels[0];
+      inp.value = "";
+      renderModalModels();
+    }
+
+    function renderFetchedModels() {
+      const box = document.getElementById("pm-fetched-box");
+      if (!modalFetchedModels.length) {
+        box.innerHTML = '<span class="hint" style="display:block;padding-top:8px;">接口返回了空的模型列表，请手动输入模型名。</span>';
+        return;
+      }
+      box.innerHTML = `
+        <div class="fetched-toolbar">
+          <input id="pm-fetched-search" type="text" placeholder="搜索模型（支持空格多关键词，如 deepseek free）..." value="${escapeHtml(modalFetchedQuery)}" />
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="pm-fetched-count" class="hint" style="margin:0;"></span>
+            <button type="button" class="btn sm" id="pm-add-filtered-btn"></button>
+          </div>
+        </div>
+        <div id="pm-fetched-items"></div>
+      `;
+      const searchEl = document.getElementById("pm-fetched-search");
+      searchEl.oninput = () => {
+        modalFetchedQuery = searchEl.value;
+        renderFetchedItems();
+      };
+      document.getElementById("pm-add-filtered-btn").onclick = () => {
+        const filtered = modalFetchedModels.filter((m) => matchesKeywords(m, modalFetchedQuery));
+        let addedCount = 0;
+        for (const m of filtered) {
+          if (!modalModels.includes(m)) {
+            modalModels.push(m);
+            addedCount++;
+          }
+        }
+        if (!modalDefaultModel && modalModels.length) modalDefaultModel = modalModels[0];
+        renderModalModels();
+        toast(addedCount > 0 ? `已导入 ${addedCount} 个模型` : "当前匹配模型已全部在列表中");
+      };
+      renderFetchedItems();
+      searchEl.focus();
+    }
+
+    function renderFetchedItems() {
+      const itemsEl = document.getElementById("pm-fetched-items");
+      const countEl = document.getElementById("pm-fetched-count");
+      const addBtn = document.getElementById("pm-add-filtered-btn");
+      if (!itemsEl || !countEl || !addBtn) return;
+
+      const filtered = modalFetchedModels.filter((m) => matchesKeywords(m, modalFetchedQuery));
+      const isFiltered = Boolean(modalFetchedQuery.trim());
+      countEl.textContent = isFiltered
+        ? `匹配 ${filtered.length} / ${modalFetchedModels.length} 个模型（点击可切换）`
+        : `拉取到 ${modalFetchedModels.length} 个模型（点击可切换）`;
+      addBtn.textContent = isFiltered ? `导入当前 ${filtered.length} 个` : "全部导入";
+      addBtn.disabled = filtered.length === 0;
+
+      itemsEl.innerHTML = "";
+      if (!filtered.length) {
+        itemsEl.innerHTML = '<div class="hint" style="padding:8px 4px;">没有匹配的模型，换个关键词试试~</div>';
+        return;
+      }
+
+      for (const m of filtered) {
+        const item = document.createElement("div");
+        item.className = "fetched-item";
+        const added = modalModels.includes(m);
+        item.innerHTML = `<span>${escapeHtml(m)}</span><span class="badge ${added ? "ok" : "neutral"}">${added ? "已添加" : "+ 添加"}</span>`;
+        item.onclick = () => {
+          const idx = modalModels.indexOf(m);
+          if (idx === -1) {
+            modalModels.push(m);
+            if (!modalDefaultModel) modalDefaultModel = m;
+          } else {
+            modalModels.splice(idx, 1);
+            if (modalDefaultModel === m) modalDefaultModel = modalModels[0] || "";
+          }
+          renderModalModels();
+        };
+        itemsEl.appendChild(item);
+      }
+    }
+
+    async function fetchModelsInModal() {
+      const baseUrl = document.getElementById("pm-baseurl").value.trim();
+      if (!baseUrl) {
+        toast("请先填写 Base URL", true);
+        return;
+      }
+      const box = document.getElementById("pm-fetched-box");
+      box.classList.remove("hidden");
+      box.innerHTML = '<span class="hint" style="display:block;padding-top:8px;">正在向接口请求模型列表...</span>';
+      try {
+        const res = await api("/api/provider/models", {
+          method: "POST",
+          body: JSON.stringify({
+            id: document.getElementById("pm-id").value || undefined,
+            protocol: document.getElementById("pm-protocol").value,
+            baseUrl,
+            apiKey: document.getElementById("pm-apikey").value,
+            clearApiKey: document.getElementById("pm-clearkey").checked,
+            headers: document.getElementById("pm-headers").value
+          })
+        });
+        modalFetchedModels = res.models || [];
+        modalFetchedQuery = "";
+        renderFetchedModels();
+      } catch (e) {
+        modalFetchedModels = [];
+        box.innerHTML = `<span class="hint" style="display:block;padding-top:8px;color:var(--danger);">拉取失败：${escapeHtml(e.message)}</span>`;
+      }
+    }
+
+    async function saveProviderModal() {
+      const payload = {
+        id: document.getElementById("pm-id").value || undefined,
+        preset: document.getElementById("pm-preset").value || "custom",
+        name: document.getElementById("pm-name").value.trim(),
+        tag: document.getElementById("pm-tag").value.trim() || "自定义",
+        protocol: document.getElementById("pm-protocol").value,
+        timeoutMs: Number(document.getElementById("pm-timeout").value) || 120000,
+        baseUrl: document.getElementById("pm-baseurl").value.trim(),
+        apiKey: document.getElementById("pm-apikey").value,
+        clearApiKey: document.getElementById("pm-clearkey").checked,
+        headers: document.getElementById("pm-headers").value.trim(),
+        models: modalModels,
+        defaultModel: modalDefaultModel
+      };
+      try {
+        const res = await api("/api/provider", { method: "POST", body: JSON.stringify(payload) });
+        state = res.state;
+        closeProviderModal();
+        renderAll();
+        toast("已保存渠道：" + res.provider.name);
+      } catch (e) {
+        toast("保存失败：" + e.message, true);
+      }
+    }
+
+    // Routing & Circuit Breaker & Worker settings
+    function buildModelSelectOptions(selectedValue, filterQuery = "") {
+      const opts = getAllModelOptions();
+      const filteredOpts = filterQuery
+        ? opts.filter((o) => matchesKeywords(`${o.value} ${o.label}`, filterQuery))
+        : opts;
+      const values = new Set(filteredOpts.map((o) => o.value));
+      let html = `<option value="">-- 请选择模型 --</option>`;
+      for (const o of filteredOpts) {
+        html += `<option value="${escapeHtml(o.value)}" ${o.value === selectedValue ? "selected" : ""}>${escapeHtml(o.label)}</option>`;
+      }
+      if (selectedValue && !values.has(selectedValue)) {
+        const existing = opts.find((o) => o.value === selectedValue);
+        const label = existing ? existing.label : `${selectedValue} (已缺失)`;
+        html += `<option value="${escapeHtml(selectedValue)}" selected>${escapeHtml(label)}</option>`;
+      }
+      return html;
+    }
+
+    function applyRoutingModelFilter(query) {
+      routingFilterQuery = query || "";
+      document.querySelectorAll(".prof-primary").forEach((sel) => {
+        const cur = sel.value;
+        sel.innerHTML = buildModelSelectOptions(cur, routingFilterQuery);
+      });
+      document.querySelectorAll(".fb-add-select").forEach((sel) => {
+        const cur = sel.value;
+        sel.innerHTML = buildModelSelectOptions(cur, routingFilterQuery);
+      });
+    }
+
+    function renderRouting() {
+      const routing = state.config.routing || { defaultProfile: "default", profiles: {} };
+      const defSel = document.getElementById("default-profile-select");
+      defSel.innerHTML = "";
+      for (const [key, prof] of Object.entries(routing.profiles || {})) {
+        const opt = document.createElement("option");
+        opt.value = key;
+        opt.textContent = `${prof.label || key} (${key})`;
+        opt.selected = key === routing.defaultProfile;
+        defSel.appendChild(opt);
+      }
+
+      const grid = document.getElementById("profiles-grid");
+      grid.innerHTML = "";
+      const builtinKeys = new Set(["default", "coder", "fast", "reasoner"]);
+      for (const [key, prof] of Object.entries(routing.profiles || {})) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.dataset.profileKey = key;
+        const fallbacks = Array.isArray(prof.fallbacks) ? prof.fallbacks : [];
+        const isBuiltin = prof.builtin !== undefined ? Boolean(prof.builtin) : builtinKeys.has(key);
+        const isDefault = key === routing.defaultProfile;
+        card.innerHTML = `
+          <h3 style="align-items:flex-start;gap:8px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>${escapeHtml(prof.label || key)}</span>
+              <span class="badge neutral">${escapeHtml(key)}</span>
+              ${isDefault ? '<span class="badge ok">默认</span>' : ""}
+              ${!isBuiltin ? '<span class="badge" style="background:rgba(56,189,248,0.14);color:#38bdf8;">自定义</span>' : ""}
+              ${prof.defaultMode ? `<span class="badge neutral" title="角色默认权限模式">模式: ${escapeHtml(prof.defaultMode)}</span>` : ""}
+              ${prof.systemPrompt ? '<span class="badge neutral" title="已配置角色专属 System Prompt">含专属指令</span>' : ""}
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+              <button type="button" class="btn sm" style="padding:2px 8px;font-size:11px;" onclick="openProfileModal('${escapeHtml(key)}')">设定</button>
+              ${!isBuiltin ? `<button type="button" class="btn danger sm" style="padding:2px 8px;font-size:11px;" onclick="confirmDeleteProfile('${escapeHtml(key)}')">删除</button>` : ""}
+            </div>
+          </h3>
+          ${prof.description ? `<div class="hint" style="margin:-2px 0 8px 0;">${escapeHtml(prof.description)}</div>` : ""}
+          <div class="field">
+            <label>首选模型 (Primary)</label>
+            <select class="prof-primary" data-profile="${escapeHtml(key)}">
+              ${buildModelSelectOptions(prof.primary || "", routingFilterQuery)}
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>备用容灾链 (Fallback 顺序)</label>
+            <div class="fb-list" data-fb-list="${escapeHtml(key)}"></div>
+            <div class="inline-row" style="margin-top:6px;">
+              <select class="fb-add-select" data-profile="${escapeHtml(key)}">
+                ${buildModelSelectOptions("", routingFilterQuery)}
+              </select>
+              <button type="button" class="btn sm" onclick="addFallback('${escapeHtml(key)}')">+ 添加备用</button>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+        const primarySel = card.querySelector(`.prof-primary[data-profile="${key}"]`);
+        if (primarySel) {
+          primarySel.onchange = () => autoSaveRouting(`已保存 · ${prof.label || key} 首选模型`);
+        }
+        renderFallbackItems(key, fallbacks);
+      }
+
+      if (!defSel._autoSaveBound) {
+        defSel._autoSaveBound = true;
+        defSel.addEventListener("change", () => autoSaveRouting("已保存 · 默认调度角色"));
+      }
+      ["cb-enabled", "cb-threshold", "cb-cooldown", "wk-mode", "wk-default-steps", "wk-max-steps", "wk-cmd-timeout", "wk-allow-outside", "wk-per-turn-reinforce"].forEach((elId) => {
+        const el = document.getElementById(elId);
+        if (el && !el._autoSaveBound) {
+          el._autoSaveBound = true;
+          el.addEventListener("change", () => autoSaveRouting("已自动保存策略设置"));
+        }
+      });
+
+      // 末尾追加「+ 新建调度角色」虚线卡片
+      const addCard = document.createElement("div");
+      addCard.className = "card";
+      addCard.style.cssText = "border:1.5px dashed var(--border, rgba(148,163,184,0.32));background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:150px;cursor:pointer;transition:all .18s ease;opacity:0.85;";
+      addCard.onmouseenter = () => { addCard.style.opacity = "1"; addCard.style.borderColor = "var(--accent, #7c9cff)"; };
+      addCard.onmouseleave = () => { addCard.style.opacity = "0.85"; addCard.style.borderColor = "var(--border, rgba(148,163,184,0.32))"; };
+      addCard.onclick = () => openProfileModal();
+      addCard.innerHTML = `
+        <div style="font-size:22px;line-height:1;margin-bottom:6px;color:var(--accent,#7c9cff);">＋</div>
+        <div style="font-size:13px;font-weight:600;">新建自定义调度角色</div>
+        <div class="hint" style="margin-top:4px;text-align:center;">自定义角色名称、首选模型、容灾链与专属提示词</div>
+      `;
+      grid.appendChild(addCard);
+
+      const cb = state.config.circuitBreaker || {};
+      document.getElementById("cb-enabled").value = String(cb.enabled !== false);
+      document.getElementById("cb-threshold").value = cb.failureThreshold ?? 3;
+      document.getElementById("cb-cooldown").value = cb.cooldownSec ?? 60;
+
+      const brBox = document.getElementById("breaker-status-box");
+      const entries = Object.entries(state.breakerStates || {});
+      if (!entries.length) {
+        brBox.innerHTML = '<span class="badge ok">所有渠道健康，暂无失败或熔断记录</span>';
+      } else {
+        brBox.innerHTML = entries.map(([pid, st]) => `
+          <div class="fb-item" style="margin-bottom:4px;">
+            <span><strong>${escapeHtml(pid)}</strong> · 连续失败 ${st.consecutiveFailures} 次 ${st.isOpen ? `(冷却剩余 ${st.remainingSec}s)` : ""}</span>
+            <button type="button" class="btn sm" onclick="resetBreakers('${escapeHtml(pid)}')">重置</button>
+          </div>
+        `).join("");
+      }
+
+      const wk = state.config.worker || {};
+      document.getElementById("wk-mode").value = wk.defaultMode || "edit";
+      document.getElementById("wk-default-steps").value = wk.defaultMaxSteps ?? 18;
+      document.getElementById("wk-max-steps").value = wk.maxStepsLimit ?? 40;
+      document.getElementById("wk-cmd-timeout").value = wk.commandTimeoutMs ?? 60000;
+      document.getElementById("wk-allow-outside").checked = Boolean(wk.allowOutsideWorkspace);
+      document.getElementById("wk-per-turn-reinforce").checked = wk.perTurnReinforce !== false;
+      const topChk = document.getElementById("eo-top-reinforce");
+      const topStatus = document.getElementById("eo-top-reinforce-status");
+      const rOn = wk.perTurnReinforce !== false;
+      const masterOn = wk.enabled !== false;
+      if (topChk) topChk.checked = rOn;
+      if (topStatus) {
+        topStatus.textContent = !masterOn
+          ? "当前：总开关已休眠（自动跳过）"
+          : (rOn ? "当前：已开启（外接模型）" : "当前：已关闭");
+      }
+    }
+
+    function formatModelSpecLabel(spec) {
+      const s = String(spec || "");
+      const idx = s.indexOf(":");
+      if (idx <= 0) return s;
+      const pid = s.slice(0, idx);
+      const model = s.slice(idx + 1);
+      const prov = (state.config?.providers || []).find((p) => p.id === pid);
+      return prov?.name ? `${prov.name} / ${model}` : s;
+    }
+
+    let _fbDragState = null;
+
+    function renderFallbackItems(profileKey, fallbacks) {
+      const box = document.querySelector(`[data-fb-list="${profileKey}"]`);
+      if (!box) return;
+      box.innerHTML = "";
+      box._fallbacks = [...fallbacks];
+      if (!fallbacks.length) {
+        box.innerHTML = '<span class="hint">暂无备用渠道，主模型失败时不会切换。</span>';
+        return;
+      }
+      fallbacks.forEach((spec, idx) => {
+        const row = document.createElement("div");
+        row.className = "fb-item";
+        row.draggable = true;
+        row.dataset.idx = String(idx);
+        row.title = `按住拖动调整顺序 · ${spec}`;
+        row.innerHTML = `
+          <span class="fb-label">
+            <span class="fb-drag-handle" aria-hidden="true">⠿</span>
+            <span>#${idx + 1} · ${escapeHtml(formatModelSpecLabel(spec))}</span>
+          </span>
+          <button type="button" class="btn danger sm" style="flex-shrink:0;" title="移除备用模型">✕</button>
+        `;
+
+        row.addEventListener("dragstart", (e) => {
+          _fbDragState = { profileKey, fromIdx: idx };
+          row.classList.add("dragging");
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", String(idx));
+          }
+        });
+        row.addEventListener("dragend", () => {
+          row.classList.remove("dragging");
+          box.querySelectorAll(".fb-item").forEach((el) => {
+            el.classList.remove("drag-over-top", "drag-over-bottom");
+          });
+          _fbDragState = null;
+        });
+        row.addEventListener("dragover", (e) => {
+          if (!_fbDragState || _fbDragState.profileKey !== profileKey || _fbDragState.fromIdx === idx) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          const rect = row.getBoundingClientRect();
+          const isTop = (e.clientY - rect.top) < rect.height / 2;
+          row.classList.toggle("drag-over-top", isTop);
+          row.classList.toggle("drag-over-bottom", !isTop);
+        });
+        row.addEventListener("dragleave", () => {
+          row.classList.remove("drag-over-top", "drag-over-bottom");
+        });
+        row.addEventListener("drop", (e) => {
+          e.preventDefault();
+          row.classList.remove("drag-over-top", "drag-over-bottom");
+          if (!_fbDragState || _fbDragState.profileKey !== profileKey) return;
+          const fromIdx = _fbDragState.fromIdx;
+          if (fromIdx === idx) return;
+          const rect = row.getBoundingClientRect();
+          const isTop = (e.clientY - rect.top) < rect.height / 2;
+          const list = [...(box._fallbacks || [])];
+          const [moved] = list.splice(fromIdx, 1);
+          let insertAt = isTop ? idx : idx + 1;
+          if (fromIdx < insertAt) insertAt -= 1;
+          list.splice(insertAt, 0, moved);
+          renderFallbackItems(profileKey, list);
+          autoSaveRouting("已保存 · 备用模型顺序");
+        });
+
+        const delBtn = row.querySelector("button");
+        if (delBtn) delBtn.onclick = (e) => { e.stopPropagation(); removeFallback(profileKey, idx); };
+        box.appendChild(row);
+      });
+    }
+
+    let _autoSaveTimer = null;
+    function autoSaveRouting(toastMsg = "已自动保存") {
+      if (_autoSaveTimer) clearTimeout(_autoSaveTimer);
+      _autoSaveTimer = setTimeout(() => {
+        _autoSaveTimer = null;
+        saveRoutingSettings({ silentRerender: true, toastMsg });
+      }, 120);
+    }
+
+    function addFallback(profileKey) {
+      const sel = document.querySelector(`.fb-add-select[data-profile="${profileKey}"]`);
+      const val = sel?.value;
+      if (!val) return;
+      const box = document.querySelector(`[data-fb-list="${profileKey}"]`);
+      const list = [...(box?._fallbacks || [])];
+      if (list.includes(val)) {
+        toast("该备用模型已在容灾链中");
+        return;
+      }
+      list.push(val);
+      renderFallbackItems(profileKey, list);
+      if (sel) sel.value = "";
+      autoSaveRouting("已保存 · 已添加备用模型");
+    }
+
+    function removeFallback(profileKey, idx) {
+      const box = document.querySelector(`[data-fb-list="${profileKey}"]`);
+      const list = [...(box?._fallbacks || [])];
+      list.splice(idx, 1);
+      renderFallbackItems(profileKey, list);
+      autoSaveRouting("已保存 · 已移除备用模型");
+    }
+
+    async function saveRoutingSettings(opts = {}) {
+      const routingProfiles = {};
+      const origProfiles = state.config.routing?.profiles || {};
+      for (const [key, orig] of Object.entries(origProfiles)) {
+        const primaryEl = document.querySelector(`.prof-primary[data-profile="${key}"]`);
+        const fbBox = document.querySelector(`[data-fb-list="${key}"]`);
+        routingProfiles[key] = {
+          label: orig.label || key,
+          description: orig.description || "",
+          defaultMode: orig.defaultMode || "",
+          systemPrompt: orig.systemPrompt || "",
+          primary: primaryEl ? primaryEl.value : orig.primary,
+          fallbacks: fbBox?._fallbacks || orig.fallbacks || []
+        };
+      }
+      const payload = {
+        routing: {
+          defaultProfile: document.getElementById("default-profile-select").value,
+          profiles: routingProfiles
+        },
+        circuitBreaker: {
+          enabled: document.getElementById("cb-enabled").value === "true",
+          failureThreshold: Number(document.getElementById("cb-threshold").value) || 3,
+          cooldownSec: Number(document.getElementById("cb-cooldown").value) || 60
+        },
+        worker: {
+          defaultMode: document.getElementById("wk-mode").value,
+          defaultMaxSteps: Number(document.getElementById("wk-default-steps").value) || 18,
+          maxStepsLimit: Number(document.getElementById("wk-max-steps").value) || 40,
+          commandTimeoutMs: Number(document.getElementById("wk-cmd-timeout").value) || 60000,
+          allowOutsideWorkspace: document.getElementById("wk-allow-outside").checked,
+          perTurnReinforce: document.getElementById("wk-per-turn-reinforce").checked
+        }
+      };
+      try {
+        const res = await api("/api/routing", { method: "POST", body: JSON.stringify(payload) });
+        state = res.state;
+        if (!opts.silentRerender) {
+          renderAll();
+        }
+        toast(opts.toastMsg || "路由与容灾策略已保存");
+      } catch (e) {
+        toast("保存失败：" + e.message, true);
+      }
+    }
+
+    async function resetBreakers(providerId) {
+      try {
+        const res = await api("/api/breaker/reset", { method: "POST", body: JSON.stringify({ providerId }) });
+        state = res.state;
+        renderAll();
+        toast(providerId ? `已重置 ${providerId} 熔断状态` : "已重置全部断路器");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    function openProfileModal(profileKey) {
+      const isEdit = Boolean(profileKey);
+      const routing = state.config.routing || { defaultProfile: "default", profiles: {} };
+      const prof = isEdit ? (routing.profiles?.[profileKey] || {}) : {};
+      const curPrimaryEl = isEdit ? document.querySelector(`.prof-primary[data-profile="${profileKey}"]`) : null;
+      const curPrimary = curPrimaryEl ? curPrimaryEl.value : (prof.primary || "");
+
+      document.getElementById("prof-modal-is-edit").value = isEdit ? "true" : "false";
+      document.getElementById("prof-modal-title").textContent = isEdit ? `编辑调度角色设定 (${profileKey})` : "新建自定义调度角色";
+      const keyInput = document.getElementById("prof-modal-key");
+      keyInput.value = isEdit ? profileKey : "";
+      keyInput.disabled = isEdit;
+      document.getElementById("prof-modal-label").value = isEdit ? (prof.label || profileKey) : "";
+      document.getElementById("prof-modal-mode").value = isEdit ? (prof.defaultMode || "") : "";
+      document.getElementById("prof-modal-desc").value = isEdit ? (prof.description || "") : "";
+      document.getElementById("prof-modal-sysprompt").value = isEdit ? (prof.systemPrompt || "") : "";
+      document.getElementById("prof-modal-avoid").value = isEdit && Array.isArray(prof.avoidWhen) ? prof.avoidWhen.join("\n") : "";
+      document.getElementById("prof-modal-default-chk").checked = isEdit ? (routing.defaultProfile === profileKey) : false;
+
+      const primarySel = document.getElementById("prof-modal-primary");
+      primarySel.innerHTML = buildModelSelectOptions(curPrimary, "");
+
+      const modal = document.getElementById("profile-modal");
+      modal.classList.remove("hidden");
+      modal.style.display = "flex";
+    }
+
+    function closeProfileModal() {
+      const modal = document.getElementById("profile-modal");
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+
+    async function saveProfileModal() {
+      const isEdit = document.getElementById("prof-modal-is-edit").value === "true";
+      const key = document.getElementById("prof-modal-key").value.trim();
+      const label = document.getElementById("prof-modal-label").value.trim();
+      const defaultMode = document.getElementById("prof-modal-mode").value;
+      const primary = document.getElementById("prof-modal-primary").value;
+      const description = document.getElementById("prof-modal-desc").value.trim();
+      const systemPrompt = document.getElementById("prof-modal-sysprompt").value.trim();
+      const avoidWhen = document.getElementById("prof-modal-avoid").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const setAsDefault = document.getElementById("prof-modal-default-chk").checked;
+
+      if (!key) {
+        toast("请填写角色 ID（英文标识）", true);
+        return;
+      }
+      if (!/^[a-zA-Z0-9_-]{1,32}$/.test(key)) {
+        toast("角色 ID 仅允许 1~32 位字母、数字、连字符(-)或下划线(_)", true);
+        return;
+      }
+      if (!isEdit && state.config.routing?.profiles?.[key]) {
+        toast(`角色 ID "${key}" 已存在，请换一个或直接编辑该角色`, true);
+        return;
+      }
+      if (!label) {
+        toast("请填写角色显示名称", true);
+        return;
+      }
+
+      const fbBox = document.querySelector(`[data-fb-list="${key}"]`);
+      const existingFallbacks = fbBox?._fallbacks || state.config.routing?.profiles?.[key]?.fallbacks || [];
+
+      try {
+        const res = await api("/api/routing/profile", {
+          method: "POST",
+          body: JSON.stringify({
+            key,
+            label,
+            defaultMode,
+            primary,
+            description,
+            systemPrompt,
+            avoidWhen,
+            fallbacks: existingFallbacks,
+            setAsDefault
+          })
+        });
+        state = res.state;
+        closeProfileModal();
+        renderAll();
+        toast(isEdit ? `角色「${label}」设定已更新` : `已创建调度角色「${label} (${key})」`);
+      } catch (e) {
+        toast("保存角色失败：" + e.message, true);
+      }
+    }
+
+    function confirmDeleteProfile(profileKey) {
+      const prof = state.config.routing?.profiles?.[profileKey];
+      const label = prof?.label || profileKey;
+      const isDef = state.config.routing?.defaultProfile === profileKey;
+      openConfirmModal({
+        title: "确认删除调度角色",
+        message: `确定要删除自定义调度角色「${label} (${profileKey})」吗？${isDef ? "该角色当前为默认角色，删除后将自动切回 default。" : ""}`,
+        confirmText: "确认删除",
+        danger: true,
+        onConfirm: async () => {
+          try {
+            const res = await api("/api/routing/profile/delete", {
+              method: "POST",
+              body: JSON.stringify({ key: profileKey })
+            });
+            state = res.state;
+            renderAll();
+            toast(`已删除调度角色「${label}」`);
+          } catch (e) {
+            toast("删除失败：" + e.message, true);
+          }
+        }
+      });
+    }
+
+    // Runs Monitoring & Archive
+    let batchSelectMode = false;
+    let selectedRunIds = new Set();
+    let confirmModalCallback = null;
+
+    function openConfirmModal({ title, message, confirmText = "确认", danger = false, onConfirm }) {
+      document.getElementById("confirm-modal-title").textContent = title || "确认操作";
+      document.getElementById("confirm-modal-msg").textContent = message || "";
+      const okBtn = document.getElementById("confirm-modal-ok");
+      okBtn.textContent = confirmText;
+      okBtn.className = "btn sm " + (danger ? "danger" : "primary");
+      confirmModalCallback = onConfirm || null;
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.remove("hidden");
+      modal.style.display = "flex";
+    }
+
+    function closeConfirmModal() {
+      confirmModalCallback = null;
+      const modal = document.getElementById("confirm-modal");
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+
+    async function runConfirmModalAction() {
+      const cb = confirmModalCallback;
+      closeConfirmModal();
+      if (typeof cb === "function") await cb();
+    }
+
+    function toggleBatchSelect(force) {
+      batchSelectMode = force !== undefined ? Boolean(force) : !batchSelectMode;
+      if (!batchSelectMode) selectedRunIds.clear();
+      const btn = document.getElementById("btn-batch-select");
+      if (btn) btn.className = "btn sm" + (batchSelectMode ? " primary" : "");
+      renderRuns();
+    }
+
+    function toggleSelectRun(id, checked) {
+      if (checked) selectedRunIds.add(id);
+      else selectedRunIds.delete(id);
+      updateBatchBar();
+    }
+
+    function toggleSelectAllRuns(checked) {
+      const runs = state.runs || [];
+      selectedRunIds.clear();
+      if (checked) {
+        for (const r of runs) selectedRunIds.add(r.id);
+      }
+      renderRuns();
+    }
+
+    function updateBatchBar() {
+      const bar = document.getElementById("runs-batch-bar");
+      if (!bar) return;
+      if (!batchSelectMode) {
+        bar.classList.add("hidden");
+        bar.style.display = "none";
+        return;
+      }
+      bar.classList.remove("hidden");
+      bar.style.display = "flex";
+      const runs = state.runs || [];
+      const validIds = new Set(runs.map((r) => r.id));
+      for (const id of Array.from(selectedRunIds)) {
+        if (!validIds.has(id)) selectedRunIds.delete(id);
+      }
+      document.getElementById("batch-selected-count").textContent = `已选 ${selectedRunIds.size} 条`;
+      const chkAll = document.getElementById("chk-select-all-runs");
+      if (chkAll) chkAll.checked = runs.length > 0 && selectedRunIds.size === runs.length;
+    }
+
+    let activeRunsPollTimer = null;
+    let activeRunsSse = null;
+    let sseRetryMs = 1500;
+    let sseConnected = false;
+    let prevActiveRunIds = new Set();
+
+    function formatLiveDuration(startedAt, durationMs) {
+      const ms = durationMs > 0 ? durationMs : (startedAt ? Math.max(0, Date.now() - startedAt) : 0);
+      if (ms < 1000) return ms + "ms";
+      return (ms / 1000).toFixed(1) + "s";
+    }
+
+    // 中央节点分派器（参考 Dispatch.vue：显式按工具/事件类型映射 + 未知类型兜底不白屏）
+    function dispatchStepNode(s) {
+      if (!s || typeof s !== "object") {
+        return `<div class="live-step-row"><span>[?unknown_step]</span></div>`;
+      }
+      const tool = String(s.tool || s.type || "").toLowerCase();
+      let badgeText = "步骤";
+      let badgeColor = "var(--accent, #7c9cff)";
+      if (/read|list|search|grep|find/.test(tool)) {
+        badgeText = "检索"; badgeColor = "#38bdf8";
+      } else if (/write|edit|patch|create|delete/.test(tool)) {
+        badgeText = "改动"; badgeColor = "#f5b942";
+      } else if (/cmd|exec|run|shell|terminal/.test(tool)) {
+        badgeText = "命令"; badgeColor = "#a78bfa";
+      } else if (/think|plan|reason|generate/.test(tool)) {
+        badgeText = "推理"; badgeColor = "#39c5bb";
+      } else if (tool) {
+        badgeText = "[?" + escapeHtml(tool.slice(0, 14)) + "]"; badgeColor = "var(--muted)";
+      }
+      return `
+        <div class="live-step-row">
+          <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:6px;">
+            <span style="font-size:10.5px;padding:1px 6px;border-radius:999px;border:1px solid ${badgeColor};color:${badgeColor};flex-shrink:0;">${badgeText}</span>
+            <strong style="color:var(--text);">第 ${s.step || 0} 步</strong>
+            ${s.tool ? `<code>${escapeHtml(s.tool)}</code>` : ""}
+            ${s.summary ? `<span>— ${escapeHtml(s.summary)}</span>` : ""}
+          </div>
+          <span style="flex-shrink:0;color:${s.ok === false ? "var(--danger)" : "var(--ok)"};">
+            ${s.ok === false ? "异常" : "完成"}${s.durationMs ? " · " + (s.durationMs / 1000).toFixed(1) + "s" : ""}
+          </span>
+        </div>
+      `;
+    }
+
+    function renderActiveRuns() {
+      const box = document.getElementById("active-runs-section");
+      if (!box) return;
+      const list = (state && Array.isArray(state.activeRuns)) ? state.activeRuns : [];
+      const tabBtn = document.querySelector('button.tab[data-tab="runs"]');
+      if (tabBtn) {
+        tabBtn.textContent = list.length ? `执行监控 (${list.length} 运行中)` : "执行监控";
+      }
+      if (!list.length) {
+        box.innerHTML = `
+          <div class="live-strip">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="live-dot"></span>
+              <span><strong>实时工作状态：</strong>当前空闲待命中，主脑派发外部任务时将自动显示实时步骤与进度</span>
+            </div>
+            <span style="font-size:11px;opacity:0.78;">${sseConnected ? "SSE 实时连接" : "自动监测中"}</span>
+          </div>
+        `;
+        return;
+      }
+      box.innerHTML = list.map((r) => {
+        const pct = r.maxSteps > 0 ? Math.min(100, Math.max(6, Math.round((r.step / r.maxSteps) * 100))) : 35;
+        const recentSteps = Array.isArray(r.stepsLog) ? r.stepsLog.slice(-5).reverse() : [];
+        const stepsHtml = recentSteps.map((s) => dispatchStepNode(s)).join("");
+        return `
+          <div class="live-card">
+            <div class="run-head" style="margin-bottom:6px;">
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                <span class="live-dot running"></span>
+                <span class="badge" style="background:rgba(124,156,255,0.2);color:var(--accent,#7c9cff);">正在执行</span>
+                <span class="badge neutral">${r.kind === "generate" ? "单轮生成" : (r.mode ? "自主执行 · " + escapeHtml(r.mode) : "自主执行")}</span>
+                ${renderProfileBadgeHtml(r)}
+                <span style="font-size:12px;color:var(--muted);">${escapeHtml(r.providerId || "-")} : ${escapeHtml(r.model || "-")}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span style="font-size:12px;font-weight:600;color:var(--accent,#7c9cff);">已耗时 ${formatLiveDuration(r.startedAt, r.durationMs)}</span>
+                <button type="button" class="danger btn-abort-run" onclick="abortActiveRun('${escapeHtml(r.runId)}', this)" title="强制标记为已中断并清理运行中状态" style="padding:3px 9px;font-size:11px;line-height:1.3;border-radius:6px;border:1px solid rgba(255,107,107,0.5);background:rgba(255,107,107,0.14);color:#ff8787;cursor:pointer;">强制回收</button>
+              </div>
+            </div>
+            <div class="run-title" style="margin-bottom:4px;">${escapeHtml(r.taskPreview || "(正在执行外部任务)")}</div>
+            <div class="run-meta">
+              <span>进度: 第 ${r.step || 0}${r.maxSteps ? " / " + r.maxSteps : ""} 步</span>
+              ${r.currentAction ? `<span>当前动作: <strong>${escapeHtml(r.currentAction)}</strong></span>` : ""}
+              <span>文件变动: +${r.createdCount || 0} / ~${r.modifiedCount || 0}</span>
+              ${r.cwd ? `<span>目录: ${escapeHtml(r.cwd)}</span>` : ""}
+            </div>
+            <div class="live-progress-track"><div class="live-progress-fill" style="width:${pct}%;"></div></div>
+            ${stepsHtml ? `<div class="live-steps">${stepsHtml}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function abortActiveRun(runId, btnEl) {
+      if (!runId) return;
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "回收中...";
+      }
+      try {
+        const res = await api("/api/run/abort", {
+          method: "POST",
+          body: JSON.stringify({ runId })
+        });
+        if (res && res.state) {
+          state = res.state;
+          renderAll();
+          renderActiveRuns();
+        } else {
+          await refreshAll();
+        }
+        toast("已强制回收该运行中任务的状态");
+      } catch (e) {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "强制回收";
+        }
+        toast("回收失败：" + (e?.message || e), true);
+      }
+    }
+
+    function applyActiveRunsUpdate(nextList, forceFinished) {
+      const list = Array.isArray(nextList) ? nextList : [];
+      const nextIds = new Set(list.map((r) => r.runId));
+      let finishedAny = Boolean(forceFinished);
+      if (!finishedAny) {
+        for (const oldId of prevActiveRunIds) {
+          if (!nextIds.has(oldId)) { finishedAny = true; break; }
+        }
+      }
+      prevActiveRunIds = nextIds;
+      if (state) state.activeRuns = list;
+      renderActiveRuns();
+      if (finishedAny) refreshAll().catch(() => {});
+    }
+
+    // 使用自适应短轮询替代长连接 SSE，避免 Webview HTTP/1.1 单域名 6 连接池被残留长连接占满导致界面卡死
+    function connectActiveRunsStream() {
+      if (activeRunsSse) {
+        try { activeRunsSse.close(); } catch {}
+        activeRunsSse = null;
+      }
+      sseConnected = false;
+      renderActiveRuns();
+      scheduleNextActivePoll(1500);
+    }
+
+    if (!window.__eoVisibilityPollBound) {
+      window.__eoVisibilityPollBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) scheduleNextActivePoll(300);
+      });
+    }
+
+    async function pollActiveRuns() {
+      if (sseConnected) return;
+      if (document.hidden) {
+        scheduleNextActivePoll(3000);
+        return;
+      }
+      try {
+        const res = await api("/api/active-runs");
+        applyActiveRunsUpdate(res.activeRuns, false);
+        scheduleNextActivePoll((res.activeRuns && res.activeRuns.length > 0) ? 1200 : 2500);
+      } catch {
+        scheduleNextActivePoll(4000);
+      }
+    }
+
+    function scheduleNextActivePoll(delayMs) {
+      if (activeRunsPollTimer) clearTimeout(activeRunsPollTimer);
+      activeRunsPollTimer = setTimeout(pollActiveRuns, delayMs);
+    }
+
+    let onlyRunningFilter = false;
+    function toggleOnlyRunning() {
+      onlyRunningFilter = !onlyRunningFilter;
+      const btn = document.getElementById("btn-only-running");
+      if (btn) {
+        btn.classList.toggle("primary", onlyRunningFilter);
+        btn.textContent = onlyRunningFilter ? "显示全部" : "仅看运行中";
+      }
+      renderRuns();
+    }
+
+    function formatRunStatusLabel(st) {
+      if (st === "completed") return "已完成";
+      if (st === "failed") return "失败";
+      if (st === "running") return "执行中";
+      if (st === "max_steps_reached") return "达到步数上限";
+      if (st === "loop_stopped") return "早停保护";
+      return st || "-";
+    }
+
+    function resolveProfileLabel(profileKey, fallbackLabel) {
+      const key = String(profileKey || "").trim();
+      if (!key) return "";
+      const prof = state?.config?.routing?.profiles?.[key];
+      if (prof && prof.label) return prof.label;
+      if (fallbackLabel) return fallbackLabel;
+      const builtinMap = {
+        default: "默认执行手",
+        coder: "代码与文件修改",
+        fast: "轻量快速处理",
+        reasoner: "深度分析辅助"
+      };
+      return builtinMap[key] || key;
+    }
+
+    function renderProfileBadgeHtml(run) {
+      const key = String(run?.profile || "").trim();
+      if (!key) return "";
+      const label = resolveProfileLabel(key, run?.profileLabel);
+      const display = label && label !== key ? `${label} (${key})` : key;
+      return `<span class="badge" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.28);" title="调度角色: ${escapeHtml(display)}">角色 · ${escapeHtml(display)}</span>`;
+    }
+
+    function renderRuns() {
+      renderActiveRuns();
+      updateBatchBar();
+      const box = document.getElementById("runs-list");
+      box.innerHTML = "";
+      if (onlyRunningFilter) {
+        const activeCount = (state.activeRuns || []).length;
+        box.innerHTML = activeCount
+          ? ""
+          : '<div class="card">当前没有正在运行的外部执行手任务，点击上方「显示全部」可查看历史记录~</div>';
+        return;
+      }
+      const runs = state.runs || [];
+      if (!runs.length) {
+        box.innerHTML = '<div class="card">暂无执行记录，主脑委派任务后这里会实时展示进度和结果~</div>';
+        return;
+      }
+      for (const r of runs) {
+        const card = document.createElement("div");
+        card.className = "run-card";
+        const statusClass = r.status === "completed" ? "ok" : r.status === "failed" ? "danger" : r.status === "running" ? "" : "warn";
+        const isOpen = expandedRunIds.has(r.id);
+        const detail = runDetailsCache[r.id];
+        const isChecked = selectedRunIds.has(r.id);
+        card.innerHTML = `
+          <div class="run-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${batchSelectMode ? `<input type="checkbox" class="run-batch-chk" style="width:auto;cursor:pointer;" ${isChecked ? "checked" : ""} onclick="event.stopPropagation(); toggleSelectRun('${escapeHtml(r.id)}', this.checked)" />` : ""}
+              <span class="badge ${statusClass}">${escapeHtml(formatRunStatusLabel(r.status))}</span>
+              <span class="badge neutral">${r.kind === "generate" ? "单轮生成" : (r.mode ? "自主执行 · " + escapeHtml(r.mode) : "自主执行")}</span>
+              ${renderProfileBadgeHtml(r)}
+              ${r.fallbackUsed ? '<span class="badge warn">已触发 Fallback</span>' : ""}
+              <span style="font-size:12px;color:var(--muted);">${escapeHtml(r.providerId || "-")} : ${escapeHtml(r.model || "-")}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:11.5px;color:var(--muted);">${formatTime(r.startedAt)}</span>
+              ${!batchSelectMode ? `<button class="btn sm run-action-btn" style="padding:2px 8px;font-size:11px;" onclick="event.stopPropagation(); archiveSingleRun('${escapeHtml(r.id)}')">归档</button>` : ""}
+            </div>
+          </div>
+          <div class="run-title">${escapeHtml(r.taskPreview || "(无标题)")}</div>
+          <div class="run-meta">
+            <span>步数: ${r.steps || 0}</span>
+            <span>Tokens: ${r.usage?.totalTokens || 0}</span>
+            <span>耗时: ${r.durationMs ? (r.durationMs / 1000).toFixed(2) + "s" : "-"}</span>
+            <span>文件变动: +${r.createdCount || 0} / ~${r.modifiedCount || 0}</span>
+            ${r.cwd ? `<span>目录: ${escapeHtml(r.cwd)}</span>` : ""}
+          </div>
+          ${isOpen ? renderRunDetailHtml(detail) : ""}
+        `;
+        card.onclick = (e) => {
+          if (e.target.closest(".run-detail") || e.target.closest(".run-action-btn") || e.target.closest(".run-batch-chk")) return;
+          if (batchSelectMode) {
+            toggleSelectRun(r.id, !selectedRunIds.has(r.id));
+            renderRuns();
+            return;
+          }
+          toggleRunDetail(r.id);
+        };
+        box.appendChild(card);
+      }
+    }
+
+    function renderArchivedRuns() {
+      const archived = state.archivedRuns || [];
+      const badge = document.getElementById("archived-count-badge");
+      if (badge) badge.textContent = String(archived.length);
+      const box = document.getElementById("archived-runs-list");
+      if (!box) return;
+      box.innerHTML = "";
+      if (!archived.length) {
+        box.innerHTML = '<div class="card">归档箱空空如也~ 在「执行监控」里归档的记录会出现在这里。</div>';
+        return;
+      }
+      for (const r of archived) {
+        const card = document.createElement("div");
+        card.className = "run-card";
+        const statusClass = r.status === "completed" ? "ok" : r.status === "failed" ? "danger" : r.status === "running" ? "" : "warn";
+        const isOpen = expandedRunIds.has(r.id);
+        const detail = runDetailsCache[r.id];
+        card.innerHTML = `
+          <div class="run-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${statusClass}">${escapeHtml(formatRunStatusLabel(r.status))}</span>
+              <span class="badge neutral">${r.kind === "generate" ? "单轮生成" : (r.mode ? "自主执行 · " + escapeHtml(r.mode) : "自主执行")}</span>
+              ${renderProfileBadgeHtml(r)}
+              <span style="font-size:12px;color:var(--muted);">${escapeHtml(r.providerId || "-")} : ${escapeHtml(r.model || "-")}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:11.5px;color:var(--muted);">归档于 ${formatTime(r.archivedAt || r.startedAt)}</span>
+              <button class="btn sm run-action-btn" style="padding:2px 8px;font-size:11px;" onclick="event.stopPropagation(); unarchiveSingleRun('${escapeHtml(r.id)}')">恢复</button>
+              <button class="btn danger sm run-action-btn" style="padding:2px 8px;font-size:11px;" onclick="event.stopPropagation(); confirmDeleteArchived('${escapeHtml(r.id)}')">删除</button>
+            </div>
+          </div>
+          <div class="run-title">${escapeHtml(r.taskPreview || "(无标题)")}</div>
+          <div class="run-meta">
+            <span>步数: ${r.steps || 0}</span>
+            <span>Tokens: ${r.usage?.totalTokens || 0}</span>
+            <span>耗时: ${r.durationMs ? (r.durationMs / 1000).toFixed(2) + "s" : "-"}</span>
+            <span>文件变动: +${r.createdCount || 0} / ~${r.modifiedCount || 0}</span>
+            ${r.cwd ? `<span>目录: ${escapeHtml(r.cwd)}</span>` : ""}
+          </div>
+          ${isOpen ? renderRunDetailHtml(detail) : ""}
+        `;
+        card.onclick = (e) => {
+          if (e.target.closest(".run-detail") || e.target.closest(".run-action-btn")) return;
+          toggleRunDetail(r.id);
+        };
+        box.appendChild(card);
+      }
+    }
+
+    function renderMarkdown(md) {
+      const raw = String(md || "");
+      const codeBlocks = [];
+      let text = raw.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/\r?\n$/, ""))}</code></pre>`);
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+
+      const formatInline = (s) => {
+        let out = escapeHtml(s);
+        out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+        out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+        out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+        return out;
+      };
+
+      const lines = text.split(/\r?\n/);
+      const html = [];
+      let inUl = false;
+      let inOl = false;
+      const closeLists = () => {
+        if (inUl) { html.push("</ul>"); inUl = false; }
+        if (inOl) { html.push("</ol>"); inOl = false; }
+      };
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          closeLists();
+          continue;
+        }
+        const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+        if (cbMatch) {
+          closeLists();
+          html.push(codeBlocks[Number(cbMatch[1])]);
+          continue;
+        }
+        if (/^---+$/.test(trimmed)) {
+          closeLists();
+          html.push("<hr />");
+          continue;
+        }
+        const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (hMatch) {
+          closeLists();
+          const lvl = hMatch[1].length;
+          html.push(`<h${lvl}>${formatInline(hMatch[2])}</h${lvl}>`);
+          continue;
+        }
+        if (trimmed.startsWith("> ")) {
+          closeLists();
+          html.push(`<blockquote>${formatInline(trimmed.slice(2))}</blockquote>`);
+          continue;
+        }
+        const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+        if (ulMatch) {
+          if (inOl) { html.push("</ol>"); inOl = false; }
+          if (!inUl) { html.push("<ul>"); inUl = true; }
+          html.push(`<li>${formatInline(ulMatch[1])}</li>`);
+          continue;
+        }
+        const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+        if (olMatch) {
+          if (inUl) { html.push("</ul>"); inUl = false; }
+          if (!inOl) { html.push("<ol>"); inOl = true; }
+          html.push(`<li>${formatInline(olMatch[1])}</li>`);
+          continue;
+        }
+        closeLists();
+        html.push(`<p>${formatInline(trimmed)}</p>`);
+      }
+      closeLists();
+      return html.join("\n").replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || "");
+    }
+
+    function renderRunDetailHtml(detail) {
+      if (!detail) return '<div class="run-detail"><span class="hint">正在加载完整轨迹...</span></div>';
+      const files = [
+        ...(detail.createdFiles || []).map((f) => `[新建] ${f}`),
+        ...(detail.modifiedFiles || []).map((f) => `[修改] ${f}`)
+      ];
+      const traceHtml = (detail.trace || []).map((t) => `
+        <div style="margin-bottom:6px;padding:6px 8px;background:var(--panel-2);border-radius:7px;">
+          <div style="font-size:12px;font-weight:600;">第 ${t.step} 步 · ${escapeHtml(t.model)}</div>
+          ${(t.tools || []).map((tl) => `
+            <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">
+              • <strong>${escapeHtml(tl.tool)}</strong> (${tl.ok ? "成功" : "报错"}): <code>${escapeHtml(JSON.stringify(tl.args))}</code>
+            </div>
+          `).join("")}
+        </div>
+      `).join("");
+      const profKey = String(detail.profile || "").trim();
+      const profLabel = profKey ? resolveProfileLabel(profKey, detail.profileLabel) : "";
+      const profDisplay = profKey ? (profLabel && profLabel !== profKey ? `${profLabel} (${profKey})` : profKey) : "";
+      return `
+        <div class="run-detail">
+          ${typeof window.renderV15RunExtras === "function" ? window.renderV15RunExtras(detail) : ""}
+          ${profDisplay ? `<div class="hint" style="margin-bottom:4px;"><strong>调度角色：</strong>${escapeHtml(profDisplay)}${detail.mode ? ` · <strong>权限模式：</strong>${escapeHtml(detail.mode)}` : ""}</div>` : ""}
+          <div class="hint"><strong>完整任务：</strong>${escapeHtml(detail.task)}</div>
+          ${files.length ? `<div class="hint" style="margin-top:4px;"><strong>涉及文件：</strong>${escapeHtml(files.join("，"))}</div>` : ""}
+          ${traceHtml ? `<div style="margin-top:8px;"><div class="hint" style="margin-bottom:4px;"><strong>工具调用轨迹：</strong>共 ${(detail.trace || []).length} 步</div><div class="trace-scroll">${traceHtml}</div></div>` : ""}
+          ${detail.summary ? `<div style="margin-top:8px;"><div class="hint"><strong>最终摘要：</strong></div><div class="md-summary">${renderMarkdown(detail.summary)}</div></div>` : ""}
+          ${detail.error ? `<div style="margin-top:8px;"><div class="hint" style="color:var(--danger);"><strong>错误信息：</strong></div><pre class="codebox">${escapeHtml(detail.error)}</pre></div>` : ""}
+        </div>
+      `;
+    }
+
+    async function toggleRunDetail(id) {
+      if (expandedRunIds.has(id)) {
+        expandedRunIds.delete(id);
+        renderRuns();
+        renderArchivedRuns();
+        return;
+      }
+      expandedRunIds.add(id);
+      renderRuns();
+      renderArchivedRuns();
+      try {
+        const res = await api("/api/run?id=" + encodeURIComponent(id));
+        runDetailsCache[id] = res.run;
+        renderRuns();
+        renderArchivedRuns();
+      } catch (e) {
+        toast("加载详情失败：" + e.message, true);
+      }
+    }
+
+    async function archiveSingleRun(id) {
+      try {
+        const res = await api("/api/runs/archive", { method: "POST", body: JSON.stringify({ ids: [id] }) });
+        state = res.state;
+        renderAll();
+        toast("已归档到归档箱");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    async function archiveSelectedRuns() {
+      const ids = Array.from(selectedRunIds);
+      if (!ids.length) {
+        toast("请先勾选要归档的执行记录", true);
+        return;
+      }
+      try {
+        const res = await api("/api/runs/archive", { method: "POST", body: JSON.stringify({ ids }) });
+        selectedRunIds.clear();
+        batchSelectMode = false;
+        const btn = document.getElementById("btn-batch-select");
+        if (btn) btn.className = "btn sm";
+        state = res.state;
+        renderAll();
+        toast(`已归档 ${res.count || ids.length} 条记录`);
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    function confirmArchiveAll() {
+      const count = (state.runs || []).length;
+      if (!count) {
+        toast("当前没有可归档的执行记录");
+        return;
+      }
+      openConfirmModal({
+        title: "确认全部归档",
+        message: `确定将当前执行监控中的全部 ${count} 条记录移入「归档箱」吗？归档后仍可在归档箱中随时查看或恢复。`,
+        confirmText: "确认全部归档",
+        danger: false,
+        onConfirm: async () => {
+          try {
+            const res = await api("/api/runs/archive", { method: "POST", body: JSON.stringify({ all: true }) });
+            selectedRunIds.clear();
+            batchSelectMode = false;
+            const btn = document.getElementById("btn-batch-select");
+            if (btn) btn.className = "btn sm";
+            state = res.state;
+            renderAll();
+            toast(`已归档全部 ${res.count || count} 条记录`);
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }
+      });
+    }
+
+    async function unarchiveSingleRun(id) {
+      try {
+        const res = await api("/api/runs/unarchive", { method: "POST", body: JSON.stringify({ ids: [id] }) });
+        state = res.state;
+        renderAll();
+        toast("已恢复到执行监控");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    }
+
+    function confirmDeleteArchived(id) {
+      openConfirmModal({
+        title: "确认永久删除",
+        message: "确定永久删除这条归档记录吗？删除后无法恢复。",
+        confirmText: "确认删除",
+        danger: true,
+        onConfirm: async () => {
+          try {
+            const res = await api("/api/runs/delete", { method: "POST", body: JSON.stringify({ ids: [id] }) });
+            delete runDetailsCache[id];
+            expandedRunIds.delete(id);
+            state = res.state;
+            renderAll();
+            toast("已永久删除该记录");
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }
+      });
+    }
+
+    function confirmClearArchived() {
+      const count = (state.archivedRuns || []).length;
+      if (!count) {
+        toast("归档箱已经是空的了");
+        return;
+      }
+      openConfirmModal({
+        title: "确认清空归档箱",
+        message: `确定永久删除归档箱中的全部 ${count} 条记录吗？此操作不可撤销。`,
+        confirmText: "确认清空",
+        danger: true,
+        onConfirm: async () => {
+          try {
+            const res = await api("/api/runs/delete", { method: "POST", body: JSON.stringify({ allArchived: true }) });
+            state = res.state;
+            renderAll();
+            toast(`已清空 ${res.count || count} 条归档记录`);
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }
+      });
+    }
+
+    // Playground
+    function renderPlaygroundSelectors() {
+      const profSel = document.getElementById("pg-profile");
+      const curProf = profSel.value;
+      profSel.innerHTML = "";
+      for (const [k, p] of Object.entries(state.config.routing?.profiles || {})) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = `${p.label || k} (${p.primary || "未绑定"})`;
+        profSel.appendChild(opt);
+      }
+      if (curProf) profSel.value = curProf;
+
+      const modSel = document.getElementById("pg-model");
+      const curMod = modSel.value;
+      modSel.innerHTML = buildModelSelectOptions(curMod, pgModelFilterQuery);
+    }
+
+    function applyPgModelFilter(query) {
+      pgModelFilterQuery = query || "";
+      const modSel = document.getElementById("pg-model");
+      const curMod = modSel.value;
+      modSel.innerHTML = buildModelSelectOptions(curMod, pgModelFilterQuery);
+    }
+
+    function togglePgMode() {
+      const mode = document.getElementById("pg-target-mode").value;
+      document.getElementById("pg-profile-wrap").classList.toggle("hidden", mode !== "profile");
+      document.getElementById("pg-direct-wrap").classList.toggle("hidden", mode !== "direct");
+    }
+
+    async function runPlayground() {
+      const prompt = document.getElementById("pg-prompt").value.trim();
+      if (!prompt) {
+        toast("请输入测试 Prompt", true);
+        return;
+      }
+      const mode = document.getElementById("pg-target-mode").value;
+      const body = {
+        prompt,
+        system: document.getElementById("pg-system").value.trim() || undefined
+      };
+      if (mode === "profile") {
+        body.profile = document.getElementById("pg-profile").value;
+      } else {
+        const spec = document.getElementById("pg-model").value;
+        if (!spec) {
+          toast("请选择具体模型", true);
+          return;
+        }
+        const idx = spec.indexOf(":");
+        body.provider = spec.slice(0, idx);
+        body.model = spec.slice(idx + 1);
+      }
+
+      const btn = document.getElementById("pg-run-btn");
+      btn.disabled = true;
+      btn.textContent = "执行中...";
+      try {
+        const res = await api("/api/playground", { method: "POST", body: JSON.stringify(body) });
+        state = res.state;
+        renderAll();
+        const r = res.result;
+        document.getElementById("pg-result-card").classList.remove("hidden");
+        document.getElementById("pg-output").textContent = r.text || "(空输出)";
+        const rw = document.getElementById("pg-reasoning-wrap");
+        if (r.reasoningContent) {
+          rw.classList.remove("hidden");
+          document.getElementById("pg-reasoning").textContent = r.reasoningContent;
+        } else {
+          rw.classList.add("hidden");
+        }
+        document.getElementById("pg-meta-badges").innerHTML = `
+          <span class="badge ok">${escapeHtml(r.providerName || r.providerId)} : ${escapeHtml(r.model)}</span>
+          <span class="badge neutral">${r.latencyMs}ms</span>
+          <span class="badge neutral">${r.usage?.totalTokens || 0} tokens</span>
+          ${r.fallbackUsed ? '<span class="badge warn">触发 Fallback</span>' : ""}
+        `;
+        document.getElementById("pg-attempts").textContent = "路由尝试记录：" + (r.attempts || []).map((a) => `${a.providerId}:${a.model} -> ${a.status}${a.reason ? " (" + a.reason + ")" : ""}`).join(" | ");
+      } catch (e) {
+        toast("试跑失败：" + e.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "▶ 发送试跑";
+      }
+    }
+
+    try { applyTheme(localStorage.getItem("eo_console_theme") || "dark"); } catch {}
+    refreshAll()
+      .then(() => {
+        prevActiveRunIds = new Set(((state && state.activeRuns) || []).map((r) => r.runId));
+        connectActiveRunsStream();
+      })
+      .catch((e) => {
+        toast("加载控制台失败：" + e.message, true);
+        connectActiveRunsStream();
+      });
+  </script>
+
+<!-- AGY_UPDATE_CHECKER_WIDGET -->
+<style>
+  .agy-upd-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #2a334a);
+    background: var(--panel-2, var(--card, rgba(128,128,128,0.12)));
+    color: var(--muted, #94a3b8);
+    font-size: 11px;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .15s, border-color .15s, color .15s, transform .12s;
+  }
+  .agy-upd-btn:hover {
+    border-color: var(--accent, #58a6ff);
+    color: var(--text, #e6ecf8);
+    transform: translateY(-1px);
+  }
+  .agy-upd-btn:active { transform: scale(0.96); }
+  .agy-upd-btn.has-update {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    font-weight: 600;
+  }
+  [data-theme="light"] .agy-upd-btn.has-update {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .agy-upd-toast {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.94);
+    color: #f8fafc;
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    z-index: 9999;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .agy-upd-toast.show { opacity: 1; }
+</style>
+<script>
+(function initAgyUpdateChecker() {
+  if (window.__agyUpdateCheckerInit) return;
+  window.__agyUpdateCheckerInit = true;
+  const tok = new URLSearchParams(location.search).get("token") || "";
+  let lastInfo = null;
+
+  function showTip(msg) {
+    if (typeof window.toast === "function") return window.toast(msg);
+    if (typeof window.showToast === "function") return window.showToast(msg);
+    let el = document.getElementById("agy-upd-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "agy-upd-toast";
+      el.className = "agy-upd-toast";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function mountBtn() {
+    const btn = document.createElement("button");
+    btn.id = "agy-upd-btn";
+    btn.type = "button";
+    btn.className = "agy-upd-btn";
+    btn.textContent = "检查更新";
+    btn.title = "点击检查 GitHub 最新版本";
+    const host =
+      document.querySelector(".header-actions") ||
+      document.querySelector("header .row") ||
+      document.querySelector(".header .actions") ||
+      document.querySelector(".topbar-actions") ||
+      document.querySelector(".hdr-actions") ||
+      document.querySelector("header");
+    if (host) {
+      host.insertBefore(btn, host.firstChild);
+    } else {
+      btn.style.position = "fixed";
+      btn.style.top = "10px";
+      btn.style.right = "12px";
+      btn.style.zIndex = "999";
+      document.body.appendChild(btn);
+    }
+    btn.onclick = async () => {
+      if (lastInfo && lastInfo.hasUpdate && lastInfo.releaseUrl) {
+        try { await navigator.clipboard?.writeText(lastInfo.releaseUrl); } catch {}
+        try { window.open(lastInfo.releaseUrl, "_blank", "noopener"); } catch {}
+        showTip("发现新版本 v" + lastInfo.latestVersion + "，已复制发布页链接（git pull 即可更新）");
+        return;
+      }
+      btn.textContent = "检查中...";
+      const info = await fetchUpdate(true);
+      if (!info || !info.ok) {
+        showTip("检查更新失败：" + (info?.error || "网络异常"));
+      } else if (info.hasUpdate) {
+        showTip("发现新版本 v" + info.latestVersion + "（当前 v" + info.currentVersion + "），再次点击打开下载页");
+      } else {
+        showTip("已是最新版本 v" + info.currentVersion);
+      }
+    };
+    return btn;
+  }
+
+  async function fetchUpdate(force) {
+    try {
+      const headers = {};
+      if (tok) headers["X-Codeium-Sidecar-Token"] = tok;
+      const r = await fetch("/api/check-update" + (force ? "?force=1" : ""), { headers });
+      const data = await r.json();
+      lastInfo = data;
+      const btn = document.getElementById("agy-upd-btn");
+      if (btn && data) {
+        if (data.hasUpdate) {
+          btn.classList.add("has-update");
+          btn.textContent = "⬆ v" + data.latestVersion;
+          btn.title = "发现新版本 v" + data.latestVersion + "（当前 v" + data.currentVersion + "），点击打开/复制 Release 链接";
+        } else {
+          btn.classList.remove("has-update");
+          btn.textContent = "v" + (data.currentVersion || "?");
+          btn.title = data.ok ? ("已是最新版本 v" + data.currentVersion + "（点击重新检查）") : ("当前 v" + data.currentVersion + "（点击检查更新）");
+        }
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  function start() {
+    mountBtn();
+    if (!window.__AGY_KIT_UPDATE_HANDLED__) setTimeout(() => fetchUpdate(false), 600);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+</script>
+
+<script src="/v15-panels.js"></script>
+</body>
+</html>

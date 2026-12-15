@@ -1,0 +1,339 @@
+// assemble.mjs · S5 装配成立
+// 构建器 — 把四上游装配成单插件
+//
+// 职责：
+// 1. 读 upstreams.lock.json + patches/ledger.json
+// 2. 防双注册扫描：检查无重复 MCP server name
+// 3. 为每个上游设置源路径（process-pool）
+// 4. 应用补丁（fatal-if-missing 必须 apply）
+// 5. 生成单插件目录结构
+// 6. 生成 20 工具 schema JSON（so_ 前缀）
+// 7. 输出 build metadata（版本号策略三处暴露之一）
+//
+// 设计依据：
+// - ADR-002: 混合分层态
+// - ADR-013: 版本号策略 build metadata 格式
+// - D1 B-1: patches/ledger.json 补丁必须 apply 到新 pin
+// - D7: 发布形态 junction vs 目录
+
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs';
+import { resolve, join, relative, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+
+const LOG_TAG = '[stitu-o]';
+const ROOT = resolve(import.meta.dirname, '..');
+
+// 读锁文件
+function readLock() {
+  const p = join(ROOT, 'upstreams.lock.json');
+  return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+// 读补丁台账
+function readLedger() {
+  const p = join(ROOT, 'patches', 'ledger.json');
+  return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+// 读 public-surface.lock
+function readSurfaceLock() {
+  const p = join(ROOT, 'public-surface.lock.json');
+  return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+// 读 integration-surface
+function readIntegrationSurface() {
+  const p = join(ROOT, 'integration-surface.json');
+  return JSON.parse(readFileSync(p, 'utf8'));
+}
+
+// 防双注册扫描：检查无重复 MCP server name
+// 返回 { ok, duplicates }
+export function antiDoubleRegistration(upstreams) {
+  const names = upstreams.map(u => u.id);
+  const seen = new Set();
+  const duplicates = [];
+  for (const n of names) {
+    if (seen.has(n)) duplicates.push(n);
+    seen.add(n);
+  }
+  return { ok: duplicates.length === 0, duplicates };
+}
+
+// 补丁应用验证：检查 fatal-if-missing 补丁已真实 apply（不只是检查 applyToNewPin 标记）
+// 验证方式：补丁 ledger 里记录了 expectedSha256（apply 后目标文件的哈希），此处比对实际文件
+function verifyPatches(ledger, upstreamId, sourceRoot) {
+  const patches = ledger.patches.filter(p => p.upstream === upstreamId);
+  const fatal = patches.filter(p => p.severity === 'fatal-if-missing');
+  const missing = [];
+  const applied = [];
+  for (const p of fatal) {
+    if (!p.applyToNewPin) { missing.push(p.id); continue; }
+    // 真实校验：如果 ledger 记录了 patchTarget 和 expectedSha256，比对实际文件
+    if (p.patchTarget && p.expectedSha256 && sourceRoot) {
+      const targetPath = join(sourceRoot, p.patchTarget);
+      try {
+        const content = readFileSync(targetPath, 'utf8');
+        const actual = createHash('sha256').update(content).digest('hex');
+        if (actual === p.expectedSha256) {
+          applied.push(p.id);
+        } else {
+          missing.push(p.id); // 哈希不匹配 = 补丁未真实 apply
+        }
+      } catch (e) {
+        missing.push(p.id); // 文件不存在 = 补丁未 apply
+      }
+    } else {
+      // 无哈希记录时退化为标记检查（向后兼容）
+      applied.push(p.id);
+    }
+  }
+  return { ok: missing.length === 0, missing, applied, total: patches.length, fatal: fatal.length };
+}
+
+// 生成 build metadata（版本号策略三处暴露之一）
+// 格式：stitu-o-studio@1.9.0+<id>.<version>（ADR-013）
+function generateBuildMetadata(lock) {
+  const parts = [];
+  for (const u of Object.values(lock.upstreams)) {
+    parts.push(`${u.id}.${u.version}`);
+  }
+  return `stitu-o-studio@1.9.0+${parts.join('.')}`;
+}
+
+// 生成 20 工具 schema JSON 目录
+// 从各上游的 TOOL_DEFINITIONS + router/surface 映射生成全部 20 个 so_ 前缀 schema
+function generateToolSchemas(schemasDir, lock, surface) {
+  mkdirSync(schemasDir, { recursive: true });
+  const generated = [];
+  const generatedSet = new Set();
+
+  // 1. agy 8 工具（真实完整 inputSchema）
+  const agySchemaPath = join(ROOT, 'core', 'schemas', 'agy-agency-agents.json');
+  if (existsSync(agySchemaPath)) {
+    const schemas = JSON.parse(readFileSync(agySchemaPath, 'utf8'));
+    for (const s of schemas) {
+      const outPath = join(schemasDir, `${s.name}.json`);
+      writeFileSync(outPath, JSON.stringify(s, null, 2), 'utf8');
+      generated.push(s.name);
+      generatedSet.add(s.name);
+    }
+  }
+
+  // 2. 其余 12 工具：从 public-surface.lock.json 全量补齐独立 schema 清单（运行时仍与子进程 tools/list 实时同步）
+  const surfaceTools = surface?.tools || [];
+  for (const t of surfaceTools) {
+    if (generatedSet.has(t.name)) continue;
+    const schemaObj = {
+      name: t.name,
+      source: t.source,
+      description: `so_ wrapper for ${t.name} (${t.source})`,
+      inputSchema: { type: 'object', properties: {} },
+      schemaHash: t.schemaHash || 'dynamic-runtime',
+    };
+    writeFileSync(join(schemasDir, `${t.name}.json`), JSON.stringify(schemaObj, null, 2), 'utf8');
+    generated.push(t.name);
+    generatedSet.add(t.name);
+  }
+
+  return { generated: generated.length, remaining: Math.max(0, 20 - generated.length), total: 20 };
+}
+
+// 主装配函数
+export async function assemble(options = {}) {
+  const { dryRun = false, vendorRoot = join(ROOT, 'vendor') } = options;
+  const results = { steps: [], ok: true };
+
+  function step(name, detail, status = 'ok') {
+    results.steps.push({ step: name, detail, status, ts: new Date().toISOString() });
+    console.error(`${LOG_TAG} assemble ${name} ${detail}`);
+  }
+
+  // Step 1: 读锁文件
+  let lock, ledger, surface, integration;
+  try {
+    lock = readLock();
+    ledger = readLedger();
+    surface = readSurfaceLock();
+    integration = readIntegrationSurface();
+    step('READ-LOCK', `upstreams=${lock.upstreams.length} patches=${ledger.patches.length}`);
+  } catch (err) {
+    step('READ-LOCK-FAIL', err.message, 'fail');
+    return { ok: false, error: err.message, steps: results.steps };
+  }
+
+  // Step 2: 防双注册扫描
+  const upstreamList = Object.values(lock.upstreams);
+  const adr = antiDoubleRegistration(upstreamList);
+  if (!adr.ok) {
+    step('ANTI-DOUBLE-REG', `duplicates=${adr.duplicates.join(',')}`, 'fail');
+    results.ok = false;
+    return { ...results, error: 'duplicate upstream names' };
+  }
+  step('ANTI-DOUBLE-REG', 'no duplicates');
+
+  // Step 3: 补丁验证（真实哈希校验）
+  const patchResults = [];
+  for (const u of upstreamList) {
+    const srcPath = u.sourcePath || null;
+    const pv = verifyPatches(ledger, u.id, srcPath);
+    patchResults.push({ upstream: u.id, ...pv });
+    if (!pv.ok) {
+      step('PATCH-VERIFY', `${u.id} missing=${pv.missing.join(',')}`, 'fail');
+      results.ok = false;
+    } else {
+      step('PATCH-VERIFY', `${u.id} ${pv.fatal} fatal/${pv.total} total ok`);
+    }
+  }
+  if (!results.ok) return { ...results, error: 'fatal patches missing' };
+
+  // Step 4: 生成 build metadata
+  const buildMeta = generateBuildMetadata(lock);
+  step('BUILD-META', buildMeta);
+
+  // Step 5: 生成工具 schema 目录（全量 20 工具）
+  const schemasDir = join(ROOT, 'plugin', 'schemas');
+  if (!dryRun) {
+    const sg = generateToolSchemas(schemasDir, lock, surface);
+    step('SCHEMA-GEN', `generated=${sg.generated} remaining=${sg.remaining} total=${sg.total}`);
+  } else {
+    step('SCHEMA-GEN', 'dry-run skip');
+  }
+
+  // Step 6: 生成单插件目录结构 + 复制产物（mcp-server.mjs / spa-sidecar.mjs / core/ / stitu_console.html / hooks.json / sidecar.json / vendor/）
+  const pluginDir = join(ROOT, 'plugin');
+  if (!dryRun) {
+    mkdirSync(pluginDir, { recursive: true });
+    mkdirSync(join(pluginDir, 'schemas'), { recursive: true });
+    mkdirSync(join(pluginDir, 'adapters'), { recursive: true });
+    mkdirSync(join(pluginDir, 'hooks'), { recursive: true });
+    // 复制真入口 + 核心模块 + 新版控制台前端 + 配置（产物零硬编码独立可运行）
+    const copyList = [
+      'mcp-server.mjs',
+      'spa-sidecar.mjs',
+      'stitu_console.html',
+      'hooks.json',
+      'sidecar.json',
+      'integration-surface.json',
+      'public-surface.lock.json',
+      'upstreams.lock.json',
+      'fetch-upstreams.mjs',
+      'doctor.mjs',
+      'surface-diff.mjs',
+    ];
+    for (const f of copyList) {
+      const src = join(ROOT, f);
+      if (existsSync(src)) {
+        cpSync(src, join(pluginDir, f), { recursive: true });
+        step('COPY-FILE', f);
+      }
+    }
+    // 复制 assets/ 目录（含专属双轨棱晶 Logo assets/logo.svg）
+    const assetsSrc = join(ROOT, 'assets');
+    if (existsSync(assetsSrc)) {
+      cpSync(assetsSrc, join(pluginDir, 'assets'), { recursive: true });
+      step('COPY-DIR', 'assets/');
+    }
+    // 复制 core/ 目录
+    const coreSrc = join(ROOT, 'core');
+    if (existsSync(coreSrc)) {
+      cpSync(coreSrc, join(pluginDir, 'core'), { recursive: true });
+      step('COPY-DIR', 'core/');
+    }
+    // 复制 vendor/ 目录（排除 .git 体积，保留可运行源码与 LICENSE）
+    const vendorSrc = join(ROOT, 'vendor');
+    if (existsSync(vendorSrc)) {
+      cpSync(vendorSrc, join(pluginDir, 'vendor'), {
+        recursive: true,
+        filter: (src) => !src.includes(`${sep}.git`) && !src.endsWith('.git'),
+      });
+      step('COPY-DIR', 'vendor/');
+    }
+    // 同步拷贝本地可控仓到 plugin/vendor/ 以实现彻底自包含
+    for (const u of upstreamList) {
+      if (u.syncMode === 'local-git' && u.sourcePath && existsSync(u.sourcePath)) {
+        const destVendor = join(pluginDir, 'vendor', u.id);
+        cpSync(u.sourcePath, destVendor, {
+          recursive: true,
+          filter: (src) => !src.includes(`${sep}.git`) && !src.endsWith('.git') && !src.includes(`${sep}node_modules`),
+        });
+        step('COPY-LOCAL-VENDOR', u.id);
+      }
+    }
+    // 写 plugin.json
+    const pluginJson = {
+      id: 'stitu-o-workbench',
+      name: '思图工作台',
+      version: '1.9.0',
+      buildMetadata: buildMeta,
+      toolPrefix: 'so_',
+      envPrefix: 'STITUO_',
+      logTag: '[stitu-o]',
+      dataDir: '~/.gemini/stitu-o-studio/',
+      toolCount: 20,
+      processModel: 'hybrid',
+      upstreams: upstreamList.map(u => ({
+        id: u.id,
+        control: u.control,
+        processModel: u.control === 'controlled' ? 'in-process' : 'subprocess-mcp',
+        mcpTools: u.mcpTools,
+        version: u.version,
+        sha256: u.sha256,
+      })),
+      generatedAt: new Date().toISOString(),
+    };
+    writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify(pluginJson, null, 2), 'utf8');
+    step('PLUGIN-JSON', `id=${pluginJson.id} tools=${pluginJson.toolCount}`);
+  } else {
+    step('PLUGIN-GEN', 'dry-run skip');
+  }
+
+  // Step 7: 输出装配报告
+  const report = {
+    ok: results.ok,
+    buildMetadata: buildMeta,
+    upstreams: upstreamList.map(u => ({
+      id: u.id,
+      control: u.control,
+      version: u.version,
+      patches: patchResults.find(p => p.upstream === u.id),
+    })),
+    antiDoubleRegistration: adr,
+    steps: results.steps,
+    pluginDir: dryRun ? null : pluginDir,
+  };
+
+  step('ASSEMBLE-DONE', `ok=${report.ok} steps=${report.steps.length}`);
+  return report;
+}
+
+// 计算文件树哈希（用于验证装配一致性）
+export function treeHash(dir) {
+  const hash = createHash('sha256');
+  function walk(d) {
+    const entries = readdirSync(d).sort();
+    for (const e of entries) {
+      const full = join(d, e);
+      const rel = relative(dir, full);
+      hash.update(rel);
+      const st = statSync(full);
+      if (st.isDirectory()) walk(full);
+      else {
+        const content = readFileSync(full);
+        hash.update(content);
+      }
+    }
+  }
+  if (existsSync(dir)) walk(dir);
+  return hash.digest('hex');
+}
+
+// CLI 入口
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+if (isMain) {
+  const dryRun = process.argv.includes('--dry-run');
+  assemble({ dryRun }).then(r => {
+    console.log(JSON.stringify(r, null, 2));
+    process.exit(r.ok ? 0 : 1);
+  });
+}

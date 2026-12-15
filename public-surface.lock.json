@@ -1,0 +1,139 @@
+{
+  "schema": "1.0",
+  "project": "stitu-o-studio",
+  "pluginId": "stitu-o-workbench",
+  "toolPrefix": "so_",
+  "maxNameLength": 64,
+  "generatedAt": "2026-12-13T09:47:00+08:00",
+  "description": "出品面锁——S4 反推后填充 schemaHash + frontmatter（agy 8 工具）",
+  "tools": [
+    {
+      "name": "so_orbit_list_models",
+      "source": "azure-orbit",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_orbit_mount_models",
+      "source": "azure-orbit",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_orbit_unmount_model",
+      "source": "azure-orbit",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_orbit_sync_from_orchestrator",
+      "source": "azure-orbit",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_orbit_patch_status",
+      "source": "azure-orbit",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_execute",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_generate",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_history",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_list_models",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_test_provider",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_worker_cancel",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
+      "name": "so_agency_search_experts",
+      "source": "agy-agency-agents",
+      "schemaHash": "4be0c4001a409cd1",
+      "frontmatter": "so_agency_search_experts v1.8.4"
+    },
+    {
+      "name": "so_agency_recommend_experts",
+      "source": "agy-agency-agents",
+      "schemaHash": "98d1649e39c223c0",
+      "frontmatter": "so_agency_recommend_experts v1.8.4"
+    },
+    {
+      "name": "so_agency_get_expert",
+      "source": "agy-agency-agents",
+      "schemaHash": "e0bb82272770fc93",
+      "frontmatter": "so_agency_get_expert v1.8.4"
+    },
+    {
+      "name": "so_agency_list_teams",
+      "source": "agy-agency-agents",
+      "schemaHash": "d2c14c9f7abc2671",
+      "frontmatter": "so_agency_list_teams v1.8.4"
+    },
+    {
+      "name": "so_agency_summon_expert",
+      "source": "agy-agency-agents",
+      "schemaHash": "2194140716f73797",
+      "frontmatter": "so_agency_summon_expert v1.8.4"
+    },
+    {
+      "name": "so_agency_summon_team",
+      "source": "agy-agency-agents",
+      "schemaHash": "a76fa01765f1a81a",
+      "frontmatter": "so_agency_summon_team v1.8.4"
+    },
+    {
+      "name": "so_agency_manage",
+      "source": "agy-agency-agents",
+      "schemaHash": "181954269f9b13d6",
+      "frontmatter": "so_agency_manage v1.8.4"
+    },
+    {
+      "name": "so_agency_open_ui",
+      "source": "agy-agency-agents",
+      "schemaHash": "8243f0af367f188a",
+      "frontmatter": "so_agency_open_ui v1.8.4"
+    },
+    {
+      "name": "so_auto_continue",
+      "source": "auto-continue",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    }
+  ],
+  "summary": {
+    "totalTools": 20,
+    "azure-orbit": 5,
+    "external-orchestrator": 6,
+    "agy-agency-agents": 8,
+    "auto-continue": 1,
+    "note": "20 工具全部锁入；agy 8 工具 S4 实测填充 schemaHash，其余 12 工具 S5/S6 运行时从子进程 tools/list 拉取真实 schema 缓存"
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "schema": "stitu-o-studio/upstreams.lock/v1",
+  "generatedAt": "2026-12-13T15:29:19.016Z",
+  "agyCompatibleVersions": ">=2.34.0 <3.0.0",
+  "bindAddrOverridable": true,
+  "schemaStrict": true,
+  "hashAlgorithm": "sha256-tree",
+  "hashExclusions": [
+    ".git",
+    "node_modules",
+    "tmp",
+    "temp",
+    ".cache",
+    "snapshots",
+    "runs",
+    "active-runs",
+    "__pycache__",
+    ".pytest_cache",
+    "*.log",
+    "*.bak",
+    "*backup*",
+    "*.tmp",
+    "*.swp"
+  ],
+  "perUpstreamExclusions": {
+    "azure-orbit": {
+      "dirs": [],
+      "patterns": []
+    },
+    "external-orchestrator": {
+      "dirs": [],
+      "patterns": []
+    },
+    "agy-agency-agents": {
+      "dirs": [
+        ".github",
+        "assets",
+        "docs",
+        "tmp"
+      ],
+      "patterns": []
+    },
+    "auto-continue": {
+      "dirs": [
+        "legacy",
+        "tests",
+        "tmp"
+      ],
+      "patterns": []
+    }
+  },
+  "upstreams": {
+    "azure-orbit": {
+      "id": "azure-orbit",
+      "displayName": "苍蓝星轨",
+      "version": "1.2.4",
+      "tag": "v1.2.4",
+      "branch": "main",
+      "commit": "2e670fa48e45c0021291ec2f2165b351aea760f9",
+      "sha256": "818fc3700eb977ade06abe0e4bc1bf011ef68567c4698e2cfc126c041f9c0484",
+      "fileCount": 345,
+      "license": "Apache-2.0",
+      "repository": "https://github.com/A16Nights/antigravity-azure-orbit",
+      "control": "uncontrolled",
+      "syncMode": "git-remote",
+      "sourcePath": "E:\\AGY-Office\\AGY-Tools\\vendor\\azure-orbit",
+      "livePath": "C:\\Users\\111\\.gemini\\config\\plugins\\azure-orbit",
+      "dataPath": "C:\\Users\\111\\.gemini\\azure-orbit",
+      "bindAddr": "127.0.0.1",
+      "bindAddrOverridable": true,
+      "patches": [
+        "P-ORBIT-001",
+        "P-ORBIT-002"
+      ]
+    },
+    "external-orchestrator": {
+      "id": "external-orchestrator",
+      "displayName": "苍蓝协奏台",
+      "version": "1.6.9",
+      "tag": "v1.6.9",
+      "branch": "main",
+      "commit": "9945dda4918ea15f702e372e88160621424f3fb8",
+      "sha256": "d4481c962bd0c16861c940d7617a0730ec8a1991aac35166b1b57ca36bcbac8a",
+      "fileCount": 89,
+      "license": "MIT",
+      "repository": "https://github.com/A16Nights/antigravity-external-orchestrator",
+      "control": "uncontrolled",
+      "syncMode": "git-remote",
+      "sourcePath": "E:\\AGY-Office\\AGY-Tools\\vendor\\external-orchestrator",
+      "livePath": "C:\\Users\\111\\.gemini\\config\\plugins\\external-orchestrator",
+      "dataPath": "C:\\Users\\111\\.gemini\\external-orchestrator",
+      "bindAddr": "127.0.0.1",
+      "bindAddrOverridable": true,
+      "patches": [
+        "P-EXT-001",
+        "P-EXT-002",
+        "P-EXT-003",
+        "P-EXT-004",
+        "P-EXT-005",
+        "P-EXT-006"
+      ]
+    },
+    "agy-agency-agents": {
+      "id": "agy-agency-agents",
+      "displayName": "专家工作台",
+      "version": "1.8.9",
+      "tag": "v1.8.9",
+      "branch": "main",
+      "commit": "079e59c5786eaf39a8a4d60230f6576f6d9d31ed",
+      "sha256": "8d60d37896e69fcda055d90227c56904923d257c51425ee8fe31faeaf7a0cc0e",
+      "fileCount": 80,
+      "license": "Apache-2.0",
+      "repository": "https://github.com/ClearloveUzi7/agy-agency-agents",
+      "control": "controlled",
+      "syncMode": "local-git",
+      "localRepoPath": "E:\\反重力工作区\\agy-agency-agents",
+      "sourcePath": "E:\\反重力工作区\\agy-agency-agents",
+      "livePath": "C:\\Users\\111\\.gemini\\config\\plugins\\agy-agency-agents",
+      "dataPath": null,
+      "bindAddr": "127.0.0.1",
+      "bindAddrOverridable": true,
+      "patches": []
+    },
+    "auto-continue": {
+      "id": "auto-continue",
+      "displayName": "Auto Continue",
+      "version": "0.10.0",
+      "tag": null,
+      "branch": "main",
+      "commit": "55e63eda4a2e9f04f9ffdf11eaa07bf45b9b5a10",
+      "sha256": "082cfbdd68c6e893189351526d8b1679de427171f3ff9019faf72a12fc5bf7e0",
+      "fileCount": 36,
+      "license": "MIT",
+      "repository": "https://github.com/ClearloveUzi7/antigravity-auto-continue",
+      "control": "controlled",
+      "syncMode": "local-git",
+      "localRepoPath": "C:\\Users\\111\\Desktop\\antigravity-auto-continue",
+      "sourcePath": "C:\\Users\\111\\Desktop\\antigravity-auto-continue",
+      "livePath": "C:\\Users\\111\\.gemini\\config\\plugins\\auto-continue",
+      "dataPath": "C:\\Users\\111\\.gemini\\antigravity\\plugin_data\\auto-continue",
+      "bindAddr": "127.0.0.1",
+      "bindAddrOverridable": true,
+      "patches": []
+    }
+  },
+  "versionStrategy": {
+    "format": "build-metadata",
+    "template": "{stituVersion}+{upstreamId}.{upstreamVersion}",
+    "example": "1.9.0+orbit.1.2.4",
+    "exposure": [
+      "lockFile",
+      "buildMetadata",
+      "runtimeReport"
+    ],
+    "pinMap": {
+      "azure-orbit": "1.2.4",
+      "external-orchestrator": "1.6.9",
+      "agy-agency-agents": "1.8.9",
+      "auto-continue": "0.10.0"
+    }
+  },
+  "licenseAudit": {
+    "summary": "Apache-2.0 x2 + MIT x2",
+    "compatible": true,
+    "noticeDistributionObligation": {
+      "status": "passed",
+      "verifiedAt": "2026-12-14T00:30:00+08:00",
+      "detail": "azure-orbit(Apache-2.0) LICENSE present; agy-agency-agents(Apache-2.0) LICENSE+NOTICE present; external-orchestrator(MIT) LICENSE present; auto-continue(MIT) LICENSE present. H1b closed."
+    }
+  },
+  "expertLine": {
+    "requiredChanges": [
+      "exposeOverrideApi",
+      "publicSurfaceLock",
+      "degradationReadme"
+    ],
+    "status": "aligned"
+  }
+}

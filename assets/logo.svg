@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="stitu-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="stitu-ring" x1="18" y1="22" x2="110" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="stitu-core" x1="44" y1="40" x2="84" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#stitu-bg)" stroke="url(#stitu-ring)" stroke-width="2.5"/>
+  <ellipse cx="64" cy="64" rx="42" ry="18" transform="rotate(-30 64 64)" stroke="url(#stitu-ring)" stroke-width="3" opacity="0.92"/>
+  <ellipse cx="64" cy="64" rx="42" ry="18" transform="rotate(30 64 64)" stroke="#818CF8" stroke-width="2.2" stroke-dasharray="6 4" opacity="0.72"/>
+  <circle cx="28" cy="43" r="4.5" fill="#38BDF8"/>
+  <circle cx="100" cy="43" r="4.5" fill="#A78BFA"/>
+  <circle cx="28" cy="85" r="4.5" fill="#34D399"/>
+  <circle cx="100" cy="85" r="4.5" fill="#FBBF24"/>
+  <polygon points="64,39 84,64 64,89 44,64" fill="url(#stitu-core)" opacity="0.24"/>
+  <polygon points="64,43 80,64 64,85 48,64" stroke="url(#stitu-ring)" stroke-width="2.6" fill="#0F172A"/>
+  <circle cx="64" cy="64" r="6" fill="#38BDF8"/>
+</svg>

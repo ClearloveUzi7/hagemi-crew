@@ -1,0 +1,239 @@
+[
+  {
+    "name": "so_agency_search_experts",
+    "description": "按关键词、部门（division）与启用状态搜索内置与自定义专家，仅返回摘要元数据（不含完整 prompt）。 / Search built-in and custom experts by keyword, division and enabled state; returns summary metadata only (no full prompt).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "搜索关键词（单个字符串，空格分词，匹配 slug/名称/描述/部门；不要传数组）"
+        },
+        "division": {
+          "type": "string",
+          "description": "部门标识或中文名，如 engineering / 工程"
+        },
+        "onlyEnabled": {
+          "type": "boolean",
+          "description": "是否仅返回已启用专家"
+        },
+        "limit": {
+          "type": "number",
+          "description": "返回条数上限，默认 20"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_search_experts",
+    "schemaHash": "4be0c4001a409cd1",
+    "frontmatter": "so_agency_search_experts v1.8.4"
+  },
+  {
+    "name": "so_agency_recommend_experts",
+    "description": "不确定该找谁时先用这个：传入一句自然语言描述（例如「AI 生成的代码要全量审计」「中文论文翻成英文」），在本地匹配最合适的专家与专家团，并给出可直接调用的 summon 参数。不消耗模型额度，也不需要 API Key。 / When unsure who to ask, start here: pass one sentence in natural language (e.g. audit an AI-generated codebase end to end, translate a Chinese paper into English); matching runs locally and returns ready-to-use summon arguments. No model quota, no API key.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "task"
+      ],
+      "properties": {
+        "task": {
+          "type": "string",
+          "description": "用一句自然语言描述你要做的事 / Describe the task in one natural sentence"
+        },
+        "limit": {
+          "type": "number",
+          "description": "返回专家条数，默认 3，最大 10"
+        },
+        "teamLimit": {
+          "type": "number",
+          "description": "返回专家团条数，默认 3，最大 10"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_recommend_experts",
+    "schemaHash": "98d1649e39c223c0",
+    "frontmatter": "so_agency_recommend_experts v1.8.4"
+  },
+  {
+    "name": "so_agency_get_expert",
+    "description": "按 slug、短别名或唯一名称获取专家完整元数据、prompt 正文、模型绑定配置、该专家的行为测评记录（`evaluation`，未测评时为 null），以及该专家可用的别名列表（`aliases`）。 / Fetch one expert's full metadata, prompt body, model binding, its behavioural-test record (`evaluation`, null when no round has scored it) and the short names it answers to (`aliases`), by slug, short alias or unique name.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "expert"
+      ],
+      "properties": {
+        "expert": {
+          "type": "string",
+          "description": "专家 slug、短别名（如 backend-architect）或唯一名称"
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "zh",
+            "en"
+          ],
+          "description": "语言版本，默认 zh / Language version, defaults to zh"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_get_expert",
+    "schemaHash": "e0bb82272770fc93",
+    "frontmatter": "so_agency_get_expert v1.8.4"
+  },
+  {
+    "name": "so_agency_list_teams",
+    "description": "列出内置专家团与自定义专家团，支持按关键词过滤。 / List built-in and custom teams, optionally filtered by keyword.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "过滤关键词（匹配 id/名称/描述/模式/成员）"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_list_teams",
+    "schemaHash": "d2c14c9f7abc2671",
+    "frontmatter": "so_agency_list_teams v1.8.4"
+  },
+  {
+    "name": "so_agency_summon_expert",
+    "description": "召唤指定专家执行任务（可用 slug、短别名或唯一名称）：若传入 providerId 或专家已绑定外部模型，则调用外部模型直接返回结果；否则返回原生 subagent 调用所需 prompt 与指引。外部调用是纯文本、没有工具；返回里带 warning 时先转告用户。 / Summon one expert by slug, short alias or unique name: if providerId is passed or the expert has an external model bound, that model is called and its answer returned; otherwise you get the prompt plus instructions for a native subagent call. An external call is text-only with no tools; when the result carries a warning, relay it to the user first.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "expert"
+      ],
+      "properties": {
+        "expert": {
+          "type": "string",
+          "description": "专家 slug、短别名（如 backend-architect）或唯一名称"
+        },
+        "task": {
+          "type": "string",
+          "description": "要交给专家执行的具体任务；留空或省略则执行专家提示词里定义的默认任务 / The concrete task for the expert; leave empty to run the default task defined in the expert prompt"
+        },
+        "providerId": {
+          "type": "string",
+          "description": "可选，显式指定外部模型渠道 ID"
+        },
+        "model": {
+          "type": "string",
+          "description": "可选，显式覆盖模型名称"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "description": "可选，单次外部调用的超时毫秒数（1000–600000）。不传则用渠道配置的 timeoutMs，再缺省为 60000。长文审校类任务在慢模型上常需 120000 以上"
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "zh",
+            "en"
+          ],
+          "description": "语言版本，默认 zh / Language version, defaults to zh"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_summon_expert",
+    "schemaHash": "2194140716f73797",
+    "frontmatter": "so_agency_summon_expert v1.8.4"
+  },
+  {
+    "name": "so_agency_summon_team",
+    "description": "召唤专家团协同执行任务：parallel/review 模式并发上限 4 执行，relay 模式按顺序接力；未配置外部模型时返回 native_swarm 成员完整 prompts。 / Summon a team: parallel and review modes run up to 4 members concurrently, relay runs them in sequence; with no external model configured you get full prompts for native_swarm members.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "team",
+        "task"
+      ],
+      "properties": {
+        "team": {
+          "type": "string",
+          "description": "专家团 ID 或唯一名称"
+        },
+        "task": {
+          "type": "string",
+          "description": "要交给专家团执行的具体任务 / The concrete task for the team"
+        },
+        "providerId": {
+          "type": "string",
+          "description": "可选，为全团指定外部模型渠道 ID"
+        },
+        "model": {
+          "type": "string",
+          "description": "可选，覆盖外部模型名称"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "description": "可选，每个成员单次外部调用的超时毫秒数（1000–600000）。不传则用渠道配置的 timeoutMs，再缺省为 60000"
+        },
+        "locale": {
+          "type": "string",
+          "enum": [
+            "zh",
+            "en"
+          ],
+          "description": "语言版本，默认 zh / Language version, defaults to zh"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_summon_team",
+    "schemaHash": "a76fa01765f1a81a",
+    "frontmatter": "so_agency_summon_team v1.8.4"
+  },
+  {
+    "name": "so_agency_manage",
+    "description": "管理专家启用状态、自定义专家、自定义专家团、模型绑定，以及查询脱敏的模型渠道列表。 / Manage expert enablement, custom experts, custom teams and model bindings, and list masked model providers.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "enable",
+            "disable",
+            "upsert_expert",
+            "delete_expert",
+            "upsert_team",
+            "delete_team",
+            "bind_model",
+            "list_providers"
+          ],
+          "description": "管理操作类型"
+        },
+        "payload": {
+          "type": "object",
+          "description": "操作参数载荷（list_providers 可省略）"
+        }
+      }
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_manage",
+    "schemaHash": "181954269f9b13d6",
+    "frontmatter": "so_agency_manage v1.8.4"
+  },
+  {
+    "name": "so_agency_open_ui",
+    "description": "在 Antigravity 侧栏打开「专家工作台」可视化管理界面。 / Open the Expert Studio management UI in the Antigravity sidebar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "source": "agy-agency-agents",
+    "sourceTool": "agency_open_ui",
+    "schemaHash": "8243f0af367f188a",
+    "frontmatter": "so_agency_open_ui v1.8.4"
+  }
+]

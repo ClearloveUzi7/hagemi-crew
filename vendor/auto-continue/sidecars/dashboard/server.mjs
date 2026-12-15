@@ -1,0 +1,342 @@
+// auto-continue · 控制台 sidecar：本机 HTTP 服务，提供设置页 / 状态页
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
+import crypto from "node:crypto";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
+import { PLUGIN_ROOT, DEFAULT_CONFIG, loadConfig, dataDir, loadState, saveState, sessionMode, setSessionMode, log, sanitizeAutoConfirmTools } from "../../lib/engine.mjs";
+import { startSupervisor, getProjects, getSessions, supervisorState } from "../../lib/supervisor.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ID = "auto-continue";
+const PORT = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || "18796", 10);
+const TOKEN = (process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN || process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN || "").trim();
+const CONFIG_FILE = process.env.AUTO_CONTINUE_CONFIG || path.join(PLUGIN_ROOT, "config.json"); // 与 engine.loadConfig 保持一致
+const RUNTIME_DIR = path.join(
+  process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || path.join(process.env.USERPROFILE || os.homedir(), ".gemini", "antigravity"),
+  "plugin_data", PLUGIN_ID,
+);
+
+let actualPort = PORT;
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+function sendHtml(res, html) {
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(html);
+}
+function localOrigin(req) {
+  const o = String(req.headers?.origin || "").trim();
+  if (!o || o === "null") return true;
+  try { const h = new URL(o).hostname.toLowerCase(); return h === "127.0.0.1" || h === "localhost" || h === "::1"; } catch { return false; }
+}
+function tokEq(a, b) {
+  const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || ""));
+  return x.length && x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function authed(req, url) {
+  if (!localOrigin(req)) return false;
+  if (!TOKEN) return true;
+  return tokEq(req.headers["x-codeium-sidecar-token"] || req.headers["x-sidecar-token"], TOKEN) || tokEq(url.searchParams.get("token"), TOKEN);
+}
+function readBody(req, max = 256 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0; const chunks = [];
+    req.on("data", (c) => { total += c.length; if (total > max) { req.destroy(); return reject(new Error("too large")); } chunks.push(c); });
+    req.on("end", () => { const s = Buffer.concat(chunks).toString("utf8").trim(); try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error("bad json")); } });
+    req.on("error", reject);
+  });
+}
+
+function num(v) { return Number.isFinite(Number(v)) ? Number(v) : undefined; }
+function bool(v) { return typeof v === "boolean" ? v : undefined; }
+
+// 只接受已知键，按类型校验
+function sanitizeConfig(input) {
+  const out = {};
+  for (const [k, def] of Object.entries(DEFAULT_CONFIG)) {
+    if (!(k in input) || input[k] === undefined || input[k] === null) continue;
+    const v = input[k];
+    if (typeof def === "boolean") { const b = bool(v); if (b !== undefined) out[k] = b; }
+    else if (typeof def === "number") { const n = num(v); if (n !== undefined && n >= 0) out[k] = n; }
+    else if (typeof def === "string") out[k] = String(v);
+    else if (Array.isArray(def)) { if (Array.isArray(v)) out[k] = v.map((x) => String(x)).filter(Boolean); }
+  }
+  return out;
+}
+
+function saveConfig(patch) {
+  let cur = {};
+  try { cur = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); } catch { /* 新建 */ }
+  const before = JSON.stringify(cur);
+  const next = { ...cur, ...sanitizeConfig(patch) };
+  if (JSON.stringify(next) === before) return { changed: false };
+  const bak = CONFIG_FILE + ".bak";
+  try { if (fs.existsSync(CONFIG_FILE)) fs.copyFileSync(CONFIG_FILE, bak); } catch { /* ignore */ }
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+  const tmp = CONFIG_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
+  fs.renameSync(tmp, CONFIG_FILE);
+  return { changed: true, backup: bak };
+}
+
+// session list cache (heavy CDP probe; refresh at most every 12s)
+let sessionsCache = { t: 0, data: null };
+async function getSessionsCached() {
+  if (sessionsCache.data && Date.now() - sessionsCache.t < 12000) return sessionsCache.data;
+  const r = await getSessions();
+  if (r && r.ok) sessionsCache = { t: Date.now(), data: r };
+  return r;
+}
+// projects cache (CDP probe; refresh at most every 12s)
+let projectsCache = { t: 0, data: null };
+async function getProjectsCached() {
+  if (projectsCache.data && Date.now() - projectsCache.t < 12000) return projectsCache.data;
+  const r = await getProjects();
+  if (r && r.ok) projectsCache = { t: Date.now(), data: r };
+  return r;
+}
+
+function readLog(dir, tail = 200) {
+  try {
+    const lines = fs.readFileSync(path.join(dir, "auto-continue.log"), "utf8").trim().split(/\r?\n/);
+    return lines.slice(-tail).reverse();
+  } catch { return []; }
+}
+
+// 会话标题 / 摘要索引：Antigravity 自己的 conversation_summaries.db（只读）。
+// 说明：约 2180 条会话里只有 ~85 条带 title，绝大多数由插件自动创建、Antigravity 从未命名。
+// 因此标题解析按 title → preview → chapter_titles(.pb) → 空 的顺序回退，前端再补 项目名/时间/步数/短 id。
+function agBaseDir() { return process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || path.join(process.env.USERPROFILE || os.homedir(), ".gemini", "antigravity"); }
+let summariesDb; // undefined=未初始化, false=不可用, DatabaseSync=可用
+async function loadSummariesDb() {
+  if (summariesDb !== undefined) return summariesDb;
+  try {
+    const file = process.env.AUTO_CONTINUE_SUMMARIES_DB || path.join(agBaseDir(), "conversation_summaries.db");
+    if (!fs.existsSync(file)) return (summariesDb = false);
+    const { DatabaseSync } = await import("node:sqlite");
+    summariesDb = new DatabaseSync(file, { readOnly: true });
+  } catch { summariesDb = false; }
+  return summariesDb;
+}
+// 全量摘要索引（一次查询缓存 30s），供标题回退与步数/项目映射使用。
+let sumIndex = { t: 0, map: null };
+async function loadSummariesIndex() {
+  if (sumIndex.map && Date.now() - sumIndex.t < 30000) return sumIndex.map;
+  const map = new Map();
+  try {
+    const db = await loadSummariesDb();
+    if (db) {
+      const rows = db.prepare("SELECT conversation_id,title,preview,step_count,project_id,last_modified_time FROM conversation_summaries").all();
+      for (const r of rows) map.set(r.conversation_id, r);
+    }
+  } catch { /* 索引失败不影响主流程 */ }
+  sumIndex = { t: Date.now(), map };
+  return map;
+}
+// chapter_titles/<id>.pb：Antigravity 生成的章节标题（protobuf，可读文本在 field3）。
+function parseProtoTitles(buf) {
+  const out = [];
+  const walk = (b) => {
+    let i = 0;
+    while (i < b.length) {
+      const tag = b[i++]; if (i > b.length) break;
+      const wt = tag & 7;
+      if (wt === 2) {
+        let len = 0, sh = 0, by; do { by = b[i++]; len |= (by & 0x7f) << sh; sh += 7; } while (by & 0x80);
+        const start = i; i += len; const seg = b.slice(start, start + len); const str = seg.toString("utf8");
+        if (len >= 4 && len <= 200 && /^[\x20-\x7E\u4e00-\u9fff'"“”‘’\-:().,!?]+$/.test(str) && /[A-Za-z\u4e00-\u9fff]/.test(str) && str.trim().length >= 4) out.push(str.trim());
+        else walk(seg);
+      } else if (wt === 0) { let by; do { by = b[i++]; } while (by & 0x80); }
+      else if (wt === 5) { i += 4; } else if (wt === 1) { i += 8; } else break;
+    }
+  };
+  try { walk(buf); } catch { /* ignore */ }
+  return out;
+}
+const chapterCache = new Map();
+function chapterTitleOf(id) {
+  if (chapterCache.has(id)) return chapterCache.get(id);
+  let t = "";
+  try {
+    const f = path.join(agBaseDir(), "chapter_titles", id + ".pb");
+    if (fs.existsSync(f)) t = parseProtoTitles(fs.readFileSync(f))[0] || "";
+  } catch { t = ""; }
+  chapterCache.set(id, t);
+  return t;
+}
+const titleCache = new Map(); // id → { t, ts }
+async function titleOf(id) {
+  const hit = titleCache.get(id);
+  if (hit && Date.now() - hit.ts < 60_000) return hit.t;
+  let t = "";
+  try {
+    const idx = await loadSummariesIndex();
+    const row = idx.get(id);
+    if (row) t = row.title || row.preview || "";
+    if (!t) t = chapterTitleOf(id);
+  } catch { t = ""; }
+  titleCache.set(id, { t, ts: Date.now() });
+  return t;
+}
+
+async function listSessions(dir, state) {
+  const modes = {};
+  try {
+    for (const f of fs.readdirSync(path.join(dir, "modes"))) {
+      try { modes[f.replace(/\.json$/, "")] = JSON.parse(fs.readFileSync(path.join(dir, "modes", f), "utf8")).mode; } catch { /* ignore */ }
+    }
+  } catch { /* no modes dir yet */ }
+  const ids = new Set([...Object.keys(state.conversations || {}), ...Object.keys(modes)]);
+  const idx = await loadSummariesIndex();
+  let projMap = {};
+  try { const pr = await getProjectsCached(); for (const p of (pr.projects || [])) projMap[p.id] = p.name; } catch { /* 无 CDP 时不带项目名 */ }
+  const out = await Promise.all([...ids].map(async (id) => {
+    const st = state.conversations?.[id] || {};
+    const row = idx.get(id) || {};
+    return {
+      id, title: await titleOf(id), preview: row.preview || "", steps: row.step_count || 0,
+      projectId: row.project_id || "", projectName: projMap[row.project_id] || "", lastActive: row.last_modified_time || "",
+      mode: modes[id] || "default",
+      count: st.count || 0, loopCount: st.loopCount || 0,
+      lastContinueAt: st.lastContinueAt || 0, loopWarnings: st.loopWarnings || 0,
+      history: (st.history || []).slice(-8).reverse(),
+    };
+  }));
+  return out.sort((a, b) => b.lastContinueAt - a.lastContinueAt);
+}
+
+async function statePayload() {
+  const dir = dataDir();
+  const state = loadState(dir);
+  return {
+    config: loadConfig(), defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
+    stats: state.stats || {}, sessions: await listSessions(dir, state),
+    log: readLog(dir),
+  };
+}
+
+function registerRuntime(port, url) {
+  try {
+    fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+    fs.writeFileSync(path.join(RUNTIME_DIR, "runtime.json"), JSON.stringify({ pluginId: PLUGIN_ID, port, url, pid: process.pid, updatedAt: Date.now() }, null, 2));
+  } catch { /* ignore */ }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://127.0.0.1:${actualPort}`);
+  const p = url.pathname;
+  try {
+    if (p === "/healthz") return sendJson(res, 200, { ok: true, service: "auto-continue-dashboard" });
+    if (req.method === "GET" && (p === "/" || p === "/index.html")) {
+      return sendHtml(res, fs.readFileSync(path.join(__dirname, "index.html"), "utf8"));
+    }
+    if (!p.startsWith("/api/")) { res.writeHead(404); return res.end("Not Found"); }
+    if (!authed(req, url)) return sendJson(res, 401, { error: "Unauthorized" });
+    if (req.method === "GET" && p === "/api/autoconf") {
+      // 供 preload（页面 origin 与本服务跨端口）读取：带 CORS；只回 auto-confirm 三项，不暴露其它配置
+      const cfg = loadConfig();
+      const tools = sanitizeAutoConfirmTools(cfg.autoConfirmTools).tools; // 剔除危险工具（硬黑名单）
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      });
+      return res.end(JSON.stringify({
+        enabled: cfg.enabled !== false && cfg.autoConfirm !== false,
+        tools,
+        submit: cfg.autoConfirmSubmit !== false,
+        mode: cfg.autoConfirmMode === "all" ? "all" : "selected",
+        projects: Array.isArray(cfg.autoConfirmProjects) ? cfg.autoConfirmProjects : [],
+        sessions: Array.isArray(cfg.autoConfirmSessions) ? cfg.autoConfirmSessions : [],
+      }));
+    }
+    if (req.method === "GET" && p === "/api/projects") {
+      const r = await getProjectsCached();
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+      return res.end(JSON.stringify({
+        ok: r.ok, error: r.error || null,
+        projects: r.visibleProjects || [], allProjects: r.projects || [],
+        pending: r.pending || [], sessions: r.totalSessions || 0,
+        supervisor: supervisorState(),
+      }));
+    }
+    if (req.method === "GET" && p === "/api/sessions") {
+      const r = await getSessionsCached();
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+      const projectId = (url.searchParams.get("projectId") || "").trim();
+      const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "120", 10) || 120, 1), 1000);
+      let list = (r && r.sessions) || [];
+      if (projectId) list = list.filter((s) => s.projectId === projectId);
+      if (q) list = list.filter((s) => String(s.title || "").toLowerCase().includes(q) || String(s.id || "").toLowerCase().includes(q));
+      const total = list.length;
+      list = list.slice(0, limit);
+      // 补标题：store 里 annotations.title 常为空，回退到 conversation_summaries.db
+      for (const s of list) { if (!s.title) { try { const tt = await titleOf(s.id); if (tt) s.title = tt; } catch { /* ignore */ } } }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+      return res.end(JSON.stringify({ ok: !!(r && r.ok), error: (r && r.error) || null, total, sessions: list, supervisor: supervisorState() }));
+    }
+    if (req.method === "GET" && p === "/api/state") return sendJson(res, 200, await statePayload());
+
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      const dir = dataDir();
+      if (p === "/api/config") { const r = saveConfig(body); log(dir, { verbose: true }, `config saved via UI (changed=${r.changed})`); return sendJson(res, 200, { ok: true, ...r, state: await statePayload() }); }
+      if (p === "/api/config/reset") {
+        const cur = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
+        const keys = Array.isArray(body.keys) ? body.keys : Object.keys(cur);
+        for (const k of keys) delete cur[k];
+        fs.copyFileSync(CONFIG_FILE, CONFIG_FILE + ".bak");
+        fs.writeFileSync(CONFIG_FILE, JSON.stringify(cur, null, 2) + "\n");
+        return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/mode") {
+        const id = String(body.conversationId || "").replace(/[^\w-]/g, "");
+        const mode = ["off", "on", "loop", "default"].includes(body.mode) ? body.mode : "default";
+        if (!id) return sendJson(res, 400, { error: "conversationId required" });
+        setSessionMode(dir, id, mode === "on" ? "default" : mode);
+        log(dir, { verbose: true }, `mode set via UI conv=${id} mode=${mode}`);
+        return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/session/reset") {
+        const id = String(body.conversationId || "");
+        const state = loadState(dir);
+        if (state.conversations?.[id]) { state.conversations[id].count = 0; state.conversations[id].loopCount = 0; saveState(dir, state); }
+        return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/stats/reset") {
+        const state = loadState(dir); state.stats = {}; saveState(dir, state);
+        return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/toggle") {
+        const cfg = loadConfig(); saveConfig({ enabled: !cfg.enabled });
+        log(dir, { verbose: true }, `enabled toggled via UI → ${!cfg.enabled}`);
+        return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      return sendJson(res, 404, { error: "unknown api" });
+    }
+    sendJson(res, 405, { error: "method not allowed" });
+  } catch (e) {
+    sendJson(res, 500, { error: String(e && e.message || e) });
+  }
+});
+
+server.on("error", (err) => {
+  if (err.code === "EADDRINUSE" && PORT !== 0) {
+    // 固定端口被占（宿主 sidecar 或上次没退干净），退回随机端口
+    server.listen(0, "127.0.0.1");
+    return;
+  }
+  console.error(`[auto-continue] dashboard listen error: ${err.message}`);
+  process.exit(1);
+});
+server.listen(PORT, "127.0.0.1", () => {
+  const a = server.address();
+  if (a && typeof a === "object") actualPort = a.port;
+  const url = TOKEN ? `http://127.0.0.1:${actualPort}/?token=${encodeURIComponent(TOKEN)}` : `http://127.0.0.1:${actualPort}/`;
+  registerRuntime(actualPort, url);
+  console.log(`[auto-continue] dashboard listening on ${actualPort}`);
+  startSupervisor(() => loadConfig(), { log: (m) => console.log(`[auto-continue] ${m}`), dashboardUrl: `http://127.0.0.1:${actualPort}/` });
+});

@@ -1,0 +1,25 @@
+# Local scratch, Playwright & temporary scripts
+scratch/
+*.tmp
+*.log
+
+# Build/staging output & backups
+plugin/
+.versions/
+.install-backup-*/
+.agy/
+.tmp.drivedownload/
+.tmp.driveupload/
+*.bak
+*.bak-*
+*.backup-*
+stitu_console.before-rename-*
+Simple Addition.pdf
+
+# Runtime & secrets
+runtime.json
+.env
+.env.*
+**/node_modules/
+**/.DS_Store
+Thumbs.db

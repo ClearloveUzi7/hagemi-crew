@@ -1,0 +1,360 @@
+// router.mjs · S6 单插件 P3
+// 20 工具路由 + 4 事件调度
+//
+// 设计依据：
+// - integration-surface.json: toolCount=20, 4 upstreams
+// - ADR-002: 混合分层态 — 可控 in-process / 不可控 subprocess
+// - S4 适配器: agy in-process call via handleJsonRpcMessage
+// - D4 A-1: 安全闸门上移编排层
+//
+// 路由表：
+//   so_orbit_*      → azure-orbit      (subprocess RPC)
+//   so_worker_*     → external-orchestrator (subprocess RPC)
+//   so_agency_*     → agy-agency-agents (in-process adapter call)
+//   so_auto_continue → auto-continue    (subprocess RPC)
+//
+// 4 事件调度：
+//   event:worker-failure  → hook-runner (creative point 1: scoped escalation)
+//   event:rule-inject      → hook-runner (creative point 4: structured rules)
+//   event:trace-emit       → hook-runner (creative point 6: traceId timeline)
+//   event:fuse-check       → fuse.mjs   (B27: auto-continue fuse)
+
+import { createPool } from './process-pool.mjs';
+import { createRunner } from './hook-runner.mjs';
+import { createGate } from './safety-gate.mjs';
+import { createDegradation } from './degradation.mjs';
+
+const LOG_TAG = '[stitu-o]';
+
+// 20 工具路由表 — 从 public-surface.lock.json + integration-surface.json 推导
+export const TOOL_ROUTES = [
+  // azure-orbit (5) — subprocess RPC
+  { name: 'so_orbit_list_models', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_list_models' },
+  { name: 'so_orbit_mount_models', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_mount_models' },
+  { name: 'so_orbit_unmount_model', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_unmount_model' },
+  { name: 'so_orbit_sync_from_orchestrator', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_sync_from_orchestrator' },
+  { name: 'so_orbit_patch_status', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_patch_status' },
+  // external-orchestrator (6) — subprocess RPC
+  { name: 'so_worker_execute', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_execute' },
+  { name: 'so_worker_generate', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_generate' },
+  { name: 'so_worker_history', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_history' },
+  { name: 'so_worker_list_models', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_list_models' },
+  { name: 'so_worker_test_provider', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_test_provider' },
+  { name: 'so_worker_cancel', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_cancel' },
+  // agy-agency-agents (8) — in-process adapter call
+  { name: 'so_agency_search_experts', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_search_experts' },
+  { name: 'so_agency_recommend_experts', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_recommend_experts' },
+  { name: 'so_agency_get_expert', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_get_expert' },
+  { name: 'so_agency_list_teams', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_list_teams' },
+  { name: 'so_agency_summon_expert', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_summon_expert' },
+  { name: 'so_agency_summon_team', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_summon_team' },
+  { name: 'so_agency_manage', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_manage' },
+  { name: 'so_agency_open_ui', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_open_ui' },
+  // auto-continue (1) — subprocess RPC
+  { name: 'so_auto_continue', source: 'auto-continue', transport: 'subprocess', upstream: 'open_auto_continue_ui' },
+];
+
+// 4 事件定义
+export const EVENTS = [
+  { name: 'worker-failure', handler: 'hook-runner', description: 'creative point 1: scoped escalation' },
+  { name: 'rule-inject', handler: 'hook-runner', description: 'creative point 4: structured rules' },
+  { name: 'trace-emit', handler: 'hook-runner', description: 'creative point 6: traceId timeline' },
+  { name: 'fuse-check', handler: 'fuse', description: 'B27: auto-continue fuse' },
+];
+
+export function createRouter(options = {}) {
+  const { sourcePaths = {}, adapter, fuse = null, bus = null } = options;
+  const pool = createPool();
+  const runner = createRunner();
+  const gate = createGate({ mode: 'write' });
+  const degradation = createDegradation(pool);
+
+  // 设置源路径
+  for (const [id, path] of Object.entries(sourcePaths)) {
+    pool.setSourcePath(id, path);
+  }
+
+  // 路由表索引
+  const routeMap = new Map();
+  for (const r of TOOL_ROUTES) routeMap.set(r.name, r);
+
+  // 工具调用计数（fuse 用）
+  const callCounts = new Map(); // source -> count
+  const traceLog = [];
+
+  function log(event, detail, traceId) {
+    const entry = { ts: new Date().toISOString(), event, detail, traceId: traceId || randomId() };
+    traceLog.push(entry);
+    if (traceLog.length > 2000) traceLog.shift();
+    console.error(`${LOG_TAG} router ${event} ${detail || ''} traceId=${entry.traceId}`);
+  }
+
+  function randomId() { return Math.random().toString(36).slice(2, 10); }
+
+  // 路由单个工具调用（含场景预设白名单拦截、真实路径/命令安全闸门、失败自愈闭环）
+  async function callTool(toolName, args, traceId) {
+    const tid = traceId || randomId();
+    const route = routeMap.get(toolName);
+    if (!route) {
+      return { ok: false, error: `unknown tool: ${toolName}`, tool: toolName, traceId: tid };
+    }
+
+    // 0. 场景预设工具白名单与只读策略检查（创意点 5 深度联动）
+    if (bus && typeof bus.getActivePreset === 'function') {
+      const activeP = bus.getActivePreset();
+      if (activeP) {
+        if (Array.isArray(activeP.toolWhitelist) && !activeP.toolWhitelist.includes(toolName)) {
+          log('PRESET-BLOCK', `${toolName} blocked by preset=${activeP.id}`, tid);
+          if (typeof bus.traceNode === 'function') {
+            bus.traceNode(tid, '总线', '预设白名单拦截', `${toolName} 不在预设 [${activeP.label}] 白名单内`, null);
+          }
+          return { ok: false, error: `preset [${activeP.label}] blocked tool: ${toolName}`, tool: toolName, traceId: tid };
+        }
+        // 安全审计预设强制只读：禁止 edit/full 模式派工
+        if (activeP.id === 'security-audit' && toolName === 'so_worker_execute' && args?.mode && args.mode !== 'readonly') {
+          log('PRESET-READONLY-BLOCK', `${toolName} mode=${args.mode}`, tid);
+          return { ok: false, error: `preset [${activeP.label}] enforces readonly mode`, tool: toolName, traceId: tid };
+        }
+      }
+    }
+
+    // 1. 安全闸门真实检查（覆盖 filePath / cwd / allowedPaths / verifyCommand 与红线动作）
+    const targetPath = args?.filePath || args?.cwd || '';
+    if (targetPath && route.source !== 'agy-agency-agents') {
+      const gateResult = gate.checkWrite(targetPath, tid);
+      if (!gateResult.allowed) {
+        log('GATE-BLOCK', `${toolName} ${gateResult.reason}`, tid);
+        return { ok: false, error: `gate blocked: ${gateResult.reason}`, tool: toolName, traceId: tid };
+      }
+    }
+    if (args?.verifyCommand && typeof gate.checkCommand === 'function') {
+      const cmdResult = gate.checkCommand(args.verifyCommand, tid);
+      if (!cmdResult.allowed) {
+        log('CMD-GATE-BLOCK', `${toolName} ${cmdResult.reason}`, tid);
+        return { ok: false, error: `command gate blocked: ${cmdResult.reason}`, tool: toolName, traceId: tid };
+      }
+    }
+
+    // 2. 降级检查
+    if (degradation.isKilled(route.source)) {
+      return { ok: false, error: `module killed: ${route.source}`, tool: toolName, degraded: true, traceId: tid };
+    }
+
+    // 计数 & 绑定当前运行实例到总线（健康度与熔断联动）
+    callCounts.set(route.source, (callCounts.get(route.source) || 0) + 1);
+    if (bus && typeof bus.setCurrentRun === 'function') bus.setCurrentRun(tid);
+    if (bus && typeof bus.traceNode === 'function') {
+      bus.traceNode(tid, route.source, '路由执行', `${toolName} (${route.transport})`, null);
+    }
+
+    const t0 = performance.now();
+    try {
+      let result;
+      if (route.transport === 'in-process') {
+        if (!adapter || !adapter.callTool) {
+          throw new Error('adapter not provided for in-process call');
+        }
+        const adapterResult = await adapter.callTool(toolName, args, tid);
+        result = adapterResult.result !== undefined ? adapterResult.result : { content: [{ type: 'text', text: JSON.stringify({ error: adapterResult.error || 'adapter error' }) }], isError: true };
+        if (!adapterResult.ok) throw new Error(adapterResult.error || 'adapter error');
+      } else {
+        if (route.source !== 'agy-agency-agents') {
+          const h = pool.health();
+          if (h.modules[route.source]?.status !== 'running') {
+            await pool.start(route.source);
+          }
+          result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, 30000);
+        } else {
+          throw new Error('in-process without adapter');
+        }
+      }
+
+      // 检查工具返回的业务级 isError / status=failed（例如 worker 执行报错但 RPC HTTP 200 返回）
+      let bizFailed = result?.isError === true;
+      let bizErrorMsg = '';
+      if (!bizFailed && route.source === 'external-orchestrator' && toolName === 'so_worker_execute') {
+        const txt = result?.content?.[0]?.text || '';
+        try {
+          const parsed = JSON.parse(txt);
+          if (parsed && (parsed.status === 'failed' || parsed.status === 'error' || parsed.ok === false)) {
+            bizFailed = true;
+            bizErrorMsg = parsed.error || parsed.summary || 'worker execution failed';
+          }
+        } catch {}
+      }
+      if (bizFailed) {
+        throw new Error(bizErrorMsg || (result?.content?.[0]?.text || 'tool returned isError'));
+      }
+
+      const ms = (performance.now() - t0).toFixed(0);
+      log('CALL-OK', `${toolName} ${ms}ms`, tid);
+      if (bus && typeof bus.autoDeescalate === 'function' && route.source === 'external-orchestrator') {
+        bus.autoDeescalate(tid);
+      }
+      return { ok: true, tool: toolName, source: route.source, result, durationMs: Number(ms), traceId: tid };
+    } catch (err) {
+      const ms = (performance.now() - t0).toFixed(0);
+      log('CALL-FAIL', `${toolName} ${ms}ms ${err.message}`, tid);
+      // 深度联动闭环 1：Worker 失败 → 触发 worker-failure（自动脱敏 + 召唤专家诊断）→ 可选星轨升维重派
+      let healing = null;
+      if (route.source === 'external-orchestrator') {
+        const evRes = await emitEvent('worker-failure', {
+          tool: toolName,
+          error: err.message,
+          originalTask: args?.task || args?.prompt || toolName,
+          latestDiff: args?.diff || '',
+          traceId: tid,
+        }, tid);
+        healing = evRes?.escalation || null;
+
+        // 若召唤到了专家诊断且允许自动自愈重派（autoHeal=true 且未超预算），携带专家方案自动重派一次
+        if (healing?.escalated && args?.autoHeal && toolName === 'so_worker_execute' && !args?._healedRetry) {
+          const expertText = healing.expertResult?.results?.[0]?.result?.result?.content?.[0]?.text || '';
+          let switchedModel = null;
+          // 若指定了升级模型，先调星轨确认/同步挂载
+          if (args.healModel) {
+            try {
+              await callTool('so_orbit_mount_models', { models: [args.healModel] }, tid);
+              switchedModel = args.healModel;
+              if (bus?.traceNode) bus.traceNode(tid, 'azure-orbit', '星轨升维切换', `已挂载升级模型 ${args.healModel}`, tid);
+            } catch {}
+          }
+          const healedTask = `${args.task}\n\n[思图总线自愈专家诊断]\n${expertText.slice(0, 1800)}`;
+          const retryArgs = {
+            ...args,
+            task: healedTask,
+            model: switchedModel || args.healModel || args.model,
+            _healedRetry: true,
+          };
+          if (bus?.traceNode) bus.traceNode(tid, 'external-orchestrator', '携带专家方案重派', `model=${retryArgs.model || 'default'}`, tid);
+          const retryRes = await callTool('so_worker_execute', retryArgs, tid);
+          return {
+            ok: retryRes.ok,
+            tool: toolName,
+            source: route.source,
+            result: retryRes.result,
+            error: retryRes.error,
+            durationMs: Number(ms) + (retryRes.durationMs || 0),
+            traceId: tid,
+            healed: true,
+            healing,
+            switchedModel,
+          };
+        }
+      }
+      return { ok: false, tool: toolName, source: route.source, error: err.message, durationMs: Number(ms), traceId: tid, healing };
+    }
+  }
+
+  // 事件调度
+  async function emitEvent(eventName, payload, parentTraceId) {
+    const traceId = parentTraceId || randomId();
+    const ev = EVENTS.find(e => e.name === eventName);
+    if (!ev) {
+      return { ok: false, error: `unknown event: ${eventName}` };
+    }
+
+    log('EVENT', `${eventName} traceId=${traceId}`, traceId);
+
+    if (ev.handler === 'hook-runner') {
+      const hooks = runner.getHooks().filter(h => h.startsWith(eventName + '-'));
+      const r = await runner.run(eventName, payload, hooks);
+      // 真接通 bus：worker-failure 触发 bus.handleWorkerFailure（完整记录因果链 + 召唤专家）
+      if (bus && eventName === 'worker-failure' && payload?.error) {
+        const wf = typeof bus.emit === 'function'
+          ? await bus.emit('worker-failure', {
+              tool: payload.tool || 'worker-task',
+              error: payload.error,
+              originalTask: payload.originalTask || payload.task || payload.tool || 'worker-task',
+              latestDiff: payload.latestDiff || payload.diff || '',
+              traceId,
+            })
+          : { escalation: await bus.escalate(payload.task || payload.tool || 'worker-task', payload.diff || '', payload.error, traceId) };
+        return { ok: true, event: eventName, traceId, result: r, escalation: wf.escalation };
+      }
+      return { ok: true, event: eventName, traceId, result: r };
+    }
+
+    if (ev.handler === 'fuse') {
+      // 真调 fuse（修孤岛：不再只返回 delegated 占位）
+      if (fuse) {
+        // 从 payload/runId 取参数，避免 0 参数调用永远 run-not-found
+        const runId = payload.runId || payload.traceId || 'default';
+        const modelType = payload.modelType || 'fast';
+        const state = payload.state || payload.fingerprintState || null;
+        const fr = typeof fuse.checkAutoContinue === 'function' ? fuse.checkAutoContinue(runId, modelType, state) : { ok: true };
+        return { ok: true, event: eventName, traceId, result: { fuse: 'real', status: fr } };
+      }
+      return { ok: true, event: eventName, traceId, result: { fuse: 'no-fuse-injected' } };
+    }
+
+    return { ok: false, error: `no handler for ${eventName}` };
+  }
+
+  // 注册 hook（委托给 hook-runner）
+  function registerHook(name, fn, paths, scope) {
+    runner.register(name, fn, paths, scope);
+  }
+
+  // 健康报告
+  function health() {
+    return {
+      router: { tools: TOOL_ROUTES.length, events: EVENTS.length },
+      pool: pool.health(),
+      degradation: degradation.degradedReport(),
+      callCounts: Object.fromEntries(callCounts),
+    };
+  }
+
+  // 全链路审计
+  function audit() {
+    const routes = TOOL_ROUTES.map(r => ({
+      name: r.name,
+      source: r.source,
+      transport: r.transport,
+      upstream: r.upstream,
+      killed: degradation.isKilled(r.source),
+    }));
+    const events = EVENTS.map(e => ({
+      name: e.name,
+      handler: e.handler,
+      hooks: runner.getHooks().filter(h => h.startsWith(e.name + '-')).length,
+    }));
+    return {
+      tools: { total: routes.length, bySource: countBy(routes, 'source') },
+      events: { total: events.length, byHandler: countBy(events, 'handler') },
+      routes,
+      eventList: events,
+      health: health(),
+    };
+  }
+
+  function countBy(arr, key) {
+    const m = {};
+    for (const a of arr) m[a[key]] = (m[a[key]] || 0) + 1;
+    return m;
+  }
+
+  return {
+    callTool,
+    emitEvent,
+    registerHook,
+    health,
+    audit,
+    startAll: () => pool.startAll(),
+    stopAll: () => pool.stopAll(),
+    killModule: (id) => degradation.killModule(id),
+    reviveModule: (id) => degradation.reviveModule(id),
+    killAll: () => degradation.killAll(),
+    reviveAll: () => degradation.reviveAll(),
+    degradationTests: () => degradation.runDegradationTests(),
+    gate,
+    runner,
+    pool,
+    getRoutes: () => [...TOOL_ROUTES],
+    getEvents: () => [...EVENTS],
+    getTraceLog: () => [...traceLog],
+  };
+}
+
+export { createRouter as create };

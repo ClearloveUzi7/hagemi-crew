@@ -1,0 +1,111 @@
+{
+  "schema": "1.0",
+  "project": "stitu-o-studio",
+  "generatedAt": "2026-12-13T01:16:00+08:00",
+  "generatedBy": "S2 骨架阶段",
+  "description": "现网补丁台账——记录现装 ≠ 上游 tag 的本地改动。fetch-upstreams.mjs 拉包时 ledger 补丁必须 apply 到新 pin 否则构建失败（D1 致命 B-1）",
+  "patches": [
+    {
+      "id": "P-EXT-001",
+      "upstream": "external-orchestrator",
+      "file": "config.json",
+      "type": "modified",
+      "severity": "fatal-if-missing",
+      "currentSize": 17201,
+      "baselineSize": 2416,
+      "baselineBackup": "config.json.bak-20261130-005152",
+      "diff": "95→467 行，新增 providers/local-gateway+susu+硅基+ofm+trae+workbuddy+loomy+meoo+raccoon+codearts+codearts-plugin+xingchiapi 渠道配置、roles 角色定义、circuitBreaker、worker 配置、breakerStates",
+      "reason": "现网已配置 11+ 渠道模型路由 + 角色 + 熔断器，上游 tag 不含这些",
+      "applyToNewPin": "必须整文件覆盖，不可合并",
+      "verify": "config.json 解析 JSON 合法 + providers 数 ≥ 11 + circuitBreaker.enabled == true"
+    },
+    {
+      "id": "P-EXT-002",
+      "upstream": "external-orchestrator",
+      "file": "delegate.mjs",
+      "type": "added",
+      "severity": "fatal-if-missing",
+      "currentSize": 2759,
+      "reason": "直接 CLI 入口当 host 不注入 worker_execute 时使用（F2 运行时印证：worker_execute 不在会话工具列表）",
+      "applyToNewPin": "新增文件，不与上游合并",
+      "verify": "node delegate.mjs --help 返回 usage"
+    },
+    {
+      "id": "P-EXT-003",
+      "upstream": "external-orchestrator",
+      "file": "delegate.cmd",
+      "type": "added",
+      "severity": "fatal-if-missing",
+      "currentSize": 40,
+      "reason": "delegate.mjs 的 Windows .bat 包装",
+      "applyToNewPin": "新增文件",
+      "verify": "delegate.cmd 调用 delegate.mjs"
+    },
+    {
+      "id": "P-EXT-004",
+      "upstream": "external-orchestrator",
+      "file": "roles/code-auditor.md",
+      "type": "added",
+      "severity": "required",
+      "currentSize": 907,
+      "reason": "自定义角色：代码与变更审查手",
+      "applyToNewPin": "新增文件"
+    },
+    {
+      "id": "P-EXT-005",
+      "upstream": "external-orchestrator",
+      "file": "roles/memory-scribe.md",
+      "type": "added",
+      "severity": "required",
+      "currentSize": 973,
+      "reason": "自定义角色：记忆记录手",
+      "applyToNewPin": "新增文件"
+    },
+    {
+      "id": "P-EXT-006",
+      "upstream": "external-orchestrator",
+      "file": "reinforce-dedup.json",
+      "type": "added",
+      "severity": "runtime-state",
+      "currentSize": 79,
+      "reason": "去重状态文件（运行时生成，非配置）",
+      "applyToNewPin": "不 apply（运行时状态，拉新包时忽略）",
+      "verify": "JSON 合法 + lastKey 字段存在"
+    },
+    {
+      "id": "P-ORBIT-001",
+      "upstream": "azure-orbit",
+      "file": "providers.json",
+      "type": "modified",
+      "severity": "fatal-if-missing",
+      "currentSize": 60498,
+      "baselineSize": 9660,
+      "baselineBackup": "providers.json.bak-20261130-134641",
+      "diff": "9660→60498 字符，新增 149 个已挂载模型（custom_models.json 对应）+ 11+ 渠道 provider 定义",
+      "reason": "现网已挂载 149 个模型跨 11+ 渠道，上游 tag 不含这些",
+      "applyToNewPin": "必须整文件覆盖，不可合并",
+      "verify": "providers.json 解析 JSON 合法 + models 数 ≥ 149"
+    },
+    {
+      "id": "P-ORBIT-002",
+      "upstream": "azure-orbit",
+      "file": "宿主 app.asar 补丁",
+      "type": "patched-binary",
+      "severity": "fatal-if-missing",
+      "reason": "azure-orbit 改宿主 app.asar 注入模型挂载补丁（AST 补丁），上游不含此补丁",
+      "applyToNewPin": "需重新 apply asar 补丁（S5 落地时记录补丁内容）",
+      "verify": "orbit_list_models 返回 nativeModels 列表 + custom_models.json 存在",
+      "note": "此补丁内容待 S5 精确记录（当前为二进制补丁，需解包 asar 提取 diff）"
+    }
+  ],
+  "summary": {
+    "totalPatches": 8,
+    "fatalIfMissing": 5,
+    "required": 2,
+    "runtimeState": 1,
+    "upstreamsAffected": ["external-orchestrator", "azure-orbit"],
+    "upstreamsClean": ["agy-agency-agents", "auto-continue"]
+  },
+  "fetchRule": "fetch-upstreams.mjs 拉包时，对每个 upstream 检查 patches/ledger.json 中 severity=fatal-if-missing 的补丁，必须 apply 到新 pin 否则构建失败",
+  "rollbackRule": "任何补丁 apply 失败 → 整个 fetch 回滚到上一个 pin，不部分应用"
+}
