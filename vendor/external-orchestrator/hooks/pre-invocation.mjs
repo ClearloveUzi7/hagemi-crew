@@ -61,15 +61,31 @@ async function main() {
       process.stdout.write("{}\n");
       return;
     }
-    if (cfg.worker?.perTurnReinforce === false) {
+
+    const mode = ["off", "smart", "always"].includes(cfg.worker?.reinforceMode)
+      ? cfg.worker.reinforceMode
+      : (cfg.worker?.perTurnReinforce === false ? "off" : "smart");
+    if (mode === "off") {
       process.stdout.write("{}\n");
       return;
     }
 
-    // 仅对外接自定义模型生效；Antigravity 内部模型自动跳过
-    if (!isExternalModel(input)) {
+    const userText = String(input.lastUserInput || input.prompt || "").trim();
+    if (/^\s*\/(compact|learn|auto-continue|plan|grill-me|swarm|bro)\b/i.test(userText)) {
       process.stdout.write("{}\n");
       return;
+    }
+
+    if (mode === "smart") {
+      const isTrivial = !userText
+        || /^(ok|好|好的|行|收到|谢谢|thanks|thank you|继续|continue|1|2|3|a|b|c|yes|no|是|否)$/i.test(userText)
+        || (userText.length < 12 && !/(改|修|查|测|写|删|加|搜|分析|重构|审计|部署|fix|edit|add|test|audit|check|build)/i.test(userText));
+      const hasComplexIntent = userText.length >= 28
+        || /(实现|重构|排查|调试|审计|修复|优化|改造|批量|对比|验证|测试|写入|脚本|接口|页面|模块|协作|哈基米|refactor|debug|audit|fix|implement|verify|test|build|search|script)/i.test(userText);
+      if (isTrivial || !hasComplexIntent) {
+        process.stdout.write("{}\n");
+        return;
+      }
     }
 
     const enabledProviders = (cfg.providers || []).filter((p) => p && p.enabled !== false);
@@ -89,9 +105,10 @@ async function main() {
       .join(" / ");
     const extra = enabledProviders.length > 4 ? ` 等 ${enabledProviders.length} 个` : "";
 
+    const tag = mode === "always" ? "每轮强制协作" : "智能协作提醒";
     const msg =
-      `[苍蓝协奏台 · 派单提醒] 本机已启用外部高性价比执行手（${names}${extra}）。` +
-      `凡涉及读多个/长文件、写 >15 行代码、重构、跑命令查长日志或长文本生成，优先调用 worker_execute / worker_generate 派单执行并轻量抽查验收，节省主脑 Token。`;
+      `[哈基米工作队 · ${tag}] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+      `涉及多文件修改、代码重构、日志排查、安全/质量审计或长文本生成时，优先调用 so_worker_execute / so_worker_generate 派发外接模型或 so_agency_summon_expert 协同，再由主会话抽查验收。`;
 
     process.stdout.write(
       JSON.stringify({

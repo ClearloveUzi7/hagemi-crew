@@ -1024,7 +1024,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn ghost" id="btn-orch-master-toggle" title="一键开启或暂停外部模型调度总开关">调度总开关：检测中…</button>
-          <button class="btn ghost" id="btn-orch-reinforce-toggle" title="开启后每轮都会提醒外接主模型按规范调用哈基米调度引擎，反重力内部模型自动跳过">派单提醒强化：检测中…</button>
+          <button class="btn ghost" id="btn-orch-reinforce-toggle" title="点击切换协作提醒策略：智能按需（复杂任务触发）→ 每轮强制 → 已关闭">协作提醒：检测中…</button>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
           <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
         </div>
@@ -2599,6 +2599,10 @@ const PHRASE_EN_MAP = {
     ["开始执行 ▶", "Start Execution ▶"],
     ["模型挂载 × 内置协作中心", "Model Mount × Built-in Collaboration Hub"],
     ["① 在「模型渠道」填好 API 并测速「选用」→ ② 到「执行控制台」直接派发内置协作，或点「同步到反重力模型列表」挂载到客户端左下角", "① Add API & speed-test Select in Model Channels → ② Dispatch in Cockpit or click Sync to Antigravity Model List to mount in IDE"],
+    ["● 协作提醒：智能按需", "● Collab Hint: Smart"],
+    ["● 协作提醒：每轮强制", "● Collab Hint: Always"],
+    ["○ 协作提醒：已关闭", "○ Collab Hint: OFF"],
+    ["点击切换协作提醒策略：智能按需（复杂任务触发）→ 每轮强制 → 已关闭", "Cycle collaboration reminder mode: Smart (complex tasks) -> Always -> OFF"],
     ["● 调度总开关：已开启", "● Routing Master Switch: ON"],
     ["● 调度总开关：已暂停", "● Routing Master Switch: OFF"],
     ["● 派单提醒强化：已开启", "● Dispatch Reminder Boost: ON"],
@@ -3454,7 +3458,10 @@ const API = {
   orchSaveRole: (payload) => API.j('/api/orch/routing/profile', { method: 'POST', body: JSON.stringify(payload) }),
   orchDeleteRole: (role) => API.j('/api/orch/routing/profile/delete', { method: 'POST', body: JSON.stringify({ role }) }),
   orchSaveSettings: (payload) => API.j('/api/orch/settings', { method: 'POST', body: JSON.stringify(payload) }),
-  orchReinforce: (enabled) => API.j('/api/orch/reinforce', { method: 'POST', body: JSON.stringify({ enabled: !!enabled }) }),
+  orchReinforce: (modeOrEnabled) => API.j('/api/orch/reinforce', {
+    method: 'POST',
+    body: JSON.stringify(typeof modeOrEnabled === 'string' ? { mode: modeOrEnabled } : { enabled: !!modeOrEnabled }),
+  }),
   orchRunDetail: (id) => API.j('/api/orch/run?id=' + encodeURIComponent(id)),
   orchBreakerReset: (id) => API.j('/api/orch/breaker/reset', { method: 'POST', body: JSON.stringify({ id }) }),
   orchBreakerResetAll: () => API.j('/api/orch/breaker/reset', { method: 'POST', body: JSON.stringify({ all: true }) }),
@@ -3885,10 +3892,18 @@ async function refreshModelsHub() {
       }
       const rBtn = $('#btn-orch-reinforce-toggle');
       if (rBtn) {
-        const rf = ost.config?.worker?.perTurnReinforce !== false;
-        rBtn.dataset.enabled = rf ? '1' : '0';
-        rBtn.textContent = rf ? '● 派单提醒强化：已开启' : '○ 派单提醒强化：已关闭';
-        rBtn.className = 'btn ' + (rf ? 'ok' : 'err');
+        const mode = ['off', 'smart', 'always'].includes(ost.config?.worker?.reinforceMode)
+          ? ost.config.worker.reinforceMode
+          : (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
+        rBtn.dataset.mode = mode;
+        rBtn.dataset.enabled = mode !== 'off' ? '1' : '0';
+        const labels = {
+          smart: '● 协作提醒：智能按需',
+          always: '● 协作提醒：每轮强制',
+          off: '○ 协作提醒：已关闭',
+        };
+        rBtn.textContent = labels[mode];
+        rBtn.className = 'btn ' + (mode === 'smart' ? 'ok' : mode === 'always' ? 'warn' : 'err');
       }
       // 回填执行手沙箱、步数与断路器配置
       const wk = ost.config?.worker || {};
@@ -4509,9 +4524,15 @@ $('#btn-orch-clear-archived')?.addEventListener('click', async () => {
   refreshModelsHub();
 });
 $('#btn-orch-reinforce-toggle')?.addEventListener('click', async () => {
-  const cur = $('#btn-orch-reinforce-toggle')?.dataset.enabled === '1';
-  await API.orchReinforce(!cur);
-  toast(!cur ? '已开启每轮派单提醒强化' : '已关闭每轮派单提醒强化');
+  const cur = $('#btn-orch-reinforce-toggle')?.dataset.mode || 'smart';
+  const next = cur === 'smart' ? 'always' : cur === 'always' ? 'off' : 'smart';
+  await API.orchReinforce(next);
+  const msgMap = {
+    smart: '协作提醒已切换为：智能按需（复杂任务自动触发）',
+    always: '协作提醒已切换为：每轮强制提醒',
+    off: '已关闭协作派单提醒',
+  };
+  toast(msgMap[next]);
   refreshModelsHub();
 });
 $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {

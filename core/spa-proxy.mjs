@@ -1344,8 +1344,18 @@ ${rawPrompt}`;
             return send(200, { ok: true, config: cfg });
           }
           if (sub === '/reinforce' && req.method === 'POST') {
-            const cfg = orchStore.updateRoutingAndSettings({ worker: { perTurnReinforce: Boolean(body.enabled) } });
-            return send(200, { ok: true, perTurnReinforce: Boolean(cfg.worker?.perTurnReinforce) });
+            const validModes = new Set(['off', 'smart', 'always']);
+            const mode = validModes.has(body.mode)
+              ? body.mode
+              : (body.enabled === false ? 'off' : 'smart');
+            const cfg = orchStore.updateRoutingAndSettings({
+              worker: { perTurnReinforce: mode !== 'off', reinforceMode: mode },
+            });
+            return send(200, {
+              ok: true,
+              perTurnReinforce: Boolean(cfg.worker?.perTurnReinforce),
+              reinforceMode: cfg.worker?.reinforceMode || (cfg.worker?.perTurnReinforce === false ? 'off' : 'smart'),
+            });
           }
           if (sub === '/run/abort' && req.method === 'POST') {
             const runId = String(body.runId || body.id || '').trim();

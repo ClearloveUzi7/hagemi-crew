@@ -194,6 +194,7 @@ function defaultConfig() {
       commandTimeoutMs: 60000,
       allowOutsideWorkspace: false,
       perTurnReinforce: true,
+      reinforceMode: "smart",
       resumeTtlSec: 900,
       enableSnapshots: true,
       loopDetectThreshold: 3,
@@ -706,9 +707,12 @@ export class OrchestratorStore {
         allowOutsideWorkspace: w.allowOutsideWorkspace !== undefined
           ? Boolean(w.allowOutsideWorkspace)
           : cfg.worker.allowOutsideWorkspace,
-        perTurnReinforce: w.perTurnReinforce !== undefined
-          ? Boolean(w.perTurnReinforce)
-          : cfg.worker.perTurnReinforce !== false,
+        perTurnReinforce: w.reinforceMode !== undefined
+          ? w.reinforceMode !== "off"
+          : (w.perTurnReinforce !== undefined ? Boolean(w.perTurnReinforce) : cfg.worker.perTurnReinforce !== false),
+        reinforceMode: ["off", "smart", "always"].includes(w.reinforceMode)
+          ? w.reinforceMode
+          : (w.perTurnReinforce === false ? "off" : (cfg.worker.reinforceMode || "smart")),
         resumeTtlSec: Number.isFinite(Number(w.resumeTtlSec))
           ? Math.max(60, Math.min(7200, Math.round(Number(w.resumeTtlSec))))
           : (cfg.worker.resumeTtlSec || 900),
