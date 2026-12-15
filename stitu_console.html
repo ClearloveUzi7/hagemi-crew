@@ -3460,7 +3460,9 @@ const API = {
   orchSaveSettings: (payload) => API.j('/api/orch/settings', { method: 'POST', body: JSON.stringify(payload) }),
   orchReinforce: (modeOrEnabled) => API.j('/api/orch/reinforce', {
     method: 'POST',
-    body: JSON.stringify(typeof modeOrEnabled === 'string' ? { mode: modeOrEnabled } : { enabled: !!modeOrEnabled }),
+    body: JSON.stringify(typeof modeOrEnabled === 'string'
+      ? { mode: modeOrEnabled, enabled: modeOrEnabled !== 'off' }
+      : { enabled: !!modeOrEnabled }),
   }),
   orchRunDetail: (id) => API.j('/api/orch/run?id=' + encodeURIComponent(id)),
   orchBreakerReset: (id) => API.j('/api/orch/breaker/reset', { method: 'POST', body: JSON.stringify({ id }) }),
@@ -4526,13 +4528,18 @@ $('#btn-orch-clear-archived')?.addEventListener('click', async () => {
 $('#btn-orch-reinforce-toggle')?.addEventListener('click', async () => {
   const cur = $('#btn-orch-reinforce-toggle')?.dataset.mode || 'smart';
   const next = cur === 'smart' ? 'always' : cur === 'always' ? 'off' : 'smart';
-  await API.orchReinforce(next);
+  const res = await API.orchReinforce(next);
+  if (!res || !res.reinforceMode) {
+    toast('后端进程尚未加载新版三态接口：请重启 Antigravity（或停用再启用插件）后生效', 'err');
+    refreshModelsHub();
+    return;
+  }
   const msgMap = {
     smart: '协作提醒已切换为：智能按需（复杂任务自动触发）',
     always: '协作提醒已切换为：每轮强制提醒',
     off: '已关闭协作派单提醒',
   };
-  toast(msgMap[next]);
+  toast(msgMap[res.reinforceMode] || msgMap[next]);
   refreshModelsHub();
 });
 $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
