@@ -607,7 +607,7 @@
     background: var(--brand-grad); color: #fff; font-family: var(--mono); font-weight: 700; font-size: 12px;
   }
 
-  /* ===== 居中详情弹窗（专家详情 & Skill 详情共用） ===== */
+  /* ===== 居中详情弹窗（哈基米详情 & Skill 详情共用） ===== */
   .drawer-backdrop {
     display: none; position: fixed; inset: 0; padding: 24px;
     background: rgba(3, 4, 7, 0.62); backdrop-filter: blur(8px);
@@ -701,7 +701,7 @@
     </button>
     <button class="view-tab" data-perspective="experts">
       <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      <span data-i18n="navExperts">专家与规则</span>
+      <span data-i18n="navExperts">哈基米与规则</span>
     </button>
     <button class="view-tab" data-perspective="skills">
       <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -776,7 +776,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
         <div>
           <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em" data-i18n="cockpitTitle">任务编排与执行监控台</div>
-          <div class="muted" data-i18n="cockpitSub">模型底座执行 · 领域专家智囊赋能 · 断点续跑与红线熔断保障</div>
+          <div class="muted" data-i18n="cockpitSub">模型底座执行 · 领域哈基米智囊赋能 · 断点续跑与红线熔断保障</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
           <span class="tag ice" id="cockpit-model-capsule">主力模型 · cn/deepseek-v4.1-flash</span>
@@ -812,8 +812,8 @@
         </div>
         <div class="grid-3">
           <div class="recipe-tile">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">① 失败自动换模型重试 + 专家会诊</b><span class="tag ice">自愈</span></div>
-            <div class="muted">执行遇阻自动脱敏上下文、唤醒领域专家诊断根因，并同步挂载强推理模型重派。</div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">① 失败自动换模型重试 + 哈基米会诊</b><span class="tag ice">自愈</span></div>
+            <div class="muted">执行遇阻自动脱敏上下文、唤醒领域哈基米诊断根因，并同步挂载强推理模型重派。</div>
             <div style="display:flex;gap:7px;margin-top:auto;padding-top:4px">
               <button class="btn primary" id="btn-recipe-1">填入自动重试方案</button>
               <button class="btn ghost" id="btn-recipe-1-sim">跑一次故障演练</button>
@@ -821,7 +821,7 @@
           </div>
           <div class="recipe-tile">
             <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">② 高风险操作前弹窗确认</b><span class="tag ok">门禁</span></div>
-            <div class="muted">架构专家拆解 → 执行手实现 → 审查专家复核，只读自动推进，写盘/命令停在红线审批。</div>
+            <div class="muted">架构哈基米拆解 → 执行手实现 → 审查哈基米复核，只读自动推进，写盘/命令停在红线审批。</div>
             <div style="display:flex;gap:7px;margin-top:auto;padding-top:4px">
               <button class="btn primary" id="btn-recipe-2">启动「拆解→执行」流程</button>
               <button class="btn ghost" id="btn-recipe-2-gate">查看安全检查</button>
@@ -866,17 +866,17 @@
           <div class="step-pin">01</div>
           <div class="panel">
             <div class="panel-hdr">
-              <div class="panel-title">任务意图与专家智囊匹配</div>
+              <div class="panel-title">任务意图与哈基米智囊匹配</div>
               <span class="tag" id="flow-status">待匹配</span>
             </div>
             <textarea class="inp" id="flow-task" placeholder="输入目标任务，例如：审计 core/router.mjs 的路径安全校验并输出加固方案"></textarea>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:11px;gap:10px;flex-wrap:wrap">
               <div style="display:flex;gap:8px">
-                <button class="btn primary" id="btn-recommend">推荐专家</button>
+                <button class="btn primary" id="btn-recommend">推荐哈基米</button>
                 <button class="btn ghost" id="btn-cockpit-optimize" title="先用 AI 将当前任务描述优化成结构化提示词，再推荐或派发执行">✨ 优化任务指令</button>
                 <button class="btn ghost" id="btn-direct-dispatch-jump">跳过评审直接执行 ↓</button>
               </div>
-              <span class="dim">从 442 位领域专家与 7 大跨职能团队中自动匹配最优智囊</span>
+              <span class="dim">从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊</span>
             </div>
             <div id="flow-reco" style="margin-top:10px"></div>
           </div>
@@ -886,12 +886,12 @@
           <div class="step-pin">02</div>
           <div class="panel">
             <div class="panel-hdr">
-              <div class="panel-title">专家方案会诊（只读拆解）</div>
+              <div class="panel-title">哈基米方案会诊（只读拆解）</div>
               <span class="tag" id="flow-summon-status">待会诊</span>
             </div>
             <div class="grid-2">
               <div>
-                <label class="lbl">选定专家标识（点击上一步卡片自动填入）</label>
+                <label class="lbl">选定哈基米标识（点击上一步卡片自动填入）</label>
                 <input type="text" id="flow-slug" placeholder="例如：backend-architect / security-engineer" />
               </div>
               <div>
@@ -900,10 +900,10 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-top:11px">
-              <button class="btn" id="btn-flow-summon">生成专家方案 ▶</button>
+              <button class="btn" id="btn-flow-summon">生成哈基米方案 ▶</button>
               <button class="btn primary" id="btn-flow-handoff" disabled>填入「执行」步骤 ↴</button>
             </div>
-            <pre class="term" id="flow-out">// 专家诊断与拆解方案将输出在此处</pre>
+            <pre class="term" id="flow-out">// 哈基米诊断与拆解方案将输出在此处</pre>
           </div>
         </div>
 
@@ -913,13 +913,13 @@
             <div class="panel-hdr">
               <div class="panel-title">
                 执行任务与自动重试
-                <span class="tag" id="heal-brain-badge" style="display:none">换模型重试 ×1 + 专家会诊</span>
+                <span class="tag" id="heal-brain-badge" style="display:none">换模型重试 ×1 + 哈基米会诊</span>
               </div>
               <span class="tag" id="flow-dispatch-status">待执行</span>
             </div>
 
             <div id="flow-handoff-banner" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:9px;background:var(--brand-soft);border:1px solid var(--border-glow);font-size:12px">
-              <b style="color:var(--indigo)">✦ 已装载前置专家会诊方案</b> <span id="flow-handoff-meta" class="muted"></span>
+              <b style="color:var(--indigo)">✦ 已装载前置哈基米会诊方案</b> <span id="flow-handoff-meta" class="muted"></span>
               <button class="btn ghost" id="btn-flow-clear-handoff" style="padding:2px 8px;font-size:11px;margin-left:8px">清除</button>
             </div>
 
@@ -998,7 +998,7 @@
                 <button class="btn primary" id="btn-flow-dispatch">开始执行 ▶</button>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);cursor:pointer">
                   <input type="checkbox" id="flow-auto-heal" checked style="accent-color:var(--indigo)">
-                  失败自动唤醒专家会诊并自愈重派（autoHeal）
+                  失败自动唤醒哈基米会诊并自愈重派（autoHeal）
                 </label>
               </div>
               <input type="text" id="flow-verify" placeholder="可选自检命令 verifyCommand，如 node --check core/router.mjs" style="max-width:360px" />
@@ -1024,13 +1024,13 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn ghost" id="btn-orch-master-toggle" title="一键开启或暂停外部模型调度总开关">调度总开关：检测中…</button>
-          <button class="btn ghost" id="btn-orch-reinforce-toggle" title="开启后每轮都会提醒外接主模型按规范调用思图调度引擎，反重力内部模型自动跳过">派单提醒强化：检测中…</button>
+          <button class="btn ghost" id="btn-orch-reinforce-toggle" title="开启后每轮都会提醒外接主模型按规范调用哈基米调度引擎，反重力内部模型自动跳过">派单提醒强化：检测中…</button>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
           <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
         </div>
       </div>
 
-      <!-- 思图调度引擎总览与用量统计条 -->
+      <!-- 哈基米调度引擎总览与用量统计条 -->
       <div class="grid-4" style="margin-bottom:14px" id="orch-analytics-strip">
         <div class="metric-box" style="padding:10px 12px"><div class="dim">已配置外接渠道</div><div style="font-size:17px;font-weight:700" id="orch-stat-providers">-</div></div>
         <div class="metric-box" style="padding:10px 12px"><div class="dim">反重力客户端已挂载</div><div style="font-size:17px;font-weight:700" id="orch-stat-native">-</div></div>
@@ -1272,22 +1272,22 @@
   </section>
 
   <!-- =========================================================
-       域 3：专家与规则（领域专家 442 | 跨职能专家团 Teams | 新建自定义 | 规则库）
+       域 3：哈基米与规则（领域哈基米 442 | 跨职能哈基米大队 Teams | 新建自定义 | 规则库）
        ========================================================= -->
   <section class="perspective" id="persp-experts">
     <div class="container">
       <div style="margin-bottom:14px">
-        <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">领域专家与避坑规则中枢</div>
-        <div class="muted">442 位专家智囊 × 7 大跨职能团队 × 项目/全局避坑规则库，支持一键会诊、会话挂载与跨模块直通</div>
+        <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">领域哈基米与避坑规则中枢</div>
+        <div class="muted">442 位哈基米智囊 × 7 大跨职能团队 × 项目/全局避坑规则库，支持一键会诊、会话挂载与跨模块直通</div>
       </div>
       <div class="panel">
         <div class="panel-hdr">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <div class="panel-title">专家与专家团智囊中枢 <span class="tag violet" id="expert-count-badge">加载中…</span></div>
+            <div class="panel-title">哈基米与哈基米大队智囊中枢 <span class="tag violet" id="expert-count-badge">加载中…</span></div>
             <div class="view-tabs" id="expert-subtabs">
-              <button class="view-tab active" data-esub="personas">领域专家 (442)</button>
-              <button class="view-tab" data-esub="teams">跨职能专家团</button>
-              <button class="view-tab" data-esub="create">+ 新建专家 / 团队</button>
+              <button class="view-tab active" data-esub="personas">领域哈基米 (442)</button>
+              <button class="view-tab" data-esub="teams">跨职能哈基米大队</button>
+              <button class="view-tab" data-esub="create">+ 新建哈基米 / 团队</button>
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -1295,15 +1295,15 @@
           </div>
         </div>
 
-        <!-- 子视图 A：442 领域专家 -->
+        <!-- 子视图 A：442 领域哈基米 -->
         <div id="esub-personas">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input type="text" id="expert-q" placeholder="支持中文或英文搜索专家（如：架构师、安全审计、前端性能、react）…" style="flex:1;min-width:220px" />
+            <input type="text" id="expert-q" placeholder="支持中文或英文搜索哈基米（如：架构师、安全审计、前端性能、react）…" style="flex:1;min-width:220px" />
             <button class="btn primary" id="btn-search">搜索</button>
             <button class="btn ghost" id="btn-load-all-experts">加载全部 442 位</button>
           </div>
           <div class="division-pills">
-            <button class="btn ghost" data-quick-div="">全部专家</button>
+            <button class="btn ghost" data-quick-div="">全部哈基米</button>
             <button class="btn ghost" data-quick-div="engineering">工程开发</button>
             <button class="btn ghost" data-quick-div="design">设计体验</button>
             <button class="btn ghost" data-quick-div="product">产品规划</button>
@@ -1314,15 +1314,15 @@
           <div class="expert-scroll-viewport" id="expert-scroll-box">
             <div class="expert-grid" id="expert-results"></div>
             <div style="text-align:center;margin-top:12px" id="expert-more-wrap">
-              <button class="btn ghost" id="btn-expert-load-more" style="display:none">加载更多专家 ↓</button>
+              <button class="btn ghost" id="btn-expert-load-more" style="display:none">加载更多哈基米 ↓</button>
             </div>
           </div>
         </div>
 
-        <!-- 子视图 B：跨职能专家团 (Teams · 支持 parallel/review/relay 协同执行、独立多轮会话、一键复制召唤与置顶) -->
+        <!-- 子视图 B：跨职能哈基米大队 (Teams · 支持 parallel/review/relay 协同执行、独立多轮会话、一键复制召唤与置顶) -->
         <div id="esub-teams" style="display:none">
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center">
-            <input type="text" id="team-q" placeholder="搜索专家团名称、协作模式或成员…" style="flex:1;min-width:200px" />
+            <input type="text" id="team-q" placeholder="搜索哈基米大队名称、协作模式或成员…" style="flex:1;min-width:200px" />
             <button class="btn ghost" id="btn-refresh-teams">刷新</button>
           </div>
           <div class="grid-2" id="teams-grid"></div>
@@ -1334,13 +1334,13 @@
               <span class="tag ice" id="team-run-status">待执行</span>
             </div>
             <input type="hidden" id="team-run-id" />
-            <textarea class="inp" id="team-run-task" placeholder="输入交给该专家团协同处理的具体任务（将按 parallel / review / relay 模式编排成员执行）…"></textarea>
+            <textarea class="inp" id="team-run-task" placeholder="输入交给该哈基米大队协同处理的具体任务（将按 parallel / review / relay 模式编排成员执行）…"></textarea>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
               <button class="btn primary" id="btn-team-exec-go">全团协作执行 ▶</button>
-              <button class="btn ghost" id="btn-team-session-send">专家团独立会话追问</button>
+              <button class="btn ghost" id="btn-team-session-send">哈基米大队独立会话追问</button>
               <button class="btn ghost" id="btn-team-to-cockpit">把结论填入执行步骤 ↴</button>
               <button class="btn ghost" id="btn-team-to-prompt">送去优化提示词</button>
-              <select class="inp" id="team-exec-provider" style="width:200px;padding:4px 8px;font-size:12px" title="专家团执行渠道（读 agency 自己的 providers 注册表）">
+              <select class="inp" id="team-exec-provider" style="width:200px;padding:4px 8px;font-size:12px" title="哈基米大队执行渠道（读 agency 自己的 providers 注册表）">
                 <option value="">不指定渠道 → 原生 subagent（推荐，无需 API Key）</option>
               </select>
               <select class="inp" id="team-exec-model" style="width:150px;padding:4px 8px;font-size:12px" title="具体模型（选渠道后可选）">
@@ -1348,12 +1348,12 @@
               </select>
               <span class="dim">不指定 → 交原生 subagent；指定 → 用该渠道逐位执行</span>
             </div>
-            <pre class="term" id="team-run-out" style="max-height:260px">// 专家团协同执行结果将输出在此处</pre>
+            <pre class="term" id="team-run-out" style="max-height:260px">// 哈基米大队协同执行结果将输出在此处</pre>
             <div id="team-session-log" style="margin-top:8px;font-size:12px;color:var(--sub)"></div>
           </div>
         </div>
 
-        <!-- 子视图 C：22 领域批量启停、渠道与 API Key、新建自定义专家 / 专家团 -->
+        <!-- 子视图 C：22 领域批量启停、渠道与 API Key、新建自定义哈基米 / 哈基米大队 -->
         <div id="esub-create" style="display:none">
           <div class="panel" style="margin-bottom:14px;background:var(--input-bg)">
             <div class="panel-hdr">
@@ -1378,22 +1378,22 @@
           </div>
           <div class="grid-2">
             <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:14px">
-              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义专家（so_agency_manage）</div>
-              <label class="lbl">专家标识 slug（英文短横线）</label>
+              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米（so_agency_manage）</div>
+              <label class="lbl">哈基米标识 slug（英文短横线）</label>
               <input type="text" id="new-exp-slug" placeholder="例如：my-rust-auditor" />
-              <label class="lbl">专家名称</label>
+              <label class="lbl">哈基米名称</label>
               <input type="text" id="new-exp-name" placeholder="例如：Rust 内存安全审计官" />
               <label class="lbl">所属领域 division</label>
               <input type="text" id="new-exp-div" value="engineering" />
-              <label class="lbl">专家核心提示词 Prompt</label>
-              <textarea class="inp" id="new-exp-prompt" placeholder="定义该专家的角色定位、审查清单与输出规范…"></textarea>
-              <div style="margin-top:10px"><button class="btn primary" id="btn-create-expert">保存自定义专家</button></div>
+              <label class="lbl">哈基米核心提示词 Prompt</label>
+              <textarea class="inp" id="new-exp-prompt" placeholder="定义该哈基米的角色定位、审查清单与输出规范…"></textarea>
+              <div style="margin-top:10px"><button class="btn primary" id="btn-create-expert">保存自定义哈基米</button></div>
             </div>
             <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:14px">
-              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义专家团（so_agency_manage）</div>
-              <label class="lbl">专家团 ID</label>
+              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米大队（so_agency_manage）</div>
+              <label class="lbl">哈基米大队 ID</label>
               <input type="text" id="new-team-id" placeholder="例如：launch-review-squad" />
-              <label class="lbl">专家团名称</label>
+              <label class="lbl">哈基米大队名称</label>
               <input type="text" id="new-team-name" placeholder="例如：上线前全链路审查团" />
               <label class="lbl">协作模式 mode</label>
               <select class="inp" id="new-team-mode">
@@ -1404,8 +1404,8 @@
               <label class="lbl">成员 slug 列表（逗号分隔）</label>
               <input type="text" id="new-team-members" placeholder="例如：backend-architect, security-engineer, qa-engineer" />
               <label class="lbl">团队职责描述</label>
-              <input type="text" id="new-team-desc" placeholder="简述该专家团适用的业务场景" />
-              <div style="margin-top:10px"><button class="btn primary" id="btn-create-team">保存自定义专家团</button></div>
+              <input type="text" id="new-team-desc" placeholder="简述该哈基米大队适用的业务场景" />
+              <div style="margin-top:10px"><button class="btn primary" id="btn-create-team">保存自定义哈基米大队</button></div>
             </div>
           </div>
         </div>
@@ -1610,11 +1610,11 @@
         </div>
       </div>
 
-      <!-- 同页整合：对比试跑沙盒 + 思图联动补强（DSPy 签名 / 红队体检 / 避坑规则 / 一键送入执行） -->
+      <!-- 同页整合：对比试跑沙盒 + 哈基米联动补强（DSPy 签名 / 红队体检 / 避坑规则 / 一键送入执行） -->
       <div class="panel" id="po-stitu-dock">
         <div class="panel-hdr">
           <div>
-            <div class="panel-title">对比试跑沙盒 &amp; 思图联动补强 <span class="tag ice" id="po-history-count">0 个快照</span> <span class="tag violet" id="po-round-tag" style="display:none"></span></div>
+            <div class="panel-title">对比试跑沙盒 &amp; 哈基米联动补强 <span class="tag ice" id="po-history-count">0 个快照</span> <span class="tag violet" id="po-round-tag" style="display:none"></span></div>
             <div class="muted" style="font-size:12px;margin-top:2px">同一页直接用「原始提示词」与「优化后提示词」实测对比效果，并支持一键流转到执行控制台或保存为避坑规则</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -1627,7 +1627,7 @@
         <div class="grid-2" style="margin-bottom:10px">
           <div>
             <label class="lbl">原始提示词（对比基准）</label>
-            <textarea class="inp" id="po-raw-input" style="min-height:92px" placeholder="粘贴原始提示词，或从执行控制台 / 专家矩阵 / Skills 市场一键送入…"></textarea>
+            <textarea class="inp" id="po-raw-input" style="min-height:92px" placeholder="粘贴原始提示词，或从执行控制台 / 哈基米矩阵 / Skills 市场一键送入…"></textarea>
           </div>
           <div>
             <label class="lbl">优化后提示词（对比目标，可直接粘贴上方优化结果）</label>
@@ -1869,7 +1869,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
         <div>
           <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">哈基米工作队 · 新手教程与进阶玩法</div>
-          <div class="muted">六大核心模块（执行底座 · 模型路由 · 专家与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能</div>
+          <div class="muted">六大核心模块（执行底座 · 模型路由 · 哈基米与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能</div>
         </div>
         <div class="view-tabs" id="guide-subtabs">
           <button class="view-tab active" data-gsub="beginner">新手教程 · 各功能上手</button>
@@ -1923,9 +1923,9 @@
           </div>
 
           <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">02</span><b style="font-size:13.5px">专家与规则：442 位智囊与项目规则</b></div>
-            <div class="muted">支持 442 位专家与 7 大专家团检索、一键复制召唤指令、挂载到「当前项目规则库」自动注入，也可自建专属专家或避坑规则。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('experts')">打开专家与规则 →</button></div>
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">02</span><b style="font-size:13.5px">哈基米与规则：442 位智囊与项目规则</b></div>
+            <div class="muted">支持 442 位哈基米与 7 大哈基米大队检索、一键复制召唤指令、挂载到「当前项目规则库」自动注入，也可自建专属哈基米或避坑规则。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('experts')">打开哈基米与规则 →</button></div>
           </div>
 
           <div class="guide-card">
@@ -1942,7 +1942,7 @@
 
           <div class="guide-card">
             <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">05</span><b style="font-size:13.5px">执行控制台：会诊、派工与自动自愈</b></div>
-            <div class="muted">先匹配专家只读拆解，再交给外接渠道沙箱执行。开启 autoHeal 后，失败自动唤醒专家诊断并切换备用模型重派。</div>
+            <div class="muted">先匹配哈基米只读拆解，再交给外接渠道沙箱执行。开启 autoHeal 后，失败自动唤醒哈基米诊断并切换备用模型重派。</div>
             <div><button class="btn ghost" onclick="switchPerspective('cockpit')">打开执行控制台 →</button></div>
           </div>
 
@@ -1964,8 +1964,8 @@
           </div>
 
           <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ②：提示词编译 → 专家团评审 → 沙箱自愈落地</b><span class="tag violet">提示词 × 专家 × 执行台</span></div>
-            <div class="muted">先在「提示词优化」把口语需求编译为结构化指令，直通「执行控制台」生成只读专家会诊方案，再以 edit/full 沙箱派工执行；若遇复杂报错，autoHeal 自动切备用模型并带入诊断继续推进。</div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ②：提示词编译 → 哈基米大队评审 → 沙箱自愈落地</b><span class="tag violet">提示词 × 哈基米 × 执行台</span></div>
+            <div class="muted">先在「提示词优化」把口语需求编译为结构化指令，直通「执行控制台」生成只读哈基米会诊方案，再以 edit/full 沙箱派工执行；若遇复杂报错，autoHeal 自动切备用模型并带入诊断继续推进。</div>
             <div><button class="btn ghost" onclick="switchPerspective('prompt')">从提示词优化起手 →</button></div>
           </div>
 
@@ -2002,7 +2002,7 @@
         <div class="grid-3">
           <div>
             <b style="font-size:12.5px">⌘K / Ctrl+K 全局命令面板</b>
-            <div class="muted" style="margin-top:4px">在任何页面按下 <code>Ctrl+K</code>，可模糊搜索全部功能域、协同配方、442 位专家、Skills 技能包、外观开关与 20 项底层能力。</div>
+            <div class="muted" style="margin-top:4px">在任何页面按下 <code>Ctrl+K</code>，可模糊搜索全部功能域、协同配方、442 位哈基米、Skills 技能包、外观开关与 20 项底层能力。</div>
           </div>
           <div>
             <b style="font-size:12.5px">沙箱权限三档隔离</b>
@@ -2018,14 +2018,14 @@
   </section>
 </div>
 
-<!-- ===== 右侧专家滑出详情抽屉（工具边界 · 行为纪律测评 · 专属模型绑定 · 独立协作会话） ===== -->
+<!-- ===== 右侧哈基米滑出详情抽屉（工具边界 · 行为纪律测评 · 专属模型绑定 · 独立协作会话） ===== -->
 <div class="drawer-backdrop" id="expert-drawer">
   <div class="drawer-panel">
     <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:12px">
       <div style="display:flex;align-items:center;gap:11px">
         <div class="agent-avatar" id="drawer-avatar"></div>
         <div>
-          <div style="font-weight:700;font-size:14.5px" id="drawer-name">专家详情</div>
+          <div style="font-weight:700;font-size:14.5px" id="drawer-name">哈基米详情</div>
           <div class="agent-slug" id="drawer-slug">-</div>
         </div>
       </div>
@@ -2038,10 +2038,10 @@
       <input type="text" class="inp" id="drawer-bind-model" placeholder="绑定专属模型（如 cn/deepseek-v4.1-flash）" style="flex:1;min-width:180px;padding:4px 8px;font-size:12px" />
       <button class="btn ghost" id="btn-drawer-bind-model" style="padding:4px 9px;font-size:12px">绑定模型</button>
     </div>
-    <pre class="term" id="drawer-raw" style="flex:1;max-height:220px">// 专家定义详情</pre>
+    <pre class="term" id="drawer-raw" style="flex:1;max-height:220px">// 哈基米定义详情</pre>
     <div style="margin-top:8px">
-      <label class="lbl">专家独立多轮协作会话</label>
-      <textarea class="inp" id="drawer-session-input" placeholder="输入对该专家的专项问题或协作指令…"></textarea>
+      <label class="lbl">哈基米独立多轮协作会话</label>
+      <textarea class="inp" id="drawer-session-input" placeholder="输入对该哈基米的专项问题或协作指令…"></textarea>
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
         <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub)"><input type="checkbox" id="drawer-inject-rules" checked /> 勾选注入避坑规则</label>
         <button class="btn ghost" id="btn-drawer-session-send" style="padding:4px 9px;font-size:12px">发送独立会话</button>
@@ -2277,7 +2277,7 @@ const I18N = {
     brandTitle: '哈基米工作队',
     navCockpit: '执行控制台',
     navModels: '模型与协作',
-    navExperts: '专家矩阵',
+    navExperts: '哈基米与规则',
     navSkills: 'Skills 市场',
     navPrompt: '提示词优化',
     navGuard: '保障与回放',
@@ -2298,18 +2298,18 @@ const I18N = {
     recipesTitle: '深度融合协同配方',
     recipesHint: '一键装填参数或直接真机触发跨模块协同',
     step1Title: '任务意图与专家智囊匹配',
-    step1Hint: '从 442 位领域专家与 7 大跨职能团队中自动匹配最优智囊',
-    btnMatchExpert: '匹配领域专家',
+    step1Hint: '从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊',
+    btnMatchExpert: '匹配领域哈基米',
     btnSkipToDispatch: '跳过会诊直接派工 ↓',
-    step2Title: '专家方案会诊（只读拆解）',
-    btnGenExpertPlan: '生成专家方案 ▶',
+    step2Title: '哈基米方案会诊（只读拆解）',
+    btnGenExpertPlan: '生成哈基米方案 ▶',
     btnInjectStep3: '一键注入 Step 03 执行台 ↴',
     step3Title: '执行任务与自动重试',
     btnDispatchRun: '开始派工执行 ▶',
     modelsHubTitle: '统一模型挂载与执行路由中心',
     modelsHubSub: '将 IDE 原生模型菜单挂载与后台执行渠道池合二为一，一次同步全链路生效',
     btnSyncModels: '一键同步执行渠道模型到原生菜单',
-    expertsLibTitle: '领域专家智囊库',
+    expertsLibTitle: '领域哈基米智囊库',
     btnSearchExpert: '智能检索',
     skillsMarketTitle: 'Agent Skills 生态市场',
     skillsMarketSub: '支持多分类浏览与模型辅助中文搜索/卡片翻译，一键注入当前会话、写入项目或安装到全局',
@@ -2327,7 +2327,7 @@ const I18N = {
     brandTitle: 'HaGemi Crew',
     navCockpit: 'Cockpit',
     navModels: 'Models & Collaboration',
-    navExperts: 'Expert Matrix',
+    navExperts: '哈基米与规则',
     navSkills: 'Skills Market',
     navPrompt: 'Prompt Optimization',
     navGuard: 'Guard & Replay',
@@ -2393,7 +2393,7 @@ function applyLang(lang) {
 
 const PHRASE_EN_MAP = {
   '任务编排与执行监控台': 'Orchestration & Execution Cockpit',
-  '模型底座执行 · 领域专家智囊赋能 · 断点续跑与红线熔断保障': 'Model Execution Core · Domain Expert Intelligence · Auto-Resume & Redline Guard',
+  '模型底座执行 · 领域哈基米智囊赋能 · 断点续跑与红线熔断保障': 'Model Execution Core · Domain Expert Intelligence · Auto-Resume & Redline Guard',
   '主力模型 ·': 'Primary Model ·',
   '项能力就绪': 'Tools Ready',
   '累计派工运行': 'Worker Runs',
@@ -2403,7 +2403,7 @@ const PHRASE_EN_MAP = {
   '深度融合协同配方': 'Deep Synergy Recipes',
   '6 项高阶工作流': '6 Advanced Workflows',
   '一键装填参数或直接真机触发跨模块协同': 'One-click load parameters or trigger cross-module workflows live',
-  '① 失败自动换模型重试 + 专家会诊': '① Failure-Driven Model Escalation + Expert Consultation',
+  '① 失败自动换模型重试 + 哈基米会诊': '① Failure-Driven Model Escalation + Expert Consultation',
   '装填自愈演练': 'Load Auto-Heal Demo',
   '触发真排错测试': 'Run Live Troubleshoot',
   '② 高风险操作前弹窗确认': '② Semi-Autonomous Pipeline with Redline Gate',
@@ -2420,10 +2420,10 @@ const PHRASE_EN_MAP = {
   '对齐原生模型': 'Sync Native Models',
   '查看因果追踪': 'View Causal Trace',
   '任务意图与专家智囊匹配': 'Task Intent & Expert Matching',
-  '匹配领域专家': 'Match Experts',
+  '匹配领域哈基米': 'Match Experts',
   '跳过会诊直接派工 ↓': 'Skip to Execution ↓',
-  '专家方案会诊（只读拆解）': 'Expert Read-Only Consultation',
-  '生成专家方案 ▶': 'Generate Plan ▶',
+  '哈基米方案会诊（只读拆解）': 'Expert Read-Only Consultation',
+  '生成哈基米方案 ▶': 'Generate Plan ▶',
   '一键注入 Step 03 执行台 ↴': 'Inject into Step 03 ↴',
   '执行任务与自动重试': 'Sandbox Execution & Auto-Heal Loop',
   '开始派工执行 ▶': 'Execute Worker ▶',
@@ -2437,12 +2437,12 @@ const PHRASE_EN_MAP = {
   '⚡ 测速': '⚡ Speed Test',
   '后台执行运行历史（Worker Run History）': 'Worker Execution Run History',
   '刷新历史': 'Refresh History',
-  '领域专家智囊库': 'Domain Expert Personas',
+  '领域哈基米智囊库': 'Domain Expert Personas',
   '展开全量 (442)': 'Expand All (442)',
-  '7 大专家团': '7 Expert Teams',
+  '7 大哈基米大队': '7 Expert Teams',
   '独立面板': 'Standalone UI',
   '智能检索': 'Smart Search',
-  '全部专家': 'All Experts',
+  '全部哈基米': 'All Experts',
   '工程开发': 'Engineering',
   '设计体验': 'Design & UX',
   '产品规划': 'Product',
@@ -2485,10 +2485,10 @@ const PHRASE_EN_MAP = {
   '高频快捷键与安全红线说明': 'Shortcuts & Safety Redline Reference',
   '新手教程 · 各功能上手': 'Beginner · Feature Walkthrough',
   '进阶教程 · 六维创意玩法': 'Advanced · 6-Module Synergy Plays',
-  '专家与专家团智囊中枢': 'Experts & Teams Intelligence Hub',
-  '领域专家 (442)': 'Domain Experts (442)',
-  '跨职能专家团': 'Expert Teams',
-  '+ 新建专家 / 团队': '+ Create Expert / Team',
+  '专家与哈基米大队智囊中枢': 'Experts & Teams Intelligence Hub',
+  '领域哈基米 (442)': 'Domain Experts (442)',
+  '跨职能哈基米大队': 'Expert Teams',
+  '+ 新建哈基米 / 团队': '+ Create Expert / Team',
   '模型翻译当前卡片': 'AI Translate Cards',
   '一键召唤(复制)': 'Summon (Copy)',
   '挂载会话': 'Mount Session',
@@ -2502,14 +2502,14 @@ const PHRASE_EN_MAP = {
   '装入全局': 'Install Globally',
   '角色路由策略与断路器实时状态': 'Role Routing & Circuit Breaker Status',
   '刷新路由': 'Refresh Routing',
-  '刷新专家团': 'Refresh Teams',
+  '刷新哈基米大队': 'Refresh Teams',
   '启动全团协同 ▶': 'Run Team Collaboration ▶',
   '将全团结论送入执行控制台 ↴': 'Send Team Result to Cockpit ↴',
   '送入提示词优化编译': 'Compile in Prompt Optimization',
-  '新建自定义专家（so_agency_manage）': 'Create Custom Expert',
-  '保存自定义专家': 'Save Custom Expert',
-  '新建自定义专家团（so_agency_manage）': 'Create Custom Team',
-  '保存自定义专家团': 'Save Custom Team',
+  '新建自定义哈基米（so_agency_manage）': 'Create Custom Expert',
+  '保存自定义哈基米': 'Save Custom Expert',
+  '新建自定义哈基米大队（so_agency_manage）': 'Create Custom Team',
+  '保存自定义哈基米大队': 'Save Custom Team',
   '设为派工模型': 'Use for Worker',
   '挂载到原生菜单': 'Mount to IDE Menu',
   '选用': 'Select',
@@ -2535,7 +2535,7 @@ const PHRASE_EN_MAP = {
   '✦ 动效:开': '✦ FX:ON',
   '✦ 动效:关': '✦ FX:OFF',
   '打开模型与协作 →': 'Open Models & Collaboration →',
-  '打开专家与规则 →': 'Open Experts & Rules →',
+  '打开哈基米与规则 →': 'Open Experts & Rules →',
   '打开 Skills 市场 →': 'Open Skills Market →',
   '打开提示词优化 →': 'Open Prompt Optimization →',
   '打开执行控制台 →': 'Open Cockpit →',
@@ -2550,12 +2550,12 @@ const PHRASE_EN_MAP = {
   const WORD_MAP = [
     ['任务编排与执行监控台', 'Orchestration & Execution Cockpit'],
     ['模型底座执行', 'Model Core Execution'],
-    ['领域专家智囊赋能', 'Domain Expert Intelligence'],
+    ['领域哈基米智囊赋能', 'Domain Expert Intelligence'],
     ['断点续跑与红线熔断保障', 'Auto-Resume & Redline Guard'],
     ['深度融合协同配方', 'Deep Synergy Recipes'],
     ['一键装填参数或直接真机触发跨模块协同', 'One-click load parameters or trigger cross-module workflows'],
     ['失败自动换模型重试', 'Failure-Driven Escalation'],
-    ['专家会诊', 'Expert Consultation'],
+    ['哈基米会诊', 'Expert Consultation'],
     ['装填自愈演练', 'Load Auto-Heal Demo'],
     ['触发真排错测试', 'Run Live Troubleshoot'],
     ['高风险操作前弹窗确认', 'Semi-Autonomous Pipeline with Redline Gate'],
@@ -2573,11 +2573,11 @@ const PHRASE_EN_MAP = {
     ['对齐原生模型', 'Sync Native Models'],
     ['查看因果追踪', 'View Causal Trace'],
     ['任务意图与专家智囊匹配', 'Task Intent & Expert Matching'],
-    ['匹配领域专家', 'Match Experts'],
+    ['匹配领域哈基米', 'Match Experts'],
     ['跳过会诊直接派工', 'Skip to Execution'],
-    ['专家方案会诊', 'Expert Consultation'],
+    ['哈基米方案会诊', 'Expert Consultation'],
     ['只读拆解', 'Read-Only'],
-    ['生成专家方案', 'Generate Plan'],
+    ['生成哈基米方案', 'Generate Plan'],
     ['一键注入', 'Inject to'],
     ['执行台', 'Execution'],
     ['执行任务与自动重试', 'Sandbox Execution & Auto-Heal'],
@@ -2600,16 +2600,16 @@ const PHRASE_EN_MAP = {
     ['刷新历史', 'Refresh History'],
     ['角色路由策略与断路器实时状态', 'Role Routing & Circuit Breakers'],
     ['刷新路由', 'Refresh Routing'],
-    ['专家与专家团智囊中枢', 'Experts & Teams Hub'],
-    ['领域专家', 'Domain Experts'],
-    ['跨职能专家团', 'Expert Teams'],
-    ['新建专家 / 团队', 'Create Expert / Team'],
+    ['专家与哈基米大队智囊中枢', 'Experts & Teams Hub'],
+    ['领域哈基米', 'Domain Experts'],
+    ['跨职能哈基米大队', 'Expert Teams'],
+    ['新建哈基米 / 团队', 'Create Expert / Team'],
     ['模型翻译当前卡片', 'AI Translate'],
     ['独立面板', 'Standalone UI'],
     ['智能检索', 'Smart Search'],
     ['展开全量', 'Show All'],
-    ['大专家团', 'Expert Teams'],
-    ['全部专家', 'All Experts'],
+    ['大哈基米大队', 'Expert Teams'],
+    ['全部哈基米', 'All Experts'],
     ['工程开发', 'Engineering'],
     ['设计体验', 'Design & UX'],
     ['产品规划', 'Product'],
@@ -2712,25 +2712,25 @@ const PHRASE_EN_MAP = {
     ['启动全团协同', 'Run Team'],
     ['将全团结论送入执行控制台', 'Team Result → Cockpit'],
     ['送入提示词优化编译', 'Compile in Studio'],
-    ['刷新专家团', 'Refresh Teams'],
-    ['新建自定义专家', 'New Custom Expert'],
-    ['保存自定义专家', 'Save Expert'],
-    ['新建自定义专家团', 'New Custom Team'],
-    ['保存自定义专家团', 'Save Team'],
+    ['刷新哈基米大队', 'Refresh Teams'],
+    ['新建自定义哈基米', 'New Custom Expert'],
+    ['保存自定义哈基米', 'Save Expert'],
+    ['新建自定义哈基米大队', 'New Custom Team'],
+    ['保存自定义哈基米大队', 'Save Team'],
     ['已置顶', 'Pinned'],
     ['置顶', 'Pin'],
-    ['执行遇阻自动脱敏上下文、唤醒领域专家诊断根因，并同步挂载强推理模型重派。', 'Auto-sanitizes context on failure, summons specialists, and escalates model on retry.'],
+    ['执行遇阻自动脱敏上下文、唤醒领域哈基米诊断根因，并同步挂载强推理模型重派。', 'Auto-sanitizes context on failure, summons specialists, and escalates model on retry.'],
     ['架构专家拆解 → 执行手实现 → 审查专家复核，只读自动推进，写盘/命令停在红线审批。', 'Architect plan → Worker code → Reviewer check; auto-advances read-only, gates writes/shell.'],
     ['实时联动模型档位、执行进度与续跑次数，连续无进展或超预算自动熔断并暂停续跑。', 'Tracks model tier, progress & resume count; fuses loops and pauses auto-resume when tripped.'],
     ['排错解决后，零摩擦提炼约束写入项目规则库，后续同类任务自动注入避坑。', 'Distills resolved troubleshooting insights into project rules for future tasks.'],
     ['一键切换前端精修 / 大型重构 / 安全审计，同步裁剪可用能力白名单与常驻规则。', 'Switch presets to prune tool whitelist and resident rules automatically.'],
     ['一键将后台执行渠道模型同步挂载至 IDE 原生菜单，并在回放台逐步追踪执行链路。', 'Syncs provider models to IDE menu and replays cross-module causal chains.'],
-    ['从 442 位领域专家与 7 大跨职能团队中自动匹配最优智囊', 'Auto-matches optimal specialists & teams from 442 personas and 7 teams'],
+    ['从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊', 'Auto-matches optimal specialists & teams from 442 personas and 7 teams'],
     ['选定专家标识（点击上一步卡片自动填入）', 'Target Expert Slug (auto-filled on card click)'],
     ['补充上下文（留空继承 Step 01 任务）', 'Extra Context (optional, inherits Step 01)'],
     ['● 安全闸门：当前为', '● Safety Gate: Current'],
     ['只读沙箱模式（自动推进，零文件修改风险）', 'read-only sandbox (auto-advance, zero write risk)'],
-    ['失败自动唤醒专家会诊并自愈重派', 'Auto-summon expert & retry on failure'],
+    ['失败自动唤醒哈基米会诊并自愈重派', 'Auto-summon expert & retry on failure'],
     ['已加载', 'Loaded'],
     ['位', 'items'],
     ['共', 'Total'],
@@ -3115,7 +3115,7 @@ const API = {
   orbitCleanDemos: () => API.j('/api/orbit/native/clean-demos', { method: 'POST', body: '{}' }),
   expertPin: (kind, slug, pinned) => API.j('/api/pin', { method: 'POST', body: JSON.stringify({ kind, slug, pinned: !!pinned }) }),
   teamDelete: (id) => API.j(`/api/teams/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  // 专家矩阵深度融合接口（直连上游 data layer，保留 MCP fallback）
+  // 哈基米矩阵深度融合接口（直连上游 data layer，保留 MCP fallback）
   expertsList: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.query) qs.set('query', params.query);
@@ -3509,7 +3509,7 @@ async function refreshModelsHub() {
 
   refreshWorkerHistory();
 
-  // 优先同步思图调度引擎完整状态（总开关、用量统计、渠道增删改启停、角色路由、熔断器）
+  // 优先同步哈基米调度引擎完整状态（总开关、用量统计、渠道增删改启停、角色路由、熔断器）
   try {
     const ost = await API.orchState();
     if (ost && ost.ok) {
@@ -3624,7 +3624,7 @@ async function refreshModelsHub() {
       if (ost.config?.routing?.profiles || ost.breakers) {
         renderRoutingAndBreakers(ost.config?.routing?.profiles || {}, ost.breakers || {});
       }
-      // 渲染全部执行手角色预设卡片矩阵（对齐思图调度引擎原版交互：内联首选模型下拉 + 备用容灾链排序 + 添加备用下拉）
+      // 渲染全部执行手角色预设卡片矩阵（对齐哈基米调度引擎原版交互：内联首选模型下拉 + 备用容灾链排序 + 添加备用下拉）
       const rolesGrid = $('#orch-roles-cards-grid');
       if (rolesGrid) {
         const profiles = ost.config?.routing?.profiles || {};
@@ -5075,7 +5075,7 @@ $('#btn-recommend').addEventListener('click', async () => {
     try { o = JSON.parse(txt); } catch {}
     const experts = o.experts || [];
     $('#flow-status').className = 'tag ok';
-    $('#flow-status').textContent = `已匹配 ${experts.length} 位专家`;
+    $('#flow-status').textContent = `已匹配 ${experts.length} 位哈基米`;
     $('#step-node-1').className = 'step-node done';
     if (!experts.length) {
       $('#flow-reco').innerHTML = `<pre class="term">${esc(txt)}</pre>`;
@@ -5159,7 +5159,7 @@ $('#btn-flow-dispatch').addEventListener('click', async () => {
   let task = $('#flow-summon-task').value.trim() || $('#flow-task').value.trim();
   if (!task) { toast('请先输入任务描述', 'err'); return; }
   if (LAST_EXPERT_ADVICE?.text) {
-    task += `\n\n[前置专家会诊方案 · ${LAST_EXPERT_ADVICE.slug}]\n${LAST_EXPERT_ADVICE.text.slice(0, 2200)}`;
+    task += `\n\n[前置哈基米会诊方案 · ${LAST_EXPERT_ADVICE.slug}]\n${LAST_EXPERT_ADVICE.text.slice(0, 2200)}`;
   }
   const cwd = $('#flow-cwd').value.trim();
   if (!cwd) { toast('请填写工作目录 cwd', 'err'); return; }
@@ -5202,7 +5202,7 @@ $('#btn-flow-dispatch').addEventListener('click', async () => {
       const hb = $('#heal-brain-badge');
       hb.style.display = 'inline-flex';
       hb.className = 'tag brain-badge';
-      hb.textContent = r.switchedModel ? `换模型重试 ×1 → ${r.switchedModel}` : '换模型重试 ×1 + 专家会诊';
+      hb.textContent = r.switchedModel ? `换模型重试 ×1 → ${r.switchedModel}` : '换模型重试 ×1 + 哈基米会诊';
       const cap = $('#cockpit-model-capsule');
       cap.className = 'tag brain-badge';
       if (r.switchedModel) cap.textContent = '主力模型(已升维) · ' + r.switchedModel;
@@ -5225,7 +5225,7 @@ $('#btn-flow-dispatch').addEventListener('click', async () => {
       const hb = $('#heal-brain-badge');
       hb.style.display = 'inline-flex';
       hb.className = 'tag brain-badge';
-      hb.textContent = '已触发专家诊断';
+      hb.textContent = '已触发哈基米诊断';
     }
     $('#flow-dispatch-out').textContent = JSON.stringify(e.data || { error: e.message }, null, 2);
     recordTrace({ tool: 'so_worker_execute', ok: false, ms: Math.round(performance.now() - t0), traceId: e.data?.traceId, detail: e.message, chain: e.data?.causalChain, payload: e.data || e.message });
@@ -5275,6 +5275,16 @@ let ALL_EXPERTS_CACHE = [];
 let DISPLAYED_EXPERT_LIMIT = 48;
 let EXPERT_CN_TRANS = {};
 
+window._AGENCY_EVAL_INDEX = window._AGENCY_EVAL_INDEX || null;
+(async function loadAgencyEvalIndex() {
+  try {
+    const r = await fetch('/api/agency/eval-index').then(x => x.json());
+    if (r && r.entries) {
+      window._AGENCY_EVAL_INDEX = r.entries;
+      if (typeof renderExpertCards === 'function' && ALL_EXPERTS_CACHE?.length) renderExpertCards();
+    }
+  } catch {}
+})();
 function renderExpertCards() {
   const box = $('#expert-results');
   const slice = ALL_EXPERTS_CACHE.slice(0, DISPLAYED_EXPERT_LIMIT);
@@ -5289,11 +5299,13 @@ function renderExpertCards() {
       : (e.description || e.summary || (divLabel ? `所属领域：${divLabel}` : slug));
     const desc = isEn ? rawDesc : (EXPERT_CN_TRANS[slug] || rawDesc);
     const isEnabled = e.enabled !== false;
-    const grade = e.evalGrade || '';
+    const evLocal = window._AGENCY_EVAL_INDEX?.[slug];
+    const grade = e.evalGrade || evLocal?.grade || '';
+    const scoreVal = e.evalScore ?? evLocal?.mean ?? evLocal?.worstTotal;
     const gradeCls = grade === 'S' || grade === 'A' ? 'ok' : (grade === 'B' ? 'ice' : (grade === 'C' ? 'warn' : (grade ? 'err' : '')));
     const boundM = (e.modelBinding && e.modelBinding.model) || STITU_STORE.expertModelMap[slug] || '';
     const badges = [
-      grade ? `<span class="tag ${gradeCls}" title="行为纪律测评等级">${esc(grade)}级${e.evalScore != null ? ' ' + esc(e.evalScore) : ''}</span>` : '',
+      grade ? `<span class="tag ${gradeCls}" title="行为纪律测评等级">${esc(grade)}级${scoreVal != null ? ' ' + esc(scoreVal) : ''}</span>` : '',
       !isEnabled ? '<span class="tag err">已停用</span>' : '',
       e.needsTools ? '<span class="tag violet">需工具</span>' : '',
       boundM ? `<span class="tag ice" title="专属绑定模型">${esc(boundM)}</span>` : '',
@@ -5348,7 +5360,7 @@ function renderExpertCards() {
       await API.expertDelete(slug);
       ALL_EXPERTS_CACHE = ALL_EXPERTS_CACHE.filter(x => x.slug !== slug);
       renderExpertCards();
-      toast(`已删除自定义专家【${nm}】`);
+      toast(`已删除自定义哈基米【${nm}】`);
     } catch (e) {
       toast(`删除失败：${e.message}`, 'err');
       btn.disabled = false;
@@ -5371,7 +5383,7 @@ function renderExpertCards() {
       await copyToClipboard(clipText);
       toast(`已复制专家【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
     } catch (e) {
-      const fallback = `召唤专家 @${slug}（${nm}）：请按照该领域专家的最佳实践协助我处理当前任务。`;
+      const fallback = `召唤专家 @${slug}（${nm}）：请按照该领域哈基米的最佳实践协助我处理当前任务。`;
       await copyToClipboard(fallback);
       toast(`已复制快捷召唤语到剪贴板：@${slug}`);
     } finally {
@@ -5389,7 +5401,7 @@ function renderExpertCards() {
       storage: 'project',
     });
     loadRules();
-    toast(`已将专家【${nm}】挂载到「专家与规则 → 当前项目规则库」，后续派工自动注入！`);
+    toast(`已将专家【${nm}】挂载到「哈基米与规则 → 当前项目规则库」，后续派工自动注入！`);
   }));
 
   const moreBtn = $('#btn-expert-load-more');
@@ -5505,8 +5517,9 @@ function renderDrawerEvalAndBoundary(detail) {
     ? '工具边界：需要工具（文件/终端/检索权限）'
     : (needsTools === false ? '工具边界：纯思考只读（无需外部工具）' : `工具边界：${detail?.tools || detail?.toolBoundary || '只读/受限默认'}`);
   const ev = detail?.evaluation || {};
-  const grade = ev.grade || detail?.evalGrade || '';
-  const score = ev.score ?? detail?.evalScore;
+  const evLocal = window._AGENCY_EVAL_INDEX?.[slug];
+  const grade = ev.grade || detail?.evalGrade || evLocal?.grade || '';
+  const score = ev.score ?? detail?.evalScore ?? evLocal?.mean ?? evLocal?.worstTotal;
   const qCount = ev.questions ?? detail?.evalQuestions;
   const strikes = ev.strikes ?? detail?.evalStrikes;
   if (grade) {
@@ -5630,7 +5643,7 @@ $('#btn-drawer-session-send')?.addEventListener('click', async () => {
   const hist = STITU_STORE.sessionsByTarget['expert:' + DRAWER_EXPERT.slug] || [];
   const ctxPrefix = hist.slice(-3).map(h => `前情问：${h.q}\n前情答：${String(h.a).slice(0, 300)}`).join('\n');
   const fullTask = `${ctxPrefix ? ctxPrefix + '\n\n' : ''}当前问题（注入避坑规则:${injectRules ? '是' : '否'}）：${q}`;
-  $('#drawer-session-out').textContent = '// 正在和这位专家单独沟通…';
+  $('#drawer-session-out').textContent = '// 正在和这位哈基米单独沟通…';
   try {
     let out = '';
     const providerId = STITU_STORE.defaultProvider || '';
@@ -5660,7 +5673,7 @@ $('#btn-drawer-session-send')?.addEventListener('click', async () => {
   }
 });
 
-/* ===== 专家子标签（领域专家 | 跨职能专家团 | 新建自定义） + 专家团完整交互 + 置顶收藏 ===== */
+/* ===== 专家子标签（领域哈基米 | 跨职能哈基米大队 | 新建自定义） + 哈基米大队完整交互 + 置顶收藏 ===== */
 let ALL_TEAMS_CACHE = [];
 // PINNED_TEAMS 统一由 STITU_STORE.pinnedTeams 托管
 
@@ -5677,7 +5690,7 @@ $$('#expert-subtabs .view-tab').forEach(b => b.addEventListener('click', () => s
 async function loadTeamsCatalog(query = '') {
   const box = $('#teams-grid');
   if (!box) return;
-  box.innerHTML = '<div class="muted">正在加载跨职能专家团…</div>';
+  box.innerHTML = '<div class="muted">正在加载跨职能哈基米大队…</div>';
   try {
     const r = await API.callTool('so_agency_list_teams', query ? { query } : {});
     const txt = extractText(r.result);
@@ -5699,7 +5712,7 @@ function renderTeamCards() {
     .sort((a, b) => (STITU_STORE.pinnedTeams.includes(b.id) ? 1 : 0) - (STITU_STORE.pinnedTeams.includes(a.id) ? 1 : 0));
 
   if (!list.length) {
-    box.innerHTML = '<div class="muted">暂无匹配的专家团</div>';
+    box.innerHTML = '<div class="muted">暂无匹配的哈基米大队</div>';
     return;
   }
   box.innerHTML = list.map(t => {
@@ -5740,24 +5753,24 @@ function renderTeamCards() {
   }));
   $$('[data-team-del]').forEach(b => b.addEventListener('click', async () => {
     const tid = b.dataset.teamDel;
-    if (!confirm(`确认删除自定义专家团 [${tid}]？`)) return;
+    if (!confirm(`确认删除自定义哈基米大队 [${tid}]？`)) return;
     try {
       await API.teamDelete(tid);
-      toast(`已删除专家团 [${tid}]`);
+      toast(`已删除哈基米大队 [${tid}]`);
       loadTeamsCatalog();
     } catch (e) { toast('删除失败：' + e.message, 'err'); }
   }));
   $$('[data-team-clip]').forEach(b => b.addEventListener('click', async () => {
-    const cmd = `[专家团召唤] ${b.dataset.teamNm}（${b.dataset.teamClip}）：`;
+    const cmd = `[哈基米大队召唤] ${b.dataset.teamNm}（${b.dataset.teamClip}）：`;
     await copyToClipboard(cmd);
     toast(`已复制团队召唤指令到剪贴板：${cmd}`);
   }));
   $$('[data-team-prompt]').forEach(b => b.addEventListener('click', () => {
     const team = ALL_TEAMS_CACHE.find(x => x.id === b.dataset.teamPrompt);
     const members = (team?.members || []).map(m => typeof m === 'string' ? m : `${m.slug}(${m.role || ''})`).join(', ');
-    $('#po-raw-input').value = `组织跨职能专家团【${b.dataset.teamNm}】（协作模式: ${team?.mode || 'parallel'}，成员: ${members}）共同执行以下目标：\n`;
+    $('#po-raw-input').value = `组织跨职能哈基米大队【${b.dataset.teamNm}】（协作模式: ${team?.mode || 'parallel'}，成员: ${members}）共同执行以下目标：\n`;
     switchPerspective('prompt');
-    toast(`已将专家团【${b.dataset.teamNm}】编排模板送入提示词优化！`);
+    toast(`已将哈基米大队【${b.dataset.teamNm}】编排模板送入提示词优化！`);
   }));
   $$('[data-team-run]').forEach(b => b.addEventListener('click', () => {
     $('#team-run-panel').style.display = 'block';
@@ -5771,7 +5784,7 @@ function renderTeamCards() {
 $('#btn-refresh-teams')?.addEventListener('click', () => loadTeamsCatalog($('#team-q')?.value.trim() || ''));
 $('#team-q')?.addEventListener('input', renderTeamCards);
 
-// 专家团执行渠道：读 agency 自己的 providers 注册表（与 orc 列表不同源，避免 providerId 错配导致必失败）
+// 哈基米大队执行渠道：读 agency 自己的 providers 注册表（与 orc 列表不同源，避免 providerId 错配导致必失败）
 let AGENCY_PROVIDERS = [];
 async function loadAgencyProviders() {
   if (AGENCY_PROVIDERS.length) return;
@@ -5802,7 +5815,7 @@ $('#team-exec-provider')?.addEventListener('change', syncTeamExecModels);
 $('#btn-team-exec-go')?.addEventListener('click', async () => {
   const team = $('#team-run-id').value.trim();
   const task = $('#team-run-task').value.trim();
-  if (!team || !task) { toast('请先输入交给专家团的任务', 'err'); return; }
+  if (!team || !task) { toast('请先输入交给哈基米大队的任务', 'err'); return; }
   const btn = $('#btn-team-exec-go');
   btn.disabled = true;
   $('#team-run-status').className = 'tag ice';
@@ -5844,12 +5857,12 @@ $('#btn-team-to-prompt')?.addEventListener('click', () => {
   if (!out || out.startsWith('//')) { toast('请先执行一次全团协同', 'err'); return; }
   $('#po-raw-input').value = out.slice(0, 2200);
   switchPerspective('prompt');
-  toast('已将专家团结论送入提示词优化编译！');
+  toast('已将哈基米大队结论送入提示词优化编译！');
 });
 $('#btn-team-session-send')?.addEventListener('click', async () => {
   const team = $('#team-run-id')?.value.trim();
   const task = $('#team-run-task')?.value.trim();
-  if (!team || !task) { toast('请先选择专家团并输入独立会话追问内容', 'err'); return; }
+  if (!team || !task) { toast('请先选择哈基米大队并输入独立会话追问内容', 'err'); return; }
   const logEl = $('#team-session-log');
   if (logEl) logEl.textContent = `[独立会话追问中 · ${team}] ${task}`;
   try {
@@ -5957,7 +5970,7 @@ $('#btn-save-matrix-provider')?.addEventListener('click', async () => {
   }
 });
 
-// 新建自定义专家与专家团（so_agency_manage）
+// 新建自定义哈基米与哈基米大队（so_agency_manage）
 $('#btn-create-expert')?.addEventListener('click', async () => {
   const slug = $('#new-exp-slug').value.trim();
   const name = $('#new-exp-name').value.trim();
@@ -5965,7 +5978,7 @@ $('#btn-create-expert')?.addEventListener('click', async () => {
   const prompt = $('#new-exp-prompt').value.trim();
   if (!slug || !name || !prompt) { toast('请填写 slug、名称与提示词', 'err'); return; }
   const r = await API.callTool('so_agency_manage', { action: 'upsert_expert', payload: { slug, name, division, prompt, description: name } });
-  toast(r.ok ? `已创建自定义专家：${name}` : (r.error || '创建失败'), r.ok ? 'ok' : 'err');
+  toast(r.ok ? `已创建自定义哈基米：${name}` : (r.error || '创建失败'), r.ok ? 'ok' : 'err');
   if (r.ok) { loadExpertsCatalog('', '', 60); switchExpertSubtab('personas'); }
 });
 $('#btn-create-team')?.addEventListener('click', async () => {
@@ -5976,7 +5989,7 @@ $('#btn-create-team')?.addEventListener('click', async () => {
   const description = $('#new-team-desc').value.trim();
   if (!id || !name || !members.length) { toast('请填写团队 ID、名称与至少 1 位成员 slug', 'err'); return; }
   const r = await API.callTool('so_agency_manage', { action: 'upsert_team', payload: { id, name, mode, members, description } });
-  toast(r.ok ? `已创建自定义专家团：${name}` : (r.error || '创建失败'), r.ok ? 'ok' : 'err');
+  toast(r.ok ? `已创建自定义哈基米大队：${name}` : (r.error || '创建失败'), r.ok ? 'ok' : 'err');
   if (r.ok) { loadTeamsCatalog(); switchExpertSubtab('teams'); }
 });
 
@@ -6969,7 +6982,7 @@ function renderCmdkItems(q) {
   const baseActions = [
     { label: '切换域：执行控制台（协同配方与派工台）', tag: 'DOMAIN', fn: () => switchPerspective('cockpit') },
     { label: '切换域：模型与协作（原生挂载与渠道池）', tag: 'DOMAIN', fn: () => switchPerspective('models') },
-    { label: '切换域：专家与规则（442 智囊与规则库）', tag: 'DOMAIN', fn: () => switchPerspective('experts') },
+    { label: '切换域：哈基米与规则（442 智囊与规则库）', tag: 'DOMAIN', fn: () => switchPerspective('experts') },
     { label: '切换域：Skills 市场（搜索全网 SKILL.md）', tag: 'SKILLS', fn: () => switchPerspective('skills') },
     { label: '切换域：提示词优化（Gemini & 反重力编译评估）', tag: 'PROMPT', fn: () => switchPerspective('prompt') },
     { label: '切换域：保障与回放（续跑引擎与因果追踪）', tag: 'DOMAIN', fn: () => switchPerspective('guard') },
@@ -7445,7 +7458,7 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-emergency-fuse': { t: '紧急熔断', d: '立即暂停自动续跑与所有派工，防止继续消耗额度。' },
 
     'btn-recipe-1': { t: '填入「自动重试」方案', d: '把"任务失败时自动换模型重试"的配置填进执行台，不立即运行。' },
-    'btn-recipe-1-sim': { t: '跑一次故障演练', d: '真的触发一次失败，演示自动换模型 + 找专家会诊的全过程。' },
+    'btn-recipe-1-sim': { t: '跑一次故障演练', d: '真的触发一次失败，演示自动换模型 + 找哈基米会诊的全过程。' },
     'btn-recipe-2': { t: '启动「拆解→执行」流程', d: '架构专家拆解任务 → 执行子任务 → 审查复核，分步推进。' },
     'btn-recipe-2-gate': { t: '查看安全检查', d: '预览哪些操作会停下来等你确认（写文件 / 执行命令等）。' },
     'btn-recipe-3-check': { t: '检查防死循环', d: '读取当前健康度，确认防死循环与省额度保护是否正常。' },
@@ -7455,9 +7468,9 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-recipe-6-sync': { t: '同步模型到 IDE 菜单', d: '把后台执行用的模型挂到 IDE 左下角的原生模型菜单。' },
     'btn-recipe-6-trace': { t: '查看执行记录', d: '打开执行链，按步骤回看每一步做了什么。' },
 
-    'btn-recommend': { t: '推荐专家', d: '根据任务描述，从 442 位专家里推荐最合适的。' },
+    'btn-recommend': { t: '推荐哈基米', d: '根据任务描述，从 442 位哈基米里推荐最合适的。' },
     'btn-direct-dispatch-jump': { t: '跳过评审直接执行', d: '不做专家评审，直接跳到执行步骤自己填参数。' },
-    'btn-flow-summon': { t: '生成专家方案', d: '让选定专家先做只读分析、产出方案（不改任何文件）。' },
+    'btn-flow-summon': { t: '生成哈基米方案', d: '让选定专家先做只读分析、产出方案（不改任何文件）。' },
     'btn-flow-handoff': { t: '填入「执行」步骤', d: '把上一步的专家方案带到 Step 03 执行台。' },
     'btn-flow-clear-handoff': { t: '清除', d: '清除已带入的专家方案。' },
     'btn-flow-dispatch': { t: '开始执行', d: '用当前参数真正执行任务。默认只读；edit / 全量模式会改文件或跑命令。', k: '高风险：edit / 全量模式会改动文件' },
@@ -7473,14 +7486,14 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
 
     'btn-translate-experts': { t: '翻译成中文', d: '把当前专家卡片的简介用模型翻译成中文。' },
     'btn-search': { t: '搜索', d: '按关键词或描述搜索专家。' },
-    'btn-load-all-experts': { t: '加载全部 442 位', d: '一次性加载全部专家（数量多，稍慢）。' },
+    'btn-load-all-experts': { t: '加载全部 442 位', d: '一次性加载全部哈基米（数量多，稍慢）。' },
     'btn-expert-load-more': { t: '加载更多', d: '继续加载更多专家。' },
-    'btn-refresh-teams': { t: '刷新', d: '重新拉取专家团列表。' },
-    'btn-team-exec-go': { t: '全团协作执行', d: '让整个专家团按协作模式一起执行任务。' },
+    'btn-refresh-teams': { t: '刷新', d: '重新拉取哈基米大队列表。' },
+    'btn-team-exec-go': { t: '全团协作执行', d: '让整个哈基米大队按协作模式一起执行任务。' },
     'btn-team-to-cockpit': { t: '把结论填入执行步骤', d: '把团队结论带到执行控制台的执行步骤。' },
     'btn-team-to-prompt': { t: '送去优化提示词', d: '把团队结论送去提示词优化优化。' },
-    'btn-create-expert': { t: '保存自定义专家', d: '保存你新建的专属专家。' },
-    'btn-create-team': { t: '保存自定义专家团', d: '保存你新建的专属专家团。' },
+    'btn-create-expert': { t: '保存自定义哈基米', d: '保存你新建的专属哈基米。' },
+    'btn-create-team': { t: '保存自定义哈基米大队', d: '保存你新建的专属哈基米大队。' },
     'btn-reload-rules': { t: '刷新', d: '重新拉取规则列表。' },
     'btn-add-rule': { t: '保存规则', d: '把上面输入的规则保存进规则库。' },
 
@@ -7515,11 +7528,11 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     '卸载': { t: '卸载', d: '从 IDE 原生菜单移除该模型。' },
     '⚡ 测速': { t: '渠道测速', d: '测试该渠道默认模型的连通性与往返延迟（ms）。' },
     '一键召唤(复制)': { t: '复制召唤指令', d: '把召唤该专家/团队的指令复制到剪贴板。' },
-    '挂载会话': { t: '挂载到当前项目规则库', d: '将该专家规范写入「专家与规则 → 当前项目规则库」，后续派工自动注入。' },
+    '挂载会话': { t: '挂载到当前项目规则库', d: '将该专家规范写入「哈基米与规则 → 当前项目规则库」，后续派工自动注入。' },
     '设为派工模型': { t: '选为派工用模型', d: '把它设为下一步派工执行用的模型。' },
     '置顶': { t: '置顶收藏', d: '置顶后下次排在最前面。' },
     '已置顶': { t: '已置顶', d: '点击取消置顶。' },
-    '全团协同执行 ▶': { t: '全团一起执行', d: '让整个专家团协同执行任务。' },
+    '全团协同执行 ▶': { t: '全团一起执行', d: '让整个哈基米大队协同执行任务。' },
     '注入当前会话': { t: '设为当前会话', d: '把它注入为当前会话的默认设定。' },
     '送入执行控制台': { t: '交给执行控制台执行', d: '把它带到执行控制台去执行。' },
     '送入提示词优化': { t: '送去优化提示词', d: '把它送去提示词优化优化。' },
@@ -7590,7 +7603,7 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
 })();
 </script>
 
-<script id="ui-en-sync">try{if(typeof WORD_MAP!=='undefined'){var _p=[["填入自动重试方案","Fill Auto-Retry Recipe"],["跑一次故障演练","Run Failure Drill"],["启动「拆解→执行」流程","Start Plan→Execute Flow"],["查看安全检查","View Safety Gates"],["检查防死循环","Check Loop Guard"],["去保存避坑规则","Save Pitfall Rule"],["只读审计模式","Read-only Audit Mode"],["大型重构模式","Large Refactor Mode"],["同步模型到 IDE 菜单","Sync Models to IDE"],["查看执行记录","View Run Traces"],["推荐专家","Recommend Experts"],["跳过评审直接执行 ↓","Skip Review, Execute ↓"],["填入「执行」步骤 ↴","Fill Execute Step ↴"],["开始执行 ▶","Run ▶"],["同步所有模型到 IDE 菜单","Sync All Models to IDE"],["查看补丁状态","View Patch Status"],["翻译成中文","Translate to Chinese"],["打开原插件面板","Open Plugin Panel"],["搜索","Search"],["加载全部 442 位","Load All 442"],["全团协作执行 ▶","Run Full Team ▶"],["把结论填入执行步骤 ↴","Fill Team Result ↴"],["送去优化提示词","Send to Prompt Optimization"],["保存规则","Save Rule"],["搜索技能","Search Skills"],["编译并优化提示词 ▶","Compile & Optimize ▶"],["在当前版上继续改 ↻","Iterate Current ↻"],["保存为避坑规则","Save as Pitfall Rule"],["直接去执行 ↴","Go Execute ↴"],["重置统计","Reset Stats"],["保存放行白名单","Save Allowlist"],["同步执行记录","Sync Traces"],["送去重写提示词 ↻","Send to Rewrite ↻"],["运行 ▶","Run ▶"],["挂载到菜单","Mount to Menu"],["刷新","Refresh"],["清除","Clear"],["复制召唤指令","Copy Summon Cmd"],["挂到当前会话","Attach to Session"],["交给执行控制台执行 ▶","Hand to Cockpit ▶"],["⚡ 全部测速","⚡ Speed Test All"],["⚡ 测速","⚡ Speed Test"],["✓ 已选用","✓ Selected"],["⚡ 测速全部模型","⚡ Speed Test All Models"],["🗑 移除不通模型","🗑 Remove Unreachable Models"],["渠道名称 *","Channel Name *"],["渠道 ID *","Channel ID *"],["接口协议 *","API Protocol *"],["模型挂载 × 内置协作中心（原生菜单 × 多模型协作）","Model Mounting × Built-in Collaboration Hub (Native Menu × Multi-Model Collaboration)"],["① 在「模型渠道」填好 API 并测速「选用」→ ② 到「执行控制台」直接派发内置协作，或点「同步到反重力模型列表」挂载到客户端左下角","① Fill in the API under \"Model Channels\", run a speed test, and click \"Select\" → ② Dispatch built-in collaboration directly in the \"Execution Console\", or click \"Sync to Antigravity Model List\" to mount it in the client's bottom-left corner"],["执行渠道与可用模型池（逐模型测速 · 一键选用）","Execution Channels & Available Model Pool (Per-Model Speed Testing · One-Click Selection)"],["原生菜单 × 多模型协作","Native Menu × Multi-Model Collaboration"],["已内置联动","Built-in Integration"],["调度总开关：已开启","Dispatch Master Switch: On"],["调度总开关：已暂停","Dispatch Master Switch: Paused"],["派单提醒强化：已开启","Dispatch Notification Boost: On"],["派单提醒强化：已关闭","Dispatch Notification Boost: Off"],["清理已删渠道残留","Clean Up Residue from Deleted Channels"],["⇄ 从模型渠道同步","⇄ Sync from Model Channels"],["渠道默认思考档位","Channel Default Reasoning Level"],["思考档位","Reasoning Level"],["填入名称，例如：苏苏 AI 中转","Enter a name, e.g. Susu AI Relay"],["唯一标识（仅字母/数字/下划线/连字符）","Unique ID (letters/digits/underscore/hyphen only)"],["选择 API 接口格式（OpenAI / Anthropic / Gemini 等）","Select API format (OpenAI / Anthropic / Gemini, etc.)"],["接口根地址（通常以 /v1 结尾）","API Base URL (usually ends with /v1)"],["哈基米工作队","HaGemi Crew"],["执行控制台","Execution Console"],["模型与协作","Models & Collaboration"],["专家与规则","Experts & Rules"],["Skills 市场","Skills Marketplace"],["提示词优化","Prompt Optimization"],["保障与回放","Safeguards & Replay"],["新手教程","Getting Started"],["模式 · 全量默认","Mode · Full Default"],["模式 · 前端精修","Mode · Frontend Refinement"],["模式 · 大型重构","Mode · Large Refactor"],["模式 · 快速修复","Mode · Quick Fix"],["模式 · 安全审计","Mode · Security Audit"],["续跑","Resume"],["中 / EN","ZH / EN"],["熔断","Circuit Breaker"],["模型底座执行 · 领域专家智囊赋能 · 断点续跑与红线熔断保障","Model Foundation Execution · Domain Expert Advisory · Checkpoint Resume & Red-Line Circuit Breaker Safeguards"],["主力模型 · cn/deepseek-v4.1-flash","Primary Model · cn/deepseek-v4.1-flash"],["20 项能力就绪","20 Capabilities Ready"],["累计派工运行","Cumulative Dispatched Runs"],["原生模型路由池","Native Model Routing Pool"],["断点续跑保障","Checkpoint Resume Safeguard"],["生效约束规则","Active Constraint Rules"],["6 项高阶工作流","6 Advanced Workflows"],["① 失败自动换模型重试 + 专家会诊","① Auto Model Failover Retry + Expert Consultation on Failure"],["自愈","Self-Heal"],["② 高风险操作前弹窗确认","② Popup Confirmation Before High-Risk Actions"],["门禁","Gate"],["③ 防死循环与额度保护","③ Loop Prevention & Quota Protection"],["护栏","Guardrail"],["④ 排错经验一键沉淀项目规则","④ One-Click Capture of Troubleshooting Experience into Project Rules"],["沉淀","Capture"],["⑤ 场景工作流一键双裁剪模式","⑤ One-Click Dual-Trim Mode for Scenario Workflows"],["裁剪","Trim"],["⑥ 渠道模型一键对齐 & 因果回放","⑥ One-Click Channel Model Alignment & Causal Replay"],["回放","Replay"],["✨ 优化任务指令","✨ Optimize Task Prompt"],["专家方案会诊（只读拆解）","Expert Plan Consultation (Read-Only Breakdown)"],["生成专家方案 ▶","Generate Expert Plan ▶"],["// 专家诊断与拆解方案将输出在此处","// Expert diagnosis and breakdown plan will be output here"],["换模型重试 ×1 + 专家会诊","Model Failover Retry ×1 + Expert Consultation"],["✦ 已装载前置专家会诊方案","✦ Pre-Expert Consultation Plan Loaded"],["工作目录 cwd","Working Directory cwd"],["沙箱权限 mode","Sandbox Permission mode"],["readonly（只读安全）","readonly (Read-Only Safe)"],["edit（写文件 · 触发红线）","edit (Write Files · Triggers Red Line)"],["full（跑命令 · 最高权限）","full (Run Commands · Highest Privilege)"],["执行角色 profile","Execution Role profile"],["最大步数 maxSteps","Max Steps maxSteps"],["模型渠道 API (provider)","Model Channel API (provider)"],["具体执行模型 (model)","Execution Model (model)"],["失败时自动切换的备用模型","Fallback Model on Failure"],["（留空沿用当前模型）","(Leave blank to use current model)"],["写域白名单 allowedPaths","Write Allowlist allowedPaths"],["思考档位 (Reasoning Effort)","Reasoning Level (Reasoning Effort)"],["默认思考档位","Default Reasoning Level"],["关闭思考 (none)","Thinking Off (none)"],["极简思考 (minimal)","Minimal Thinking (minimal)"],["低档思考 (low)","Low Thinking (low)"],["中档思考 (medium)","Medium Thinking (medium)"],["高档思考 (high)","High Thinking (high)"],["超高思考 (xhigh)","Extra-High Thinking (xhigh)"],["失败自动唤醒专家会诊并自愈重派（autoHeal）","Auto-Wake Expert Consultation and Self-Heal Re-Dispatch on Failure (autoHeal)"],["// 执行轨迹、文件变更与跨模块执行链路将实时展示在此处","// Execution trace, file changes, and cross-module execution chain will be displayed here in real time"],["模型挂载 × 内置协作中心","Model Mounting × Built-in Collaboration Hub"],["调度总开关：检测中…","Dispatch Master Switch: Checking…"],["派单提醒强化：检测中…","Dispatch Notification Boost: Checking…"],["清理演示模型","Clean Up Demo Models"],["同步到反重力模型列表","Sync to Antigravity Model List"],["已配置外接渠道","External Channels Configured"],["反重力客户端已挂载","Mounted in Antigravity Client"],["近期指派任务（成功 / 失败）","Recent Dispatched Tasks (Success / Failed)"],["历史任务清理","History Cleanup"],["全部归档","Archive All"],["反重力原生模型列表","Antigravity Native Model List"],["模型渠道","Model Channels"],["路由与容灾","Routing & Disaster Recovery"],["省流账本","Token-Saving Ledger"],["在线试跑","Online Test Run"],["执行监控与归档箱","Execution Monitor & Archive"],["场景工作流模式（自动联动模型档位、能力白名单与规则裁剪）","Scenario Workflow Mode (Auto-links model tier, capability allowlist, and rule trimming)"],["反重力客户端左下角已挂载模型","Models Mounted in Antigravity Client Bottom-Left"],["↻ 刷新左下角菜单","↻ Refresh Bottom-Left Menu"],["打开模型文件","Open Model File"],["查看客户端补丁","View Client Patch"],["压缩后续跑","Compact Auto-Resume"],["自动确认","Auto-Confirm"],["保障与因果回放中心","Safeguards & Causal Replay Hub"],["领域专家与避坑规则中枢","Domain Experts & Guardrail Rules Hub"],["启用","Enabled"],["停用","Disabled"],["个已挂载","mounted"],["次","runs"],["成功","Success"],["失败","Failed"],["达上限或进行中","Max-Steps or Running"],["仅看运行中","Running Only"],["刷新记录","Refresh"],["归档","Archive"],["还原","Restore"],["彻底删除","Delete"],["清空归档箱","Clear Archive"],["单Round直连测试任意渠道与模型","Single-Round Direct Test for Any Channel & Model"],["单轮直连测试任意渠道与模型","Single-Round Direct Test for Any Channel & Model"],["发送试跑","Run Test"],["试跑结果与耗时将显示在此","Test result and latency will appear here"],["系统提示词（可选）","System Prompt (Optional)"],["反重力客户端左下角菜单","Antigravity Bottom-Left Menu"],["执行监控（实时工作状态 · 点击任务展开完整工具调用轨迹）","Execution Monitor (Live Status · Click Task to Expand Tool Trace)"],["实时工作状态：当前空闲待命中，发起协作任务时将实时显示执行状态与步骤","Live Status: Idle and ready. Dispatched collaboration tasks will stream progress here in real time."],["归档箱（已归档记录可还原或彻底删除）","Archive Box (Restore or Permanently Delete Archived Runs)"],["全部配置","All Configs"],["导出全部配置","Export All Configs"],["导入恢复配置","Import & Restore Config"],["💾 导出","💾 Export"],["📥 导入","📥 Import"],["挂载到列表","Mount to list"],["正在读取反重力客户端模型列表…","Loading Antigravity client model list…"],["编辑原生模型参数：","Edit native model parameters:"],["关闭","Close"],["菜单显示名称","Menu display name"],["上游模型 ID","Upstream model ID"],["覆盖 API URL（可选）","Override API URL (optional)"],["覆盖 API Key（留空不改）","Override API Key (leave blank to keep)"],["上下文窗口","Context window"],["最大输出 Tokens","Max output tokens"],["支持 Thinking 推理","Support Thinking reasoning"],["支持 Vision 识图","Support Vision (image input)"],["档位:","Tier:"],["保存原生模型修改","Save native model changes"],["📦 生成安装/更新补丁 .bat","📦 Generate install/update patch .bat"],["↩ 生成还原原版 .bat","↩ Generate restore-original .bat"],["模型渠道与模型管理","Model channels & model management"],["点渠道「管理模型」一站式完成：逐模型测速、设为主力选用、勾选挂载到客户端左下角、移除不通模型","Click \"Manage Models\" on a channel to do everything in one place: per-model speed test, set as primary, mount to the client's bottom-left, remove broken models"],["+ 添加自定义渠道","+ Add custom channel"],["快速添加渠道：","Quick-add a channel:"],["+ 本地聚合网关","+ Local aggregation gateway"],["+ OpenAI 兼容","+ OpenAI compatible"],["+ Anthropic 兼容","+ Anthropic compatible"],["+ Ollama 本地","+ Ollama local"],["执行手预设与容灾策略（全部角色矩阵 + 新建角色 + 沙箱与步数设置）","Executor presets & failover strategy (full role matrix + new roles + sandbox & step settings)"],["重置全部熔断","Reset all circuit breakers"],["修改 / 新建调度角色：","Edit / create dispatch role:"],["继承默认权限","Inherit default permissions"],["保存角色路由","Save role routing"],["执行手沙箱与步数默认配置","Executor sandbox & step defaults"],["默认权限模式","Default permission mode"],["full（允许跑终端命令）","full (terminal commands allowed)"],["edit（可读写文件）","edit (file read/write)"],["readonly（仅只读）","readonly (read-only)"],["默认最大循环步数","Default max loop steps"],["单次任务步数上限","Max steps per task"],["命令执行超时 (ms)","Command execution timeout (ms)"],["允许执行手读写工作区外路径","Allow executor to read/write paths outside workspace"],["保存沙箱与步数配置","Save sandbox & step settings"],["断路器自动熔断策略","Circuit breaker auto-trip strategy"],["启用熔断","Enable circuit breaker"],["失败阈值","Failure threshold"],["冷却(秒)","Cooldown (s)"],["Skills 市场：中文检索全网技能包","Skills Marketplace: Search All Skill Packs in Chinese"],["聚合全网 Skills.sh 与 Antigravity 技能库，支持 8 大分类与模型中文翻译搜索。选中后可一键注入会话、装入项目或送入执行控制台/提示词优化。","Aggregates Skills.sh and Antigravity skill registries with 8 categories and AI-powered search. Inject into session, install to project, or send to Cockpit / Prompt Optimizer in one click."],["提示词优化：专为 Gemini & 反重力编译","Prompt Optimizer: Compiled for Gemini & Antigravity"],["把粗略需求编译成 XML 分节结构、自动生成 DSPy 签名与 Few-Shot 样例，并执行 Promptfoo 质量评分与红队安全体检。","Compiles rough requirements into a sectioned XML structure, auto-generates DSPy signatures and Few-Shot examples, and runs Promptfoo quality scoring plus a red-team security checkup."],["执行控制台：三步流派工与自动自愈","Execution Console: Three-Step Dispatch & Auto Self-Healing"],["专家路由 → 只读会诊 → 沙箱执行手落地。开启 autoHeal 后，执行失败自动脱敏上下文召唤专家诊断，并可联动挂载高阶模型重派。","Expert routing → read-only consultation → sandbox executor lands the change. With autoHeal on, a failed run automatically redacts context, summons expert diagnosis, and can mount a higher-tier model to re-dispatch."],["保障与回放：续跑、熔断与黑匣子","Safeguards & Replay: Resume, Circuit Breaker & Black Box"],["管理断点续跑与压缩后续跑，按 traceId 回放跨模块执行链路；顶部可随时切场景模式或按红色「熔断」瞬间急停。","Manage checkpoint resume and post-compaction resume, replay cross-module execution traces by traceId; from the top bar you can switch scenario modes anytime or hit the red \"Circuit Breaker\" for an instant stop."],["玩法 ①：先编译提示词 → 再专家团会诊 → 最后沙箱落地","Playbook ①: Compile the prompt → Expert panel consultation → Sandbox landing"],["工坊 × 专家团 × 执行控制台","Workshop × Expert Panel × Execution Console"],["不要直接拿大白话派工。先在「提示词优化」把需求编译为带 DSPy 签名和 Promptfoo 红线断言的 XML 指令，再一键送入执行控制台匹配专家或调用「上线审查专家团」并行评审，最后交给沙箱执行手修改代码，大幅降低返工率。","Don't dispatch work in plain language. First compile the requirement in \"Prompt Optimizer\" into XML instructions with DSPy signatures and Promptfoo red-line assertions, then send it to the Execution Console in one click to match experts or invoke the \"Launch Review Panel\" for parallel review, and finally hand it to the sandbox executor to edit the code — sharply cutting rework."],["玩法 ②：全网 Skill 技能包 × 提示词优化二次定制","Playbook ②: All Skill Packs × Prompt Optimizer Re-Customization"],["Skills × 提示词优化 × 规则","Skills × Prompt Optimizer × Rules"],["玩法 ③：报错黑匣子驱动提示词进化与自动换脑","Playbook ③: Error Black Box Drives Prompt Evolution & Auto Model Swap"],["执行控制台 × 黑匣子 × 提示词优化","Execution Console × Black Box × Prompt Optimizer"],["玩法 ④：场景双裁剪 × 断点续跑 × 夜间半自治重构","Playbook ④: Dual Scenario Trimming × Checkpoint Resume × Overnight Semi-Autonomous Refactoring"],["场景模式 × 续跑 × 熔断护栏","Scenario Mode × Resume × Circuit Breaker Guardrails"],["切到「安全审计」模式自动锁死只读权限并裁剪 75% 无关规则省 Token；切到「大型重构」配合断点续跑推进长链路任务，遇到连续无进展由熔断器自动暂停断点续跑并定位报错节点，做到无人值守也不烧额度。","Switch to \"Security Audit\" mode to lock read-only permissions and trim 75% of irrelevant rules to save tokens; switch to \"Large Refactor\" with checkpoint resume to push long-chain tasks forward — when progress stalls repeatedly, the circuit breaker auto-pauses the resume run and pinpoints the failing node, so unattended runs never burn through quota."],["⌘K / Ctrl+K 全局命令面板","⌘K / Ctrl+K Global Command Palette"],["在任何页面按下","Press on any page"],["，可模糊搜索全部功能域、协同配方、442 位专家、Skills 技能包、外观开关与 20 项底层能力。",", to fuzzy-search all feature domains, collaboration recipes, 442 experts, Skill packs, appearance toggles, and 20 underlying capabilities."],["沙箱权限三档隔离","Three-Tier Sandbox Permission Isolation"],["（纯分析零改动）、","(analysis only, zero changes), "],["（仅允许修改白名单文件）、","(whitelisted files only), "],["（允许执行终端自检命令，触发前强制人工确认）。","(terminal self-check commands allowed, with mandatory manual confirmation before triggering)."],["越用越懂你的避坑规则库","A Pitfall-Rule Library That Learns As You Use It"],["每次排错成功后，在「保障与回放」底部点击","After each successful troubleshooting session, click at the bottom of \"Safeguards & Replay\""],["「一键沉淀规则」","\"Save as Rule in One Click\""],["，即可把本次踩坑经验固化为项目长期规则。"," to lock this session's lessons into a long-term project rule."],["专家详情","Expert Details"],["工具边界：待检测","Tool Boundaries: Pending check"],["行为纪律测评：待评估","Behavioral Discipline Assessment: Pending evaluation"],["绑定模型","Bound Model"],["// 专家定义详情","// Expert definition details"],["专家独立多轮协作会话","Expert Independent Multi-Turn Collaborative Session"],["勾选注入避坑规则","Check to inject pitfall rules"],["发送独立会话","Send Independent Session"],["// 独立会话记录将显示在此","// Independent session log will appear here"],["交给执行控制台 ▶","Send to Execution Console ▶"],["Skill 详情","Skill Details"],["♡ 收藏","♡ Favorite"],["最近更新:","Last updated:"],["复制命令","Copy Command"],["中文简介","Chinese Summary"],["跟随当前主力模型","Follow current primary model"],["备用容灾链 (Fallback 顺序)","Fallback Chain (Fallback Order)"],["暂无备用模型","No fallback models"],["+ 添加备用","+ Add Fallback"],["调用","Calls"],["次 · 成功","calls · success"],["· 估算","· estimated"],["暂无调用消费统计","No call usage stats yet"],["输入","Input"],["输出","Output"],["缓存","Cache"],["保存单价","Save Price"],["● 实时工作状态：","● Live Status:"],["已完成","Completed"],["达步数上限","Step Limit Reached"],["已取消","Cancelled"],["执行失败","Failed"],["暂无匹配运行记录","No matching runs"],["归档箱为空","Archive is empty"],["暂无模型，可点上方「从接口拉取模型」或手动输入添加。","No models yet. Click \"Fetch Models from API\" above or add one manually."],["使用默认角色路由（fast / coder / reasoner）","Use default role routing (fast / coder / reasoner)"],["所有外部渠道断路器均处于健康闭合状态","All external channel circuit breakers are healthy and closed"],["调度角色首选与容灾链","Scheduling Role Preferences & Fallback Chain"],["实时断路器状态","Live Circuit Breaker Status"],["试跑模式","Test Mode"],["直连指定渠道与模型","Direct Channel & Model"],["按调度角色（自动走容灾链）","By Dispatch Role (Auto Failover)"],["渠道 ID / 调度角色","Channel ID / Dispatch Role"],["模型 ID（直连时可填，留空用默认）","Model ID (optional for direct mode; blank = default)"],["测试消息","Test Message"],["主会话断点续跑、压缩后续跑与安全工具自动确认，叠加全链路因果追踪、排错沉淀与底层能力直通","Main-session auto-resume, compact recovery & safe-tool auto-confirm, plus causal trace replay, rule distillation & low-level tools"],["底层工具直通台（全部 20 个可用工具 · 仅供开发调试，日常使用无需操作 · 点击展开）","Low-Level Tool Console (All 20 Tools · Dev Debug Only · Click to Expand)"],["仅供开发调试，日常使用无需操作 · 点击展开","Dev Debug Only · Click to Expand"],["底层工具直通台（全部 20 个可用工具","Low-Level Tool Console (All 20 Tools"],["错误重试","Error Retries"],["MaxToken 重试","MaxToken Retries"],["循环轮次","Loop Turns"],["永久跳过","Skipped Permanent"],["已放弃","Given Up"],["离线挂起","Offline Suspended"],["会话","Sessions"],["设置","Settings"],["会话列表（支持单会话模式切换与计数清零）","Sessions (Per-Session Mode & Counter Reset)"],["跟随默认","Follow Default"],["自主循环","Auto Loop"],["清零","Reset"],["统计","Stats"],["循环","Loop"],["路由执行","Route Exec"],["沙箱执行器","Sandbox Executor"],["执行链路：","Chain: "],["本地","Local"],["服务端","Server"],["暂无调用记录，执行任意任务后可在此逐步回放跨模块执行链路。","No traces yet. Run any task to replay cross-module execution chains here."],["选择左侧任意一条 Trace 查看因果流转详情","Select a trace on the left to inspect its causal chain"],["// 结构化调用详情","// Structured trace payload"],["卸载项目","Uninstall Project"],["卸载全局","Uninstall Global"],["装入项目","Install to Project"],["装入全局","Install Global"],["用模型翻译 / 精译","AI Translate / Refine"],["🤖 用模型翻译 / 精译","🤖 AI Translate / Refine"],["SKILL.md 原文","SKILL.md Source"],["加载完整 SKILL.md","Load Full SKILL.md"],["// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文","// Click \"Load Full SKILL.md\" at top-right to fetch the full skill spec"],["S级 · 精选推荐","Tier S · Featured"],["A级 · 高品质","Tier A · High Quality"],["B级 · 功能性","Tier B · Functional"],["全插件配置备份与跨电脑迁移","Full Plugin Config Backup & Cross-PC Migration"],["一键导出或恢复哈基米工作队全部配置（模型渠道、路由预设、规则库、续跑设置、Skills 收藏与界面偏好）","One-click export or restore all HaGemi Crew configs (providers, routing, rules, auto-resume, favorite skills & UI preferences)"],["新手教程 · 各功能上手","Beginner Guide · Quick Start"],["进阶教程 · 六维创意玩法","Advanced Guide · 6 Workflows"],["哈基米工作队 · 新手教程与进阶玩法","HaGemi Crew · Beginner & Advanced Guide"],["六大核心模块（执行底座 · 模型路由 · 专家与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能","Six core modules working together from onboarding to advanced multi-agent orchestration"],["打开模型与协作 →","Open Models & Collab →"],["打开专家与规则 →","Open Experts & Rules →"],["打开 Skills 市场 →","Open Skills Market →"],["打开提示词优化 →","Open Prompt Opt →"],["打开执行控制台 →","Open Cockpit →"],["打开保障与回放 →","Open Guard & Replay →"],["模型底座执行 · 专家智囊赋能 · 断点续跑与失败自动换模型重试","Model Foundation · Domain Experts · Auto-Resume & Failover Retry"],["启用自动确认拦截","Enable Auto-Confirm"],["全部确认","Confirm All"],["仅白名单项目","Selected Projects Only"],["保存压缩后续跑设置","Save Compact Resume Settings"],["仅通知（dry-run 不注入）","Notify Only (dry-run, no inject)"],["万","0k"],["🔄 更新","🔄 Update"],["版本检查与一键更新","Version Check & One-Click Update"],["未检查","Not Checked"],["连接 GitHub 私有仓库检查最新版本，支持一键拉取更新与插件配置同步","Check the GitHub private repository for the latest version and pull updates in one click"],["🔍 检查更新","🔍 Check for Updates"],["⬇ 一键更新","⬇ Update Now"],["检查更新","Check for Updates"],["一键更新","Update Now"],["检查中…","Checking…"],["已是最新","Up to Date"],["发现新版","Update Available"],["更新中…","Updating…"],["多源聚合","Multi-Source"],["Agent Skills 生态市场","Agent Skills Marketplace"],["⚙ 设置 ▾","⚙ Settings ▾"],["工作台设置","Workbench Settings"],["界面语言","Language"],["深浅主题","Theme"],["背景动效","Background FX"],["⌘ 全局命令面板","⌘ Command Palette"],["🔄 检查与一键更新","🔄 Check & Update"],["AGY 专属","AGY Curated"],["↑ 回到顶部","↑ Back to Top"],["查看 MCP 指南","View MCP Guide"],["装入工作流","Install Workflow"],["装入全局工作流","Install Global Workflow"],["问题反馈与建议通道","Feedback & Support Channels"],["📋 复制诊断信息","📋 Copy Diagnostics"],["📧 邮件反馈","📧 Email Feedback"],["🐛 GitHub 反馈","🐛 GitHub Issue"],["按模型系列","By Model Family"],["按来源前缀","By Route Prefix"],["仅所选","Selected Only"],["仅测速通过","Passed Speed Test"],["全部平铺","All Flat"],["全选此组","Select Group"],["取消此组","Deselect Group"],["无前缀 / 其他","No Prefix / Other"]];for(var i=0;i<_p.length;i++){if(!WORD_MAP.some(function(x){return x[0]===_p[i][0]}))WORD_MAP.push(_p[i]);}}WORD_MAP.sort(function(a,b){return b[0].length-a[0].length;});if(typeof PHRASE_EN_MAP!=='undefined'){for(var j=0;j<_p.length;j++){if(!PHRASE_EN_MAP[_p[j][0]])PHRASE_EN_MAP[_p[j][0]]=_p[j][1];}}}catch(e){}</script>
+<script id="ui-en-sync">try{if(typeof WORD_MAP!=='undefined'){var _p=[["填入自动重试方案","Fill Auto-Retry Recipe"],["跑一次故障演练","Run Failure Drill"],["启动「拆解→执行」流程","Start Plan→Execute Flow"],["查看安全检查","View Safety Gates"],["检查防死循环","Check Loop Guard"],["去保存避坑规则","Save Pitfall Rule"],["只读审计模式","Read-only Audit Mode"],["大型重构模式","Large Refactor Mode"],["同步模型到 IDE 菜单","Sync Models to IDE"],["查看执行记录","View Run Traces"],["推荐哈基米","Recommend HaGemi"],["跳过评审直接执行 ↓","Skip Review, Execute ↓"],["填入「执行」步骤 ↴","Fill Execute Step ↴"],["开始执行 ▶","Run ▶"],["同步所有模型到 IDE 菜单","Sync All Models to IDE"],["查看补丁状态","View Patch Status"],["翻译成中文","Translate to Chinese"],["打开原插件面板","Open Plugin Panel"],["搜索","Search"],["加载全部 442 位","Load All 442"],["全团协作执行 ▶","Run Full Team ▶"],["把结论填入执行步骤 ↴","Fill Team Result ↴"],["送去优化提示词","Send to Prompt Optimization"],["保存规则","Save Rule"],["搜索技能","Search Skills"],["编译并优化提示词 ▶","Compile & Optimize ▶"],["在当前版上继续改 ↻","Iterate Current ↻"],["保存为避坑规则","Save as Pitfall Rule"],["直接去执行 ↴","Go Execute ↴"],["重置统计","Reset Stats"],["保存放行白名单","Save Allowlist"],["同步执行记录","Sync Traces"],["送去重写提示词 ↻","Send to Rewrite ↻"],["运行 ▶","Run ▶"],["挂载到菜单","Mount to Menu"],["刷新","Refresh"],["清除","Clear"],["复制召唤指令","Copy Summon Cmd"],["挂到当前会话","Attach to Session"],["交给执行控制台执行 ▶","Hand to Cockpit ▶"],["⚡ 全部测速","⚡ Speed Test All"],["⚡ 测速","⚡ Speed Test"],["✓ 已选用","✓ Selected"],["⚡ 测速全部模型","⚡ Speed Test All Models"],["🗑 移除不通模型","🗑 Remove Unreachable Models"],["渠道名称 *","Channel Name *"],["渠道 ID *","Channel ID *"],["接口协议 *","API Protocol *"],["模型挂载 × 内置协作中心（原生菜单 × 多模型协作）","Model Mounting × Built-in Collaboration Hub (Native Menu × Multi-Model Collaboration)"],["① 在「模型渠道」填好 API 并测速「选用」→ ② 到「执行控制台」直接派发内置协作，或点「同步到反重力模型列表」挂载到客户端左下角","① Fill in the API under \"Model Channels\", run a speed test, and click \"Select\" → ② Dispatch built-in collaboration directly in the \"Execution Console\", or click \"Sync to Antigravity Model List\" to mount it in the client's bottom-left corner"],["执行渠道与可用模型池（逐模型测速 · 一键选用）","Execution Channels & Available Model Pool (Per-Model Speed Testing · One-Click Selection)"],["原生菜单 × 多模型协作","Native Menu × Multi-Model Collaboration"],["已内置联动","Built-in Integration"],["调度总开关：已开启","Dispatch Master Switch: On"],["调度总开关：已暂停","Dispatch Master Switch: Paused"],["派单提醒强化：已开启","Dispatch Notification Boost: On"],["派单提醒强化：已关闭","Dispatch Notification Boost: Off"],["清理已删渠道残留","Clean Up Residue from Deleted Channels"],["⇄ 从模型渠道同步","⇄ Sync from Model Channels"],["渠道默认思考档位","Channel Default Reasoning Level"],["思考档位","Reasoning Level"],["填入名称，例如：苏苏 AI 中转","Enter a name, e.g. Susu AI Relay"],["唯一标识（仅字母/数字/下划线/连字符）","Unique ID (letters/digits/underscore/hyphen only)"],["选择 API 接口格式（OpenAI / Anthropic / Gemini 等）","Select API format (OpenAI / Anthropic / Gemini, etc.)"],["接口根地址（通常以 /v1 结尾）","API Base URL (usually ends with /v1)"],["哈基米工作队","HaGemi Crew"],["执行控制台","Execution Console"],["模型与协作","Models & Collaboration"],["哈基米与规则","HaGemi & Rules"],["Skills 市场","Skills Marketplace"],["提示词优化","Prompt Optimization"],["保障与回放","Safeguards & Replay"],["新手教程","Getting Started"],["模式 · 全量默认","Mode · Full Default"],["模式 · 前端精修","Mode · Frontend Refinement"],["模式 · 大型重构","Mode · Large Refactor"],["模式 · 快速修复","Mode · Quick Fix"],["模式 · 安全审计","Mode · Security Audit"],["续跑","Resume"],["中 / EN","ZH / EN"],["熔断","Circuit Breaker"],["模型底座执行 · 领域哈基米智囊赋能 · 断点续跑与红线熔断保障","Model Foundation Execution · Domain HaGemi Advisory · Checkpoint Resume & Red-Line Circuit Breaker Safeguards"],["主力模型 · cn/deepseek-v4.1-flash","Primary Model · cn/deepseek-v4.1-flash"],["20 项能力就绪","20 Capabilities Ready"],["累计派工运行","Cumulative Dispatched Runs"],["原生模型路由池","Native Model Routing Pool"],["断点续跑保障","Checkpoint Resume Safeguard"],["生效约束规则","Active Constraint Rules"],["6 项高阶工作流","6 Advanced Workflows"],["① 失败自动换模型重试 + 哈基米会诊","① Auto Model Failover Retry + HaGemi Consultation on Failure"],["自愈","Self-Heal"],["② 高风险操作前弹窗确认","② Popup Confirmation Before High-Risk Actions"],["门禁","Gate"],["③ 防死循环与额度保护","③ Loop Prevention & Quota Protection"],["护栏","Guardrail"],["④ 排错经验一键沉淀项目规则","④ One-Click Capture of Troubleshooting Experience into Project Rules"],["沉淀","Capture"],["⑤ 场景工作流一键双裁剪模式","⑤ One-Click Dual-Trim Mode for Scenario Workflows"],["裁剪","Trim"],["⑥ 渠道模型一键对齐 & 因果回放","⑥ One-Click Channel Model Alignment & Causal Replay"],["回放","Replay"],["✨ 优化任务指令","✨ Optimize Task Prompt"],["哈基米方案会诊（只读拆解）","HaGemi Plan Consultation (Read-Only Breakdown)"],["生成哈基米方案 ▶","Generate HaGemi Plan ▶"],["// 哈基米诊断与拆解方案将输出在此处","// HaGemi diagnosis and breakdown plan will be output here"],["换模型重试 ×1 + 哈基米会诊","Model Failover Retry ×1 + HaGemi Consultation"],["✦ 已装载前置哈基米会诊方案","✦ Pre-HaGemi Consultation Plan Loaded"],["工作目录 cwd","Working Directory cwd"],["沙箱权限 mode","Sandbox Permission mode"],["readonly（只读安全）","readonly (Read-Only Safe)"],["edit（写文件 · 触发红线）","edit (Write Files · Triggers Red Line)"],["full（跑命令 · 最高权限）","full (Run Commands · Highest Privilege)"],["执行角色 profile","Execution Role profile"],["最大步数 maxSteps","Max Steps maxSteps"],["模型渠道 API (provider)","Model Channel API (provider)"],["具体执行模型 (model)","Execution Model (model)"],["失败时自动切换的备用模型","Fallback Model on Failure"],["（留空沿用当前模型）","(Leave blank to use current model)"],["写域白名单 allowedPaths","Write Allowlist allowedPaths"],["思考档位 (Reasoning Effort)","Reasoning Level (Reasoning Effort)"],["默认思考档位","Default Reasoning Level"],["关闭思考 (none)","Thinking Off (none)"],["极简思考 (minimal)","Minimal Thinking (minimal)"],["低档思考 (low)","Low Thinking (low)"],["中档思考 (medium)","Medium Thinking (medium)"],["高档思考 (high)","High Thinking (high)"],["超高思考 (xhigh)","Extra-High Thinking (xhigh)"],["失败自动唤醒哈基米会诊并自愈重派（autoHeal）","Auto-Wake HaGemi Consultation and Self-Heal Re-Dispatch on Failure (autoHeal)"],["// 执行轨迹、文件变更与跨模块执行链路将实时展示在此处","// Execution trace, file changes, and cross-module execution chain will be displayed here in real time"],["模型挂载 × 内置协作中心","Model Mounting × Built-in Collaboration Hub"],["调度总开关：检测中…","Dispatch Master Switch: Checking…"],["派单提醒强化：检测中…","Dispatch Notification Boost: Checking…"],["清理演示模型","Clean Up Demo Models"],["同步到反重力模型列表","Sync to Antigravity Model List"],["已配置外接渠道","External Channels Configured"],["反重力客户端已挂载","Mounted in Antigravity Client"],["近期指派任务（成功 / 失败）","Recent Dispatched Tasks (Success / Failed)"],["历史任务清理","History Cleanup"],["全部归档","Archive All"],["反重力原生模型列表","Antigravity Native Model List"],["模型渠道","Model Channels"],["路由与容灾","Routing & Disaster Recovery"],["省流账本","Token-Saving Ledger"],["在线试跑","Online Test Run"],["执行监控与归档箱","Execution Monitor & Archive"],["场景工作流模式（自动联动模型档位、能力白名单与规则裁剪）","Scenario Workflow Mode (Auto-links model tier, capability allowlist, and rule trimming)"],["反重力客户端左下角已挂载模型","Models Mounted in Antigravity Client Bottom-Left"],["↻ 刷新左下角菜单","↻ Refresh Bottom-Left Menu"],["打开模型文件","Open Model File"],["查看客户端补丁","View Client Patch"],["压缩后续跑","Compact Auto-Resume"],["自动确认","Auto-Confirm"],["保障与因果回放中心","Safeguards & Causal Replay Hub"],["领域哈基米与避坑规则中枢","Domain HaGemi & Guardrail Rules Hub"],["启用","Enabled"],["停用","Disabled"],["个已挂载","mounted"],["次","runs"],["成功","Success"],["失败","Failed"],["达上限或进行中","Max-Steps or Running"],["仅看运行中","Running Only"],["刷新记录","Refresh"],["归档","Archive"],["还原","Restore"],["彻底删除","Delete"],["清空归档箱","Clear Archive"],["单Round直连测试任意渠道与模型","Single-Round Direct Test for Any Channel & Model"],["单轮直连测试任意渠道与模型","Single-Round Direct Test for Any Channel & Model"],["发送试跑","Run Test"],["试跑结果与耗时将显示在此","Test result and latency will appear here"],["系统提示词（可选）","System Prompt (Optional)"],["反重力客户端左下角菜单","Antigravity Bottom-Left Menu"],["执行监控（实时工作状态 · 点击任务展开完整工具调用轨迹）","Execution Monitor (Live Status · Click Task to Expand Tool Trace)"],["实时工作状态：当前空闲待命中，发起协作任务时将实时显示执行状态与步骤","Live Status: Idle and ready. Dispatched collaboration tasks will stream progress here in real time."],["归档箱（已归档记录可还原或彻底删除）","Archive Box (Restore or Permanently Delete Archived Runs)"],["全部配置","All Configs"],["导出全部配置","Export All Configs"],["导入恢复配置","Import & Restore Config"],["💾 导出","💾 Export"],["📥 导入","📥 Import"],["挂载到列表","Mount to list"],["正在读取反重力客户端模型列表…","Loading Antigravity client model list…"],["编辑原生模型参数：","Edit native model parameters:"],["关闭","Close"],["菜单显示名称","Menu display name"],["上游模型 ID","Upstream model ID"],["覆盖 API URL（可选）","Override API URL (optional)"],["覆盖 API Key（留空不改）","Override API Key (leave blank to keep)"],["上下文窗口","Context window"],["最大输出 Tokens","Max output tokens"],["支持 Thinking 推理","Support Thinking reasoning"],["支持 Vision 识图","Support Vision (image input)"],["档位:","Tier:"],["保存原生模型修改","Save native model changes"],["📦 生成安装/更新补丁 .bat","📦 Generate install/update patch .bat"],["↩ 生成还原原版 .bat","↩ Generate restore-original .bat"],["模型渠道与模型管理","Model channels & model management"],["点渠道「管理模型」一站式完成：逐模型测速、设为主力选用、勾选挂载到客户端左下角、移除不通模型","Click \"Manage Models\" on a channel to do everything in one place: per-model speed test, set as primary, mount to the client's bottom-left, remove broken models"],["+ 添加自定义渠道","+ Add custom channel"],["快速添加渠道：","Quick-add a channel:"],["+ 本地聚合网关","+ Local aggregation gateway"],["+ OpenAI 兼容","+ OpenAI compatible"],["+ Anthropic 兼容","+ Anthropic compatible"],["+ Ollama 本地","+ Ollama local"],["执行手预设与容灾策略（全部角色矩阵 + 新建角色 + 沙箱与步数设置）","Executor presets & failover strategy (full role matrix + new roles + sandbox & step settings)"],["重置全部熔断","Reset all circuit breakers"],["修改 / 新建调度角色：","Edit / create dispatch role:"],["继承默认权限","Inherit default permissions"],["保存角色路由","Save role routing"],["执行手沙箱与步数默认配置","Executor sandbox & step defaults"],["默认权限模式","Default permission mode"],["full（允许跑终端命令）","full (terminal commands allowed)"],["edit（可读写文件）","edit (file read/write)"],["readonly（仅只读）","readonly (read-only)"],["默认最大循环步数","Default max loop steps"],["单次任务步数上限","Max steps per task"],["命令执行超时 (ms)","Command execution timeout (ms)"],["允许执行手读写工作区外路径","Allow executor to read/write paths outside workspace"],["保存沙箱与步数配置","Save sandbox & step settings"],["断路器自动熔断策略","Circuit breaker auto-trip strategy"],["启用熔断","Enable circuit breaker"],["失败阈值","Failure threshold"],["冷却(秒)","Cooldown (s)"],["Skills 市场：中文检索全网技能包","Skills Marketplace: Search All Skill Packs in Chinese"],["聚合全网 Skills.sh 与 Antigravity 技能库，支持 8 大分类与模型中文翻译搜索。选中后可一键注入会话、装入项目或送入执行控制台/提示词优化。","Aggregates Skills.sh and Antigravity skill registries with 8 categories and AI-powered search. Inject into session, install to project, or send to Cockpit / Prompt Optimizer in one click."],["提示词优化：专为 Gemini & 反重力编译","Prompt Optimizer: Compiled for Gemini & Antigravity"],["把粗略需求编译成 XML 分节结构、自动生成 DSPy 签名与 Few-Shot 样例，并执行 Promptfoo 质量评分与红队安全体检。","Compiles rough requirements into a sectioned XML structure, auto-generates DSPy signatures and Few-Shot examples, and runs Promptfoo quality scoring plus a red-team security checkup."],["执行控制台：三步流派工与自动自愈","Execution Console: Three-Step Dispatch & Auto Self-Healing"],["哈基米路由 → 只读会诊 → 沙箱执行手落地。开启 autoHeal 后，执行失败自动脱敏上下文召唤哈基米诊断，并可联动挂载高阶模型重派。","HaGemi routing → read-only consultation → sandbox executor lands the change. With autoHeal on, a failed run automatically redacts context, summons expert diagnosis, and can mount a higher-tier model to re-dispatch."],["保障与回放：续跑、熔断与黑匣子","Safeguards & Replay: Resume, Circuit Breaker & Black Box"],["管理断点续跑与压缩后续跑，按 traceId 回放跨模块执行链路；顶部可随时切场景模式或按红色「熔断」瞬间急停。","Manage checkpoint resume and post-compaction resume, replay cross-module execution traces by traceId; from the top bar you can switch scenario modes anytime or hit the red \"Circuit Breaker\" for an instant stop."],["玩法 ①：先编译提示词 → 再哈基米大队会诊 → 最后沙箱落地","Playbook ①: Compile the prompt → HaGemi panel consultation → Sandbox landing"],["工坊 × 哈基米大队 × 执行控制台","Workshop × HaGemi Squad × Execution Console"],["不要直接拿大白话派工。先在「提示词优化」把需求编译为带 DSPy 签名和 Promptfoo 红线断言的 XML 指令，再一键送入执行控制台匹配哈基米或调用「上线审查哈基米大队」并行评审，最后交给沙箱执行手修改代码，大幅降低返工率。","Don't dispatch work in plain language. First compile the requirement in \"Prompt Optimizer\" into XML instructions with DSPy signatures and Promptfoo red-line assertions, then send it to the Execution Console in one click to match experts or invoke the \"Launch Review Panel\" for parallel review, and finally hand it to the sandbox executor to edit the code — sharply cutting rework."],["玩法 ②：全网 Skill 技能包 × 提示词优化二次定制","Playbook ②: All Skill Packs × Prompt Optimizer Re-Customization"],["Skills × 提示词优化 × 规则","Skills × Prompt Optimizer × Rules"],["玩法 ③：报错黑匣子驱动提示词进化与自动换脑","Playbook ③: Error Black Box Drives Prompt Evolution & Auto Model Swap"],["执行控制台 × 黑匣子 × 提示词优化","Execution Console × Black Box × Prompt Optimizer"],["玩法 ④：场景双裁剪 × 断点续跑 × 夜间半自治重构","Playbook ④: Dual Scenario Trimming × Checkpoint Resume × Overnight Semi-Autonomous Refactoring"],["场景模式 × 续跑 × 熔断护栏","Scenario Mode × Resume × Circuit Breaker Guardrails"],["切到「安全审计」模式自动锁死只读权限并裁剪 75% 无关规则省 Token；切到「大型重构」配合断点续跑推进长链路任务，遇到连续无进展由熔断器自动暂停断点续跑并定位报错节点，做到无人值守也不烧额度。","Switch to \"Security Audit\" mode to lock read-only permissions and trim 75% of irrelevant rules to save tokens; switch to \"Large Refactor\" with checkpoint resume to push long-chain tasks forward — when progress stalls repeatedly, the circuit breaker auto-pauses the resume run and pinpoints the failing node, so unattended runs never burn through quota."],["⌘K / Ctrl+K 全局命令面板","⌘K / Ctrl+K Global Command Palette"],["在任何页面按下","Press on any page"],["，可模糊搜索全部功能域、协同配方、442 位哈基米、Skills 技能包、外观开关与 20 项底层能力。",", to fuzzy-search all feature domains, collaboration recipes, 442 experts, Skill packs, appearance toggles, and 20 underlying capabilities."],["沙箱权限三档隔离","Three-Tier Sandbox Permission Isolation"],["（纯分析零改动）、","(analysis only, zero changes), "],["（仅允许修改白名单文件）、","(whitelisted files only), "],["（允许执行终端自检命令，触发前强制人工确认）。","(terminal self-check commands allowed, with mandatory manual confirmation before triggering)."],["越用越懂你的避坑规则库","A Pitfall-Rule Library That Learns As You Use It"],["每次排错成功后，在「保障与回放」底部点击","After each successful troubleshooting session, click at the bottom of \"Safeguards & Replay\""],["「一键沉淀规则」","\"Save as Rule in One Click\""],["，即可把本次踩坑经验固化为项目长期规则。"," to lock this session's lessons into a long-term project rule."],["哈基米详情","HaGemi Details"],["工具边界：待检测","Tool Boundaries: Pending check"],["行为纪律测评：待评估","Behavioral Discipline Assessment: Pending evaluation"],["绑定模型","Bound Model"],["// 哈基米定义详情","// HaGemi definition details"],["哈基米独立多轮协作会话","HaGemi Independent Multi-Turn Collaborative Session"],["勾选注入避坑规则","Check to inject pitfall rules"],["发送独立会话","Send Independent Session"],["// 独立会话记录将显示在此","// Independent session log will appear here"],["交给执行控制台 ▶","Send to Execution Console ▶"],["Skill 详情","Skill Details"],["♡ 收藏","♡ Favorite"],["最近更新:","Last updated:"],["复制命令","Copy Command"],["中文简介","Chinese Summary"],["跟随当前主力模型","Follow current primary model"],["备用容灾链 (Fallback 顺序)","Fallback Chain (Fallback Order)"],["暂无备用模型","No fallback models"],["+ 添加备用","+ Add Fallback"],["调用","Calls"],["次 · 成功","calls · success"],["· 估算","· estimated"],["暂无调用消费统计","No call usage stats yet"],["输入","Input"],["输出","Output"],["缓存","Cache"],["保存单价","Save Price"],["● 实时工作状态：","● Live Status:"],["已完成","Completed"],["达步数上限","Step Limit Reached"],["已取消","Cancelled"],["执行失败","Failed"],["暂无匹配运行记录","No matching runs"],["归档箱为空","Archive is empty"],["暂无模型，可点上方「从接口拉取模型」或手动输入添加。","No models yet. Click \"Fetch Models from API\" above or add one manually."],["使用默认角色路由（fast / coder / reasoner）","Use default role routing (fast / coder / reasoner)"],["所有外部渠道断路器均处于健康闭合状态","All external channel circuit breakers are healthy and closed"],["调度角色首选与容灾链","Scheduling Role Preferences & Fallback Chain"],["实时断路器状态","Live Circuit Breaker Status"],["试跑模式","Test Mode"],["直连指定渠道与模型","Direct Channel & Model"],["按调度角色（自动走容灾链）","By Dispatch Role (Auto Failover)"],["渠道 ID / 调度角色","Channel ID / Dispatch Role"],["模型 ID（直连时可填，留空用默认）","Model ID (optional for direct mode; blank = default)"],["测试消息","Test Message"],["主会话断点续跑、压缩后续跑与安全工具自动确认，叠加全链路因果追踪、排错沉淀与底层能力直通","Main-session auto-resume, compact recovery & safe-tool auto-confirm, plus causal trace replay, rule distillation & low-level tools"],["底层工具直通台（全部 20 个可用工具 · 仅供开发调试，日常使用无需操作 · 点击展开）","Low-Level Tool Console (All 20 Tools · Dev Debug Only · Click to Expand)"],["仅供开发调试，日常使用无需操作 · 点击展开","Dev Debug Only · Click to Expand"],["底层工具直通台（全部 20 个可用工具","Low-Level Tool Console (All 20 Tools"],["错误重试","Error Retries"],["MaxToken 重试","MaxToken Retries"],["循环轮次","Loop Turns"],["永久跳过","Skipped Permanent"],["已放弃","Given Up"],["离线挂起","Offline Suspended"],["会话","Sessions"],["设置","Settings"],["会话列表（支持单会话模式切换与计数清零）","Sessions (Per-Session Mode & Counter Reset)"],["跟随默认","Follow Default"],["自主循环","Auto Loop"],["清零","Reset"],["统计","Stats"],["循环","Loop"],["路由执行","Route Exec"],["沙箱执行器","Sandbox Executor"],["执行链路：","Chain: "],["本地","Local"],["服务端","Server"],["暂无调用记录，执行任意任务后可在此逐步回放跨模块执行链路。","No traces yet. Run any task to replay cross-module execution chains here."],["选择左侧任意一条 Trace 查看因果流转详情","Select a trace on the left to inspect its causal chain"],["// 结构化调用详情","// Structured trace payload"],["卸载项目","Uninstall Project"],["卸载全局","Uninstall Global"],["装入项目","Install to Project"],["装入全局","Install Global"],["用模型翻译 / 精译","AI Translate / Refine"],["🤖 用模型翻译 / 精译","🤖 AI Translate / Refine"],["SKILL.md 原文","SKILL.md Source"],["加载完整 SKILL.md","Load Full SKILL.md"],["// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文","// Click \"Load Full SKILL.md\" at top-right to fetch the full skill spec"],["S级 · 精选推荐","Tier S · Featured"],["A级 · 高品质","Tier A · High Quality"],["B级 · 功能性","Tier B · Functional"],["全插件配置备份与跨电脑迁移","Full Plugin Config Backup & Cross-PC Migration"],["一键导出或恢复哈基米工作队全部配置（模型渠道、路由预设、规则库、续跑设置、Skills 收藏与界面偏好）","One-click export or restore all HaGemi Crew configs (providers, routing, rules, auto-resume, favorite skills & UI preferences)"],["新手教程 · 各功能上手","Beginner Guide · Quick Start"],["进阶教程 · 六维创意玩法","Advanced Guide · 6 Workflows"],["哈基米工作队 · 新手教程与进阶玩法","HaGemi Crew · Beginner & Advanced Guide"],["六大核心模块（执行底座 · 模型路由 · 哈基米与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能","Six core modules working together from onboarding to advanced multi-agent orchestration"],["打开模型与协作 →","Open Models & Collab →"],["打开哈基米与规则 →","Open HaGemi & Rules →"],["打开 Skills 市场 →","Open Skills Market →"],["打开提示词优化 →","Open Prompt Opt →"],["打开执行控制台 →","Open Cockpit →"],["打开保障与回放 →","Open Guard & Replay →"],["模型底座执行 · 哈基米智囊赋能 · 断点续跑与失败自动换模型重试","Model Foundation · Domain HaGemi · Auto-Resume & Failover Retry"],["启用自动确认拦截","Enable Auto-Confirm"],["全部确认","Confirm All"],["仅白名单项目","Selected Projects Only"],["保存压缩后续跑设置","Save Compact Resume Settings"],["仅通知（dry-run 不注入）","Notify Only (dry-run, no inject)"],["万","0k"],["🔄 更新","🔄 Update"],["版本检查与一键更新","Version Check & One-Click Update"],["未检查","Not Checked"],["连接 GitHub 私有仓库检查最新版本，支持一键拉取更新与插件配置同步","Check the GitHub private repository for the latest version and pull updates in one click"],["🔍 检查更新","🔍 Check for Updates"],["⬇ 一键更新","⬇ Update Now"],["检查更新","Check for Updates"],["一键更新","Update Now"],["检查中…","Checking…"],["已是最新","Up to Date"],["发现新版","Update Available"],["更新中…","Updating…"],["多源聚合","Multi-Source"],["Agent Skills 生态市场","Agent Skills Marketplace"],["⚙ 设置 ▾","⚙ Settings ▾"],["工作台设置","Workbench Settings"],["界面语言","Language"],["深浅主题","Theme"],["背景动效","Background FX"],["⌘ 全局命令面板","⌘ Command Palette"],["🔄 检查与一键更新","🔄 Check & Update"],["AGY 专属","AGY Curated"],["↑ 回到顶部","↑ Back to Top"],["查看 MCP 指南","View MCP Guide"],["装入工作流","Install Workflow"],["装入全局工作流","Install Global Workflow"],["问题反馈与建议通道","Feedback & Support Channels"],["📋 复制诊断信息","📋 Copy Diagnostics"],["📧 邮件反馈","📧 Email Feedback"],["🐛 GitHub 反馈","🐛 GitHub Issue"],["按模型系列","By Model Family"],["按来源前缀","By Route Prefix"],["仅所选","Selected Only"],["仅测速通过","Passed Speed Test"],["全部平铺","All Flat"],["全选此组","Select Group"],["取消此组","Deselect Group"],["无前缀 / 其他","No Prefix / Other"],["哈基米矩阵","HaGemi Matrix"],["哈基米大队","HaGemi Squad"],["对比试跑沙盒 & 哈基米联动补强","A/B Test Sandbox & HaGemi Boost"]];for(var i=0;i<_p.length;i++){if(!WORD_MAP.some(function(x){return x[0]===_p[i][0]}))WORD_MAP.push(_p[i]);}}WORD_MAP.sort(function(a,b){return b[0].length-a[0].length;});if(typeof PHRASE_EN_MAP!=='undefined'){for(var j=0;j<_p.length;j++){if(!PHRASE_EN_MAP[_p[j][0]])PHRASE_EN_MAP[_p[j][0]]=_p[j][1];}}}catch(e){}</script>
 <script id="po-subtab-wiring">
 function syncPromptOptimizerFrame() {
   var fr = document.getElementById('po-native-iframe');
@@ -7682,7 +7695,7 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
     var r = await API.promptOptimize({ rawPrompt: raw, template: 'gemini-agy-agent', enableDspy: true, enableEval: true, provider: prov, model: model });
     if (r && r.optimizedPrompt) {
       inp.value = r.optimizedPrompt;
-      if (typeof toast === 'function') toast('已完成结构化提示词优化（评分 ' + (r.eval?.score ?? '-') + '），可直接推荐专家或开始执行');
+      if (typeof toast === 'function') toast('已完成结构化提示词优化（评分 ' + (r.eval?.score ?? '-') + '），可直接推荐哈基米或开始执行');
     } else {
       if (typeof toast === 'function') toast('未返回优化结果', 'err');
     }

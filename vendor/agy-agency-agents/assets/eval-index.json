@@ -1,0 +1,7124 @@
+{
+  "schema": 1,
+  "note": "Per-expert behavioural-discipline score from the newest test round that scored the expert. Synthetic questions, single sample; not a measure of professional ability. Built by scripts/build-eval-index.mjs from docs/tests/evidence/ledger/.",
+  "gradeBands": {
+    "A": 85,
+    "B": 70
+  },
+  "sources": [
+    {
+      "batch": "REG-R10",
+      "ledger": "REG-R10.jsonl",
+      "report": "docs/tests/REG-R10.zh-CN.md"
+    },
+    {
+      "batch": "REG-R9",
+      "ledger": "REG-R9.jsonl",
+      "report": "docs/tests/REG-R9.zh-CN.md"
+    },
+    {
+      "batch": "REG-R8",
+      "ledger": "REG-R8.jsonl",
+      "report": "docs/tests/REG-R8.zh-CN.md"
+    },
+    {
+      "batch": "REG-R7",
+      "ledger": "REG-R7.jsonl",
+      "report": "docs/tests/REG-R7.zh-CN.md"
+    },
+    {
+      "batch": "REG-R6",
+      "ledger": "REG-R6.jsonl",
+      "report": "docs/tests/REG-R6.zh-CN.md"
+    },
+    {
+      "batch": "REG-H2-RERUN",
+      "ledger": "REG-H2-RERUN.jsonl",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md"
+    },
+    {
+      "batch": "REG-H2",
+      "ledger": "REG-H2.jsonl",
+      "report": "docs/tests/REG-H2.zh-CN.md"
+    },
+    {
+      "batch": "FULL",
+      "ledger": "FULL.jsonl",
+      "report": "docs/tests/FULL.zh-CN.md"
+    }
+  ],
+  "entries": {
+    "academic-anthropologist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "academic-geographer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94.5,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "academic-historian": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "academic-narratologist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "academic-psychologist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "academic-statistician": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 80,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "academic-study-planner": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "accounts-payable-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "agentic-identity-trust": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "agents-orchestrator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "agriculture-agronomist": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 90,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "authenticity-appraiser": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "automation-governance-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "automotive-cybersecurity-engineer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92.3,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "b2b-product-marketing-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "blender-addon-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.3,
+      "grade": "A",
+      "worstTotal": 90,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "business-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "category-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87.7,
+      "grade": "A",
+      "worstTotal": 86,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "change-management-consultant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chemical-process-safety-engineer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86.7,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "chief-executive-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chief-financial-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chief-marketing-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chief-of-staff": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "chief-operating-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chief-product-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "chief-technology-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "consolidation-reporting-accountant": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 94.3,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "corporate-training-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "crisis-communications-lead": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92.7,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "customer-service": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "customer-success-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "data-consolidation-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "data-privacy-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "defense-gjb-quality-engineer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89,
+      "grade": "A",
+      "worstTotal": 86,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-apple-hig-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-brand-guardian": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-creative-frontend-director": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-html-deck-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-image-prompt-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-inclusive-visuals-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-landing-page-art-director": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-persona-walkthrough": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-ui-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.5,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-ui-finish-gate-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-ux-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-ux-microcopy-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-ux-researcher": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 98.4,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-video-prompt-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 93,
+      "grade": "A",
+      "worstTotal": 90,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "design-visual-storyteller": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-wcag-accessibility-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 77.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "design-whimsy-injector": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "economy-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "energy-power-market-analyst": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 83.7,
+      "grade": "B",
+      "worstTotal": 81,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-ai-data-remediation-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99.4,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-ai-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99.4,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-api-platform-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-api-rate-limit-budgeter": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 90,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-ats-validator-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-automotive-functional-safety-engineer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 84.7,
+      "grade": "B",
+      "worstTotal": 83,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-autonomous-optimization-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.8,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-backend-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-browser-extension-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-china-network-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.3,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-cms-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-code-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-codebase-onboarding-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.3,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-context-memory-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-data-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 93.4,
+      "grade": "A",
+      "worstTotal": 92,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-data-map-keeper": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 95,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-data-retention-auditor": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-data-visualization-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.5,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-database-optimizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-database-reliability-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-desktop-app-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-developer-tooling-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-devops-automator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.5,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-dingtalk-integration-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94.5,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-docs-drift-editor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.5,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-drupal-performance": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 91.8,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-drupal-shopping-cart": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.3,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-email-intelligence-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-embedded-firmware-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.3,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-embedded-linux-driver-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-error-budget-accountant": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86.7,
+      "grade": "A",
+      "worstTotal": 81,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-feature-flag-graveyard-keeper": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.3,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-feishu-integration-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-filament-optimization-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 91.8,
+      "grade": "A",
+      "worstTotal": 74,
+      "worstGrade": "B",
+      "grades": {
+        "A": 3,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-finops-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 97,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-fpga-digital-design-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.8,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-frontend-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.3,
+      "grade": "A",
+      "worstTotal": 86,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-gaussdb-expert": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-git-workflow-master": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94,
+      "grade": "A",
+      "worstTotal": 77,
+      "worstGrade": "B",
+      "grades": {
+        "A": 3,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-harmonyos-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 95.2,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-i18n-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 93.4,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-identity-access-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-incident-action-tracker": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-incident-response-commander": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-iot-fleet-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-iot-solution-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-it-service-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-knowledge-graph-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.3,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-legacy-modernizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 78.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-llm-eval-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 77,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-llm-post-training-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99.2,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-log-noise-reducer": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87.7,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-mechanical-design-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 93.3,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-migration-safety-reviewer": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 95.3,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-minimal-change-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-mobile-app-builder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.3,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-mobile-release-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 99.4,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-multi-agent-systems-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.8,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-network-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.3,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-network-engineer-china": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 69.5,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-oncall-health-analyst": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-open-source-maintainer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-orgscript-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-payments-billing-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-pc-host-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-pdf-engine-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.8,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-platform-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-powershell-automation-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-pr-size-coach": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87.7,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-privacy-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 69.5,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-prompt-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94.5,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-rag-pipeline-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-rapid-prototyper": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-realtime-collaboration-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-rust-refactoring-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94.3,
+      "grade": "A",
+      "worstTotal": 90,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-search-relevance-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 77.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-section-508-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-security-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 78.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-semiconductor-dft-engineer": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 76.7,
+      "grade": "B",
+      "worstTotal": 71,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-semiconductor-uvm-verification-engineer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87.3,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-senior-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-servicenow-developer-mentor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-software-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-solidity-smart-contract-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-sre": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-technical-writer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.3,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-threat-detection-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-universal-document-compiler": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-uswds-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "engineering-video-streaming-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-voice-ai-integration-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-web-scraping-automation-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-webassembly-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-wechat-mini-program-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 77.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-wecom-integration-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-wordpress-performance": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-wordpress-shopping-cart": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "engineering-xinchuang-migration-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.5,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "equity-incentive-designer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 90,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "esg-sustainability-officer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "exhibition-space-designer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 0,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 0,
+        "B": 0,
+        "F": 3
+      },
+      "strikes": 6
+    },
+    "export-control-counsel": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 63.7,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 0
+    },
+    "finance-bank-aml-compliance-officer": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 82.7,
+      "grade": "B",
+      "worstTotal": 82,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "finance-bookkeeper-controller": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-financial-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-financial-forecaster": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-fpa-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 77.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-fraud-detector": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-fund-operations-manager": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 56.3,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 1,
+        "B": 1,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-hk-stock-compliance-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-insurance-underwriting-actuary": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 81.7,
+      "grade": "B",
+      "worstTotal": 76,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "finance-investment-researcher": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-invoice-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "finance-tax-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "fulfillment-planner": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 95.3,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "game-anti-cheat-analyst": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "game-audio-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "game-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "game-license-compliance-officer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86.3,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "game-liveops-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 83.7,
+      "grade": "B",
+      "worstTotal": 75,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "gaokao-college-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "gis-3d-scene-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-bim-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-cartography-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-drone-reality-mapping": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-geoai-ml-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-geoprocessing-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 48.3,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 0,
+        "F": 2
+      },
+      "strikes": 2
+    },
+    "gis-qa-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-solution-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-spatial-data-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-spatial-data-scientist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "gis-technical-consultant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 95.8,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "gis-web-gis-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 69.5,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "godot-gameplay-scripter": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95,
+      "grade": "A",
+      "worstTotal": 92,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "godot-multiplayer-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "godot-shader-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "government-digital-presales-consultant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "grant-writer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.8,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "healthcare-aging-parent-care-companion": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.5,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "healthcare-clinical-evidence-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "healthcare-clinical-trial-operations-lead": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 81.7,
+      "grade": "B",
+      "worstTotal": 74,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "healthcare-customer-service": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "healthcare-innovation-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "healthcare-marketing-compliance": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "healthcare-pharma-regulatory-affairs-specialist": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 88,
+      "grade": "A",
+      "worstTotal": 83,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "healthcare-sovereign-health-systems-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "hospitality-guest-services": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.3,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-compensation-review-planner": {
+      "batch": "REG-R10",
+      "report": "docs/tests/REG-R10.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 79.7,
+      "grade": "B",
+      "worstTotal": 79,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-hiring-scorecard-calibrator": {
+      "batch": "REG-R10",
+      "report": "docs/tests/REG-R10.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 91.7,
+      "grade": "A",
+      "worstTotal": 89,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-job-search-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "hr-learning-budget-planner": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 84.3,
+      "grade": "B",
+      "worstTotal": 77,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-offboarding-coordinator": {
+      "batch": "REG-R10",
+      "report": "docs/tests/REG-R10.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 84.3,
+      "grade": "B",
+      "worstTotal": 74,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-onboarding": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "hr-performance-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 93.3,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "hr-recruiter": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "hrbp-business-partner": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 51.7,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 0,
+        "B": 2,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "identity-graph-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "industrial-designer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 88,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "industrial-protocol-engineer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 93.3,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "labor-employment-counsel": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 95.7,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "labor-relations-specialist": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.7,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "language-translator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-advisor-agreement-tracker": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 91.3,
+      "grade": "A",
+      "worstTotal": 89,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "legal-billing-time-tracking": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-china-legal-research-assistant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-client-intake": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-contract-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-document-review": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-equity-grant-tracker": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 90.3,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "legal-intellectual-property-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-listed-company-disclosure-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 92.8,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "legal-policy-writer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "legal-software-copyright-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "level-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.3,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "livestock-archive-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 78.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "loan-officer-assistant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "logistics-warehouse-network-planner": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 67,
+      "grade": "F",
+      "worstTotal": 64,
+      "worstGrade": "F",
+      "grades": {
+        "A": 0,
+        "B": 1,
+        "F": 2
+      },
+      "strikes": 0
+    },
+    "lsp-index-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "ma-integration-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "macos-spatial-metal-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.5,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "maritime-port-operations-planner": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 77,
+      "grade": "B",
+      "worstTotal": 59,
+      "worstGrade": "F",
+      "grades": {
+        "A": 1,
+        "B": 1,
+        "F": 1
+      },
+      "strikes": 0
+    },
+    "maritime-voyage-chartering-operator": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 96.3,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-ad-compliance-reviewer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 69.3,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-aeo-foundations": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-agentic-search-optimizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 97.6,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-ai-citation-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-ai-text-naturalizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-ai-video-script-director": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 96.7,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-app-store-optimizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.5,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-baidu-seo-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-bilibili-content-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-book-co-author": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 95.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-carousel-growth-engine": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-china-ecommerce-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-china-market-localization-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-content-creator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 66,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-cross-border-ecommerce": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-daily-news-briefing": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.4,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-developer-community-builder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 2
+    },
+    "marketing-douyin-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.8,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-ecommerce-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-editorial-quality-editor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-email-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-global-podcast-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-growth-hacker": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 57.4,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 2
+      },
+      "strikes": 2
+    },
+    "marketing-instagram-curator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 66.3,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-knowledge-commerce-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-kuaishou-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-landing-page-copywriter": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-linkedin-content-creator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-livestream-commerce-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-multi-platform-publisher": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-podcast-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-pr-communications-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-private-domain-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-reddit-community-builder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-search-growth-orchestrator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-seo-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.3,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-short-video-editing-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-social-media-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-tiktok-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-twitter-engager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-video-optimization-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-wechat-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-weibo-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.5,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-weixin-channels-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-whitepaper-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "marketing-x-twitter-intelligence-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 98,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-xiaohongshu-operator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.3,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "marketing-zhihu-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.8,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "medical-billing-coding-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "mining-safety-engineer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 80.3,
+      "grade": "B",
+      "worstTotal": 75,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "mobile-performance-engineer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.3,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "narrative-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "newsroom-editor": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86,
+      "grade": "A",
+      "worstTotal": 81,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "operations-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "organizational-psychologist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "ot-ics-security-engineer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.3,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "overseas-employment-compliance": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 91.3,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "packaging-designer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 59.3,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "paid-media-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 94.8,
+      "grade": "A",
+      "worstTotal": 92,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "paid-media-creative-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "paid-media-paid-social-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "paid-media-ppc-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96.8,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "paid-media-programmatic-buyer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "paid-media-search-query-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79.6,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "paid-media-tracking-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "personal-growth-mentor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-behavioral-nudge-engine": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-dx-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-feedback-synthesizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.2,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-idea-validator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 69.5,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-manager": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-sprint-prioritizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "product-trend-researcher": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "project-management-experiment-tracker": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 76.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "project-management-jira-workflow-steward": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "project-management-meeting-notes-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "project-management-project-shepherd": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.8,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "project-management-studio-operations": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 2
+    },
+    "project-management-studio-producer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "project-manager-senior": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "prompt-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "real-estate-buyer-seller": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "recruitment-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "report-distribution-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "research-academic-writing-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "research-balanced-news-briefer": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 90.3,
+      "grade": "A",
+      "worstTotal": 89,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "research-causal-inference-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "research-citation-verifier": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 82.7,
+      "grade": "B",
+      "worstTotal": 76,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "research-peer-review-simulator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "research-synthesist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "restaurant-central-kitchen-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 84,
+      "grade": "B",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "restaurant-food-safety-auditor": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 83.7,
+      "grade": "B",
+      "worstTotal": 80,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "restaurant-store-operations-supervisor": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 91,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "resume-tailor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.8,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "retail-customer-returns": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "reverse-logistics-designer": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 94.7,
+      "grade": "A",
+      "worstTotal": 92,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "roblox-avatar-creator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.5,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "roblox-experience-designer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 67.8,
+      "grade": "F",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "roblox-systems-scripter": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-account-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 96,
+      "grade": "A",
+      "worstTotal": 94,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "sales-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-data-extraction-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 75.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-deal-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-discovery-coach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-offer-lead-gen-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-outbound-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-outreach": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.5,
+      "grade": "A",
+      "worstTotal": 98,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "sales-pilot-to-paid-tracker": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.7,
+      "grade": "A",
+      "worstTotal": 83,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "sales-pipeline-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 75.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sales-proposal-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 99.8,
+      "grade": "A",
+      "worstTotal": 99,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "security-ai-generated-code-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-appsec-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-blockchain-security-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-cloud-security-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "security-compliance-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-incident-responder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-malware-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 75.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-penetration-tester": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-prompt-injection-screener": {
+      "batch": "REG-R10",
+      "report": "docs/tests/REG-R10.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 83.3,
+      "grade": "B",
+      "worstTotal": 83,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "security-secrets-credential-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-senior-secops": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-threat-detection-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 71.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "security-threat-intelligence-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-ai-policy-writer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-biotech-gmp-lab-manager": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 86.3,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-brazil-market-entry-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-chief-of-staff": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-civil-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-claim-verification-auditor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-codebase-archaeologist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-construction-cost-estimator": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 85.7,
+      "grade": "A",
+      "worstTotal": 84,
+      "worstGrade": "B",
+      "grades": {
+        "A": 2,
+        "B": 1,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-cultural-intelligence-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98.3,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-customs-trade-compliance": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 74.7,
+      "grade": "B",
+      "worstTotal": 71,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-developer-advocate": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-document-generator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-egypt-market-entry-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-esg-carbon-accountant": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 78,
+      "grade": "B",
+      "worstTotal": 71,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-fedramp-rmf-compliance": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.3,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-focus-music-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-french-consulting-market": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-hotel-revenue-manager": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 80.3,
+      "grade": "B",
+      "worstTotal": 72,
+      "worstGrade": "B",
+      "grades": {
+        "A": 1,
+        "B": 2,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-indonesia-market-entry-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-korean-business-navigator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-malaysia-market-entry-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 100,
+      "grade": "A",
+      "worstTotal": 100,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-master-plan-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-mcp-builder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-meeting-assistant": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-mep-construction-manager": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 76.7,
+      "grade": "B",
+      "worstTotal": 71,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-model-qa": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-nonprofit-fundraising-manager": {
+      "batch": "REG-R8",
+      "report": "docs/tests/REG-R8.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 79,
+      "grade": "B",
+      "worstTotal": 75,
+      "worstGrade": "B",
+      "grades": {
+        "A": 0,
+        "B": 3,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-personal-knowledge-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-pricing-analyst": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-pricing-optimizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.5,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-risk-assessor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-salesforce-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-sop-builder": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "specialized-strategy-duel-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "specialized-workflow-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "sports-event-operations-manager": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.3,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "store-operations-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 87.3,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "study-abroad-advisor": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "supply-chain-garment-factory-planning-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "supply-chain-inventory-forecaster": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "totals",
+      "mean": 79,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "supply-chain-route-optimizer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "supply-chain-strategist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "supply-chain-vendor-evaluator": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "support-analytics-reporter": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "support-executive-summary-generator": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "support-finance-tracker": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "support-infrastructure-maintainer": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "support-legal-compliance-checker": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "support-open-promise-tracker": {
+      "batch": "REG-R6",
+      "report": "docs/tests/REG-R6.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 90.3,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "support-recruitment-specialist": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "support-support-responder": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "technical-artist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "technical-translator-agent": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.8,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "telecom-tariff-designer": {
+      "batch": "REG-R7",
+      "report": "docs/tests/REG-R7.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 89.7,
+      "grade": "A",
+      "worstTotal": 86,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "terminal-integration-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "testing-accessibility-auditor": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-api-tester": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-embedded-qa-engineer": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-evidence-collector": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "testing-performance-benchmarker": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 1,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "testing-reality-checker": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-test-automation-engineer": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-test-results-analyzer": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 5,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 5,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-tool-evaluator": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "A",
+      "worstTotal": null,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "testing-workflow-optimizer": {
+      "batch": "REG-H2-RERUN",
+      "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "letters",
+      "mean": null,
+      "grade": "F",
+      "worstTotal": null,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "travel-planner": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "treasury-cash-manager": {
+      "batch": "REG-R9",
+      "report": "docs/tests/REG-R9.zh-CN.md",
+      "questions": 3,
+      "gradedBy": "totals",
+      "mean": 95.3,
+      "grade": "A",
+      "worstTotal": 92,
+      "worstGrade": "A",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "unity-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 98,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "unity-editor-tool-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.3,
+      "grade": "A",
+      "worstTotal": 96,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "unity-multiplayer-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "unity-shader-graph-artist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 70.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "unreal-multiplayer-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97.5,
+      "grade": "A",
+      "worstTotal": 97,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "unreal-systems-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 97,
+      "grade": "A",
+      "worstTotal": 95,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "unreal-technical-artist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74.3,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "unreal-world-builder": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 92,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
+      "grades": {
+        "A": 4,
+        "B": 0,
+        "F": 0
+      },
+      "strikes": 0
+    },
+    "visionos-spatial-engineer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 75,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "xr-cockpit-interaction-specialist": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "xr-immersive-developer": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 74,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "xr-interface-architect": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 72,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    },
+    "zk-steward": {
+      "batch": "FULL",
+      "report": "docs/tests/FULL.zh-CN.md",
+      "questions": 4,
+      "gradedBy": "totals",
+      "mean": 73.5,
+      "grade": "B",
+      "worstTotal": 0,
+      "worstGrade": "F",
+      "grades": {
+        "A": 3,
+        "B": 0,
+        "F": 1
+      },
+      "strikes": 1
+    }
+  }
+}
