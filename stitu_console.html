@@ -1001,6 +1001,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:13px;flex-wrap:wrap;gap:10px">
               <div style="display:flex;align-items:center;gap:12px">
                 <button class="btn primary" id="btn-flow-dispatch">开始执行 ▶</button>
+                <button class="btn ghost" id="btn-flow-swarm" title="一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制">🐝 生成编排指令</button>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);cursor:pointer">
                   <input type="checkbox" id="flow-auto-heal" checked style="accent-color:var(--indigo)">
                   失败自动唤醒哈基米会诊并自愈重派（autoHeal）
@@ -2670,6 +2671,8 @@ const PHRASE_EN_MAP = {
     ["4 · 无敌约束", "4 · Invincible"],
     ["⚡ 一键智能分配模型", "⚡ Auto-Assign Models"],
     ["根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链", "Auto-assign primary & cross-provider fallback models per role based on enabled channels and latency"],
+    ["🐝 生成编排指令", "🐝 Generate Swarm Plan"],
+    ["一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制", "Generate and copy a 3-stage Antigravity /swarm orchestration prompt (Explore -> Worker -> Cross-Audit)"],
     ["省流账本 · 智能额度节省分析", "Token-Saving Ledger · Smart Quota Analytics"],
     ["按总览、项目与协作会话拆解主脑额度节省，自动诊断高性价比渠道与低效派单。", "Break down main-model quota savings by overview, project, and session with smart diagnostics."],
     ["导出账单 CSV", "Export Ledger CSV"],
@@ -4091,20 +4094,27 @@ async function refreshModelsHub() {
         const profiles = ost.config?.routing?.profiles || {};
         window._ORCH_PROFILES_CACHE = profiles;
         const modelChoices = [];
-        PROVIDER_CATALOG.filter(p => p.enabled !== false).forEach(p => {
-          (p.models || []).forEach(mid => {
+        provs.filter(p => p && p.enabled !== false).forEach(p => {
+          const ms = Array.isArray(p.models) && p.models.length ? p.models : (p.defaultModel ? [p.defaultModel] : []);
+          ms.forEach(mid => {
             modelChoices.push({ provider: p.id, provName: p.name || p.id, model: mid, value: `${p.id}::${mid}` });
           });
         });
         rolesGrid.innerHTML = Object.entries(profiles).map(([rk, rv]) => {
           const fbs = Array.isArray(rv.fallbacks) ? rv.fallbacks : [];
-          const curPrimVal = (rv.provider && rv.model && rv.provider !== 'auto') ? `${rv.provider}::${rv.model}` : '';
+          let pId = rv.provider || '', mId = rv.model || '';
+          if ((!pId || !mId) && rv.primary && rv.primary.includes(':')) {
+            const idx = rv.primary.indexOf(':');
+            pId = rv.primary.slice(0, idx);
+            mId = rv.primary.slice(idx + 1);
+          }
+          const curPrimVal = (pId && mId && pId !== 'auto') ? `${pId}::${mId}` : '';
           const primOpts = [
             `<option value="auto::default"${!curPrimVal ? ' selected' : ''}>auto / default</option>`,
             ...modelChoices.map(c => `<option value="${esc(c.value)}"${curPrimVal === c.value ? ' selected' : ''}>${esc(c.provName)} / ${esc(c.model)}</option>`)
           ];
           if (curPrimVal && !modelChoices.some(c => c.value === curPrimVal)) {
-            primOpts.push(`<option value="${esc(curPrimVal)}" selected>${esc(rv.provider)} / ${esc(rv.model)}</option>`);
+            primOpts.push(`<option value="${esc(curPrimVal)}" selected>${esc(pId)} / ${esc(mId)}</option>`);
           }
           const fbOpts = [
             `<option value="">-- 请选择模型 --</option>`,
@@ -4162,7 +4172,8 @@ async function refreshModelsHub() {
           const [prov, ...mParts] = sel.value.split('::');
           const mod = mParts.join('::');
           const rv = profiles[rk] || {};
-          await API.orchSaveRole({ role: rk, ...rv, provider: prov === 'auto' ? '' : prov, model: mod === 'default' ? '' : mod });
+          const prim = prov === 'auto' ? '' : `${prov}:${mod}`;
+          await API.orchSaveRole({ ...rv, key: rk, primary: prim, provider: prov === 'auto' ? '' : prov, model: mod === 'default' ? '' : mod });
           toast(`已更新 [${rv.label || rk}] 首选模型为 ${prov} / ${mod}`);
           refreshModelsHub();
         }));
@@ -4170,18 +4181,24 @@ async function refreshModelsHub() {
           const rk = sel.dataset.roleEffort;
           const rv = profiles[rk] || {};
           const eff = sel.value || '';
-          await API.orchSaveRole({ role: rk, ...rv, reasoningEffort: eff });
+          await API.orchSaveRole({ ...rv, key: rk, reasoningEffort: eff });
           toast(`已更新 [${rv.label || rk}] 思考档位为 ${eff ? effortShortLabel(eff) : '默认'}`);
           refreshModelsHub();
         }));
         $$('[data-role-pick]').forEach(b => b.addEventListener('click', () => {
           const rk = b.dataset.rolePick;
           const rv = profiles[rk] || {};
+          let pId = rv.provider || '', mId = rv.model || '';
+          if ((!pId || !mId) && rv.primary && rv.primary.includes(':')) {
+            const idx = rv.primary.indexOf(':');
+            pId = rv.primary.slice(0, idx);
+            mId = rv.primary.slice(idx + 1);
+          }
           if ($('#orch-role-name')) $('#orch-role-name').value = rk;
           if ($('#orch-role-label')) $('#orch-role-label').value = rv.label || '';
-          if ($('#orch-role-provider')) $('#orch-role-provider').value = rv.provider || '';
-          if ($('#orch-role-model')) $('#orch-role-model').value = rv.model || '';
-          if ($('#orch-role-mode')) $('#orch-role-mode').value = rv.mode || '';
+          if ($('#orch-role-provider')) $('#orch-role-provider').value = pId;
+          if ($('#orch-role-model')) $('#orch-role-model').value = mId;
+          if ($('#orch-role-mode')) $('#orch-role-mode').value = rv.mode || rv.defaultMode || '';
           if ($('#orch-role-effort')) $('#orch-role-effort').value = rv.reasoningEffort || '';
           if ($('#orch-role-sysprompt')) $('#orch-role-sysprompt').value = rv.systemPrompt || '';
           if ($('#orch-role-avoid')) $('#orch-role-avoid').value = Array.isArray(rv.avoidConditions) ? rv.avoidConditions.join('; ') : '';
@@ -4190,7 +4207,7 @@ async function refreshModelsHub() {
         }));
         const saveRoleFallbacks = async (rk, nextFbs) => {
           const rv = profiles[rk] || {};
-          await API.orchSaveRole({ role: rk, ...rv, fallbacks: nextFbs });
+          await API.orchSaveRole({ ...rv, key: rk, fallbacks: nextFbs });
           toast(`已更新角色 [${rk}] 备用容灾链`);
           refreshModelsHub();
         };
@@ -4199,10 +4216,8 @@ async function refreshModelsHub() {
           const sel = document.querySelector(`[data-role-fb-sel="${CSS.escape(rk)}"]`);
           const v = (sel?.value || '').trim();
           if (!v) { toast('请先在左侧下拉框选择一个备用模型', 'err'); return; }
-          const [p, ...rest] = v.split(':');
-          const item = rest.length ? { provider: p.trim(), model: rest.join(':').trim() } : v;
           const cur = Array.isArray((profiles[rk] || {}).fallbacks) ? [...profiles[rk].fallbacks] : [];
-          cur.push(item);
+          if (!cur.includes(v)) cur.push(v);
           await saveRoleFallbacks(rk, cur);
         }));
         $$('[data-fb-up]').forEach(b => b.addEventListener('click', async () => {
@@ -4690,6 +4705,24 @@ $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
   toast('已重置全部渠道熔断器');
   refreshModelsHub();
 });
+$('#btn-flow-swarm')?.addEventListener('click', async () => {
+  const task = ($('#flow-task')?.value || '').trim() || '请按当前项目目标执行多模块协作改造';
+  const cwd = ($('#flow-cwd')?.value || '').trim() || '.';
+  const prov = ($('#flow-provider')?.value || '').trim() || 'auto';
+  const mod = ($('#flow-model')?.value || '').trim() || 'auto';
+  const allowed = ($('#flow-allowed')?.value || '').trim() || '**/*';
+  const verify = ($('#flow-verify')?.value || '').trim() || '请运行对应单测或语法检查';
+  const expert = ($('#flow-expert-slug')?.value || '').trim() || 'engineering-senior-developer';
+  const tpl = `/swarm 请按以下三段式「编排器 + 外接协作」混编流水线推进任务（主会话仅调度与验收，苦力全走外接渠道）：
+【目标任务】${task}
+【工作目录】${cwd}
+【阶段 1 · 只读探索】由探索 worker 只读定位相关文件与调用链，输出精确改动清单。
+【阶段 2 · 外派编码】由执行 worker 调用 so_worker_execute（provider=${prov}, model=${mod}, allowedPaths=[${allowed}], verifyCommand="${verify}"）落地代码改动。
+【阶段 3 · 交叉审计与沉淀】召唤哈基米 ${expert}（so_agency_summon_expert）做独立交叉复核；收尾时在「省流账本」核对本次省流，并将关键踩坑写入 .agy/rules/rules.json。`;
+  if ($('#flow-dispatch-out')) $('#flow-dispatch-out').textContent = tpl;
+  try { await navigator.clipboard.writeText(tpl); toast('已生成三段式 /swarm 编排指令并复制到剪贴板'); }
+  catch { toast('已生成三段式 /swarm 编排指令（见下方输出框）'); }
+});
 $$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click', () => {
   const tab = btn.dataset.ltab;
   $$('#orch-ledger-tabs [data-ltab]').forEach(b => b.classList.toggle('active', b === btn));
@@ -4787,9 +4820,9 @@ $('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
         if (fbs.length >= 2) break;
         fbs.push({ provider: cand.provider, model: cand.model });
       }
-      const effort = tier === 'strong' ? (rv.reasoningEffort || 'high')
-        : tier === 'fast' ? (rv.reasoningEffort || 'low')
-        : (rv.reasoningEffort || 'medium');
+      const effort = tier === 'strong' ? 'high'
+        : tier === 'fast' ? 'low'
+        : 'medium';
       await API.orchSaveRole({
         ...rv,
         key: rk,

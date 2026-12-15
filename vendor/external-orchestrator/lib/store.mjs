@@ -436,6 +436,9 @@ export class OrchestratorStore {
         fallbacks: Array.isArray(v.fallbacks)
           ? v.fallbacks.map((x) => String(x || "").trim()).filter(Boolean)
           : (Array.isArray(b.fallbacks) ? [...b.fallbacks] : []),
+        reasoningEffort: ["none", "minimal", "low", "medium", "high", "xhigh"].includes(String(v.reasoningEffort || "").trim())
+          ? String(v.reasoningEffort).trim()
+          : (b.reasoningEffort || ""),
         builtin: BUILTIN_PROFILE_KEYS.includes(k)
       };
     }
@@ -655,6 +658,9 @@ export class OrchestratorStore {
             fallbacks: Array.isArray(v.fallbacks)
               ? v.fallbacks.map((x) => String(x || "").trim()).filter(Boolean)
               : (Array.isArray(prev.fallbacks) ? prev.fallbacks : []),
+            reasoningEffort: v.reasoningEffort !== undefined
+              ? (["none", "minimal", "low", "medium", "high", "xhigh"].includes(String(v.reasoningEffort).trim()) ? String(v.reasoningEffort).trim() : "")
+              : (prev.reasoningEffort || ""),
             builtin: BUILTIN_PROFILE_KEYS.includes(k)
           };
         }
@@ -768,6 +774,11 @@ export class OrchestratorStore {
       ? payload.fallbacks.map((x) => String(x || "").trim()).filter(Boolean)
       : (Array.isArray(prev.fallbacks) ? prev.fallbacks : []);
 
+    const validEfforts = new Set(["", "none", "minimal", "low", "medium", "high", "xhigh"]);
+    const reasoningEffort = payload.reasoningEffort !== undefined
+      ? (validEfforts.has(String(payload.reasoningEffort).trim()) ? String(payload.reasoningEffort).trim() : (prev.reasoningEffort || ""))
+      : (prev.reasoningEffort || "");
+
     cfg.routing.profiles[rawKey] = {
       label,
       description,
@@ -776,6 +787,7 @@ export class OrchestratorStore {
       avoidWhen,
       primary,
       fallbacks,
+      reasoningEffort,
       builtin: BUILTIN_PROFILE_KEYS.includes(rawKey)
     };
     if (payload.setAsDefault === true) {
