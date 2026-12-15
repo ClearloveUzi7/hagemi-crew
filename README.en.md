@@ -98,3 +98,17 @@ Switch seamlessly from the top dropdown in **Models & Collaboration**:
 
 - **GitHub Issues**: Submit bug reports or feature requests via Issues (the in-app Guide includes a 1-click Issue launcher with sanitized diagnostics).
 - **Email**: `adversity_e@proton.me`
+
+---
+
+## 🙏 Acknowledgements & Open-Source Credits
+
+**HaGemi Crew** builds upon and integrates ideas from these awesome open-source projects and community registries — huge thanks to all their authors and contributors:
+
+- **[antigravity-azure-orbit](https://github.com/A16Nights/antigravity-azure-orbit)** — Core implementation and inspiration for mounting external models into the Antigravity client menu
+- **[antigravity-external-orchestrator](https://github.com/A16Nights/antigravity-external-orchestrator)** — Multi-model external dispatch, role failover routing, and causal trace foundation
+- **[agency-agents](https://github.com/msitarzewski/agency-agents) / [agy-agency-agents](https://github.com/ClearloveUzi7/agy-agency-agents)** — Domain specialist matrix and cross-functional squad definitions
+- **[antigravity-auto-continue](https://github.com/ClearloveUzi7/antigravity-auto-continue)** — Auto-Resume, post-`/compact` resume, and Safe-Tool Auto-Confirm mechanisms
+- **[antigravity-skills](https://github.com/rmyndharis/antigravity-skills)** & **[agenticskills.io](https://agenticskills.io/skills)** — Antigravity-curated skills and multi-ecosystem Skills Market feeds
+- **[Antigravity-agy-cmd](https://github.com/zou172866/Antigravity-agy-cmd)** — CLI workflow and UX inspiration
+- **Prompt Optimizer** — Built-in prompt compilation and optimization engine
