@@ -525,7 +525,59 @@ ${rawPrompt}`;
 
         const merged = new Map();
         let lastErr = null;
-        await Promise.allSettled(queries.map(async (qItem) => {
+        const agSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const cacheFile = join(spaDir, 'ag-skills-cache.json');
+            let catalog = null;
+            if (existsSync(cacheFile)) {
+              try {
+                const c = JSON.parse(readFileSync(cacheFile, 'utf8'));
+                if (c && Array.isArray(c.skills) && (Date.now() - (c.ts || 0)) < 6 * 3600 * 1000) catalog = c.skills;
+              } catch {}
+            }
+            if (!catalog) {
+              const cr = await fetch('https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/catalog.json', {
+                headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/1.9' }
+              });
+              if (cr.ok) {
+                const cj = await cr.json();
+                if (cj && Array.isArray(cj.skills)) {
+                  catalog = cj.skills;
+                  try { writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), skills: catalog })); } catch {}
+                }
+              }
+            }
+            if (Array.isArray(catalog)) {
+              const qTokens = isDefaultHot ? [] : effectiveQ.toLowerCase().split(/\s+/).filter(Boolean);
+              const matched = isDefaultHot
+                ? catalog.slice(0, 60)
+                : catalog.filter(s => {
+                    const hay = `${s.name || ''} ${s.description || ''} ${s.category || ''} ${(s.tags || []).join(' ')}`.toLowerCase();
+                    return qTokens.every(t => hay.includes(t)) || qTokens.some(t => hay.includes(t));
+                  }).slice(0, 60);
+              for (const s of matched) {
+                const slug = s.id || s.name;
+                if (!slug || merged.has(slug)) continue;
+                merged.set(slug, {
+                  id: slug,
+                  name: s.name || slug,
+                  slug,
+                  source: 'rmyndharis/antigravity-skills',
+                  description: s.description || '',
+                  installs: null,
+                  stars: 2318,
+                  tier: 'A',
+                  eco: 'skills',
+                  category: s.category || 'general',
+                  skillPath: s.path || `skills/${slug}/SKILL.md`,
+                  url: `https://github.com/rmyndharis/antigravity-skills/tree/main/${(s.path || `skills/${slug}/SKILL.md`).replace(/\/SKILL\.md$/i, '')}`,
+                });
+              }
+            }
+          } catch {}
+        })() : Promise.resolve();
+
+        await Promise.allSettled([agSkillsPromise, ...queries.map(async (qItem) => {
           const searchUrl = `https://skills.sh/api/search?q=${encodeURIComponent(qItem)}&limit=${limit}`;
           try {
             const r = await fetch(searchUrl, { headers: { 'Accept': 'application/json', 'User-Agent': 'stitu-o-workbench/1.9' } });
@@ -556,7 +608,7 @@ ${rawPrompt}`;
           } catch (e) {
             lastErr = e.message;
           }
-        }));
+        })]);
 
         const skills = [...merged.values()].sort((a, b) => (Number(b.installs) || 0) - (Number(a.installs) || 0));
         // 命中缓存的真实简介与 Star 数先填上（不发网络）
@@ -578,7 +630,7 @@ ${rawPrompt}`;
             translatedFrom,
             skills,
             count: skills.length,
-            registry: 'agenticskills.io',
+            registry: 'multi-source',
           });
         }
         return send(502, { ok: false, error: lastErr, skills: [] });
@@ -685,6 +737,7 @@ ${rawPrompt}`;
           `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
           `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
           `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
+          `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
           `https://agenticskills.io/skills/${slug}/SKILL.md`,
         ];
         let skillMd = null;

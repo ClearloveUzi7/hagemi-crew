@@ -18,6 +18,7 @@ Simple Addition.pdf
 
 # Runtime & secrets
 runtime.json
+ag-skills-cache.json
 .env
 .env.*
 **/node_modules/
