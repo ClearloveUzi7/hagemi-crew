@@ -530,7 +530,7 @@
   .model-row:last-child { border-bottom: 0; }
   .model-row:hover { background: rgba(128,138,160,0.06); }
 
-  /* ===== 专家智囊库（可滚动网格 + 角色语义头像 + 分页加载） ===== */
+  /* ===== 哈基米智囊库（可滚动网格 + 角色语义头像 + 分页加载） ===== */
   .division-pills {
     display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
   }
@@ -2290,14 +2290,14 @@ const I18N = {
     hudAcLabel: '续跑',
     btnFuse: '熔断',
     cockpitTitle: '任务执行与监控台',
-    cockpitSub: '模型底座执行 · 专家智囊赋能 · 断点续跑与失败自动换模型重试',
+    cockpitSub: '模型底座执行 · 哈基米智囊赋能 · 断点续跑与失败自动换模型重试',
     kpiRuns: '累计派工运行',
     kpiModels: '原生模型路由池',
     kpiAc: '断点续跑保障',
     kpiRules: '生效约束规则',
     recipesTitle: '深度融合协同配方',
     recipesHint: '一键装填参数或直接真机触发跨模块协同',
-    step1Title: '任务意图与专家智囊匹配',
+    step1Title: '任务意图与哈基米智囊匹配',
     step1Hint: '从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊',
     btnMatchExpert: '匹配领域哈基米',
     btnSkipToDispatch: '跳过会诊直接派工 ↓',
@@ -2347,7 +2347,7 @@ const I18N = {
     kpiRules: 'Active Rules',
     recipesTitle: 'Deep Synergy Recipes',
     recipesHint: 'One-click load parameters or trigger cross-module workflows live',
-    step1Title: 'Task Intent & Expert Matching',
+    step1Title: 'Task Intent & HaGemi Matching',
     step1Hint: 'Auto-match best domain specialists from 442 personas & 7 teams',
     btnMatchExpert: 'Match Experts',
     btnSkipToDispatch: 'Skip to Execution ↓',
@@ -2403,7 +2403,7 @@ const PHRASE_EN_MAP = {
   '深度融合协同配方': 'Deep Synergy Recipes',
   '6 项高阶工作流': '6 Advanced Workflows',
   '一键装填参数或直接真机触发跨模块协同': 'One-click load parameters or trigger cross-module workflows live',
-  '① 失败自动换模型重试 + 哈基米会诊': '① Failure-Driven Model Escalation + Expert Consultation',
+  '① 失败自动换模型重试 + 哈基米会诊': '① Failure-Driven Model Escalation + HaGemi Consultation',
   '装填自愈演练': 'Load Auto-Heal Demo',
   '触发真排错测试': 'Run Live Troubleshoot',
   '② 高风险操作前弹窗确认': '② Semi-Autonomous Pipeline with Redline Gate',
@@ -2419,7 +2419,7 @@ const PHRASE_EN_MAP = {
   '⑥ 渠道模型一键对齐 & 因果回放': '⑥ Provider Model Sync & Causal Replay',
   '对齐原生模型': 'Sync Native Models',
   '查看因果追踪': 'View Causal Trace',
-  '任务意图与专家智囊匹配': 'Task Intent & Expert Matching',
+  '任务意图与哈基米智囊匹配': 'Task Intent & HaGemi Matching',
   '匹配领域哈基米': 'Match Experts',
   '跳过会诊直接派工 ↓': 'Skip to Execution ↓',
   '哈基米方案会诊（只读拆解）': 'Expert Read-Only Consultation',
@@ -2485,8 +2485,8 @@ const PHRASE_EN_MAP = {
   '高频快捷键与安全红线说明': 'Shortcuts & Safety Redline Reference',
   '新手教程 · 各功能上手': 'Beginner · Feature Walkthrough',
   '进阶教程 · 六维创意玩法': 'Advanced · 6-Module Synergy Plays',
-  '专家与哈基米大队智囊中枢': 'Experts & Teams Intelligence Hub',
-  '领域哈基米 (442)': 'Domain Experts (442)',
+  '哈基米与哈基米大队智囊中枢': 'HaGemi Matrix & Squad Hub',
+  '领域哈基米 (442)': 'Domain HaGemi (442)',
   '跨职能哈基米大队': 'Expert Teams',
   '+ 新建哈基米 / 团队': '+ Create Expert / Team',
   '模型翻译当前卡片': 'AI Translate Cards',
@@ -2535,7 +2535,7 @@ const PHRASE_EN_MAP = {
   '✦ 动效:开': '✦ FX:ON',
   '✦ 动效:关': '✦ FX:OFF',
   '打开模型与协作 →': 'Open Models & Collaboration →',
-  '打开哈基米与规则 →': 'Open Experts & Rules →',
+  '打开哈基米与规则 →': 'Open HaGemi & Rules →',
   '打开 Skills 市场 →': 'Open Skills Market →',
   '打开提示词优化 →': 'Open Prompt Optimization →',
   '打开执行控制台 →': 'Open Cockpit →',
@@ -2555,7 +2555,7 @@ const PHRASE_EN_MAP = {
     ['深度融合协同配方', 'Deep Synergy Recipes'],
     ['一键装填参数或直接真机触发跨模块协同', 'One-click load parameters or trigger cross-module workflows'],
     ['失败自动换模型重试', 'Failure-Driven Escalation'],
-    ['哈基米会诊', 'Expert Consultation'],
+    ['哈基米会诊', 'HaGemi Consultation'],
     ['装填自愈演练', 'Load Auto-Heal Demo'],
     ['触发真排错测试', 'Run Live Troubleshoot'],
     ['高风险操作前弹窗确认', 'Semi-Autonomous Pipeline with Redline Gate'],
@@ -2572,10 +2572,10 @@ const PHRASE_EN_MAP = {
     ['因果回放', 'Causal Replay'],
     ['对齐原生模型', 'Sync Native Models'],
     ['查看因果追踪', 'View Causal Trace'],
-    ['任务意图与专家智囊匹配', 'Task Intent & Expert Matching'],
+    ['任务意图与哈基米智囊匹配', 'Task Intent & HaGemi Matching'],
     ['匹配领域哈基米', 'Match Experts'],
     ['跳过会诊直接派工', 'Skip to Execution'],
-    ['哈基米方案会诊', 'Expert Consultation'],
+    ['哈基米方案会诊', 'HaGemi Consultation'],
     ['只读拆解', 'Read-Only'],
     ['生成哈基米方案', 'Generate Plan'],
     ['一键注入', 'Inject to'],
@@ -2600,8 +2600,8 @@ const PHRASE_EN_MAP = {
     ['刷新历史', 'Refresh History'],
     ['角色路由策略与断路器实时状态', 'Role Routing & Circuit Breakers'],
     ['刷新路由', 'Refresh Routing'],
-    ['专家与哈基米大队智囊中枢', 'Experts & Teams Hub'],
-    ['领域哈基米', 'Domain Experts'],
+    ['哈基米与哈基米大队智囊中枢', 'HaGemi Matrix & Squad'],
+    ['领域哈基米', 'Domain HaGemi'],
     ['跨职能哈基米大队', 'Expert Teams'],
     ['新建哈基米 / 团队', 'Create Expert / Team'],
     ['模型翻译当前卡片', 'AI Translate'],
@@ -2616,7 +2616,7 @@ const PHRASE_EN_MAP = {
     ['测试与审计', 'Testing & Audit'],
     ['增长运营', 'Growth'],
     ['专项顾问', 'Specialized'],
-    ['加载更多专家', 'Load More Experts'],
+    ['加载更多哈基米', 'Load More HaGemi'],
     ['还有', ''],
     ['位', 'left'],
     ['工作规范与避坑规则', 'Structured Guardrail Rules'],
@@ -2720,13 +2720,13 @@ const PHRASE_EN_MAP = {
     ['已置顶', 'Pinned'],
     ['置顶', 'Pin'],
     ['执行遇阻自动脱敏上下文、唤醒领域哈基米诊断根因，并同步挂载强推理模型重派。', 'Auto-sanitizes context on failure, summons specialists, and escalates model on retry.'],
-    ['架构专家拆解 → 执行手实现 → 审查专家复核，只读自动推进，写盘/命令停在红线审批。', 'Architect plan → Worker code → Reviewer check; auto-advances read-only, gates writes/shell.'],
+    ['架构哈基米拆解 → 执行手实现 → 审查哈基米复核，只读自动推进，写盘/命令停在红线审批。', 'Architect plan → Worker code → Reviewer check; auto-advances read-only, gates writes/shell.'],
     ['实时联动模型档位、执行进度与续跑次数，连续无进展或超预算自动熔断并暂停续跑。', 'Tracks model tier, progress & resume count; fuses loops and pauses auto-resume when tripped.'],
     ['排错解决后，零摩擦提炼约束写入项目规则库，后续同类任务自动注入避坑。', 'Distills resolved troubleshooting insights into project rules for future tasks.'],
     ['一键切换前端精修 / 大型重构 / 安全审计，同步裁剪可用能力白名单与常驻规则。', 'Switch presets to prune tool whitelist and resident rules automatically.'],
     ['一键将后台执行渠道模型同步挂载至 IDE 原生菜单，并在回放台逐步追踪执行链路。', 'Syncs provider models to IDE menu and replays cross-module causal chains.'],
     ['从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊', 'Auto-matches optimal specialists & teams from 442 personas and 7 teams'],
-    ['选定专家标识（点击上一步卡片自动填入）', 'Target Expert Slug (auto-filled on card click)'],
+    ['选定哈基米标识（点击上一步卡片自动填入）', 'Target HaGemi Slug (auto-filled on card click)'],
     ['补充上下文（留空继承 Step 01 任务）', 'Extra Context (optional, inherits Step 01)'],
     ['● 安全闸门：当前为', '● Safety Gate: Current'],
     ['只读沙箱模式（自动推进，零文件修改风险）', 'read-only sandbox (auto-advance, zero write risk)'],
@@ -2944,7 +2944,7 @@ function tickParticles() {
 resetParticles();
 tickParticles();
 
-/* ===== 符合专家角色调性的拟物/矢量职业徽章头像生成器（可合理复用角色原型） ===== */
+/* ===== 符合哈基米角色调性的拟物/矢量职业徽章头像生成器（可合理复用角色原型） ===== */
 const ROLE_ARCHETYPES = [
   {
     // 1. 架构师 / 系统设计 (蓝靛建筑蓝图徽标)
@@ -3039,7 +3039,7 @@ fetch('/api/avatars').then(r => r.json()).then(d => {
 const DOMAIN_LABELS = {
   'azure-orbit': '原生模型菜单',
   'external-orchestrator': '沙箱执行器',
-  'agy-agency-agents': '专家智囊团',
+  'agy-agency-agents': '哈基米大队',
   'auto-continue': '续跑保障器',
 };
 function domainLabel(src) { return DOMAIN_LABELS[src] || src; }
@@ -5095,7 +5095,7 @@ $('#btn-recommend').addEventListener('click', async () => {
     }).join('')}</div>`;
     $$('#flow-reco [data-pick-slug]').forEach(el => el.addEventListener('click', () => {
       $('#flow-slug').value = el.dataset.pickSlug;
-      toast('已选定专家：' + el.dataset.pickSlug);
+      toast('已选定哈基米：' + el.dataset.pickSlug);
     }));
   } catch (e) {
     $('#flow-status').className = 'tag err';
@@ -5110,16 +5110,16 @@ function attachAdviceToWorker(slug, task, text) {
   LAST_EXPERT_ADVICE = { slug, task, text };
   if (task && !$('#flow-task').value.trim()) $('#flow-task').value = task;
   $('#flow-handoff-banner').style.display = 'block';
-  $('#flow-handoff-meta').textContent = `专家=${slug} · 已注入 ${text.length} 字符诊断上下文`;
+  $('#flow-handoff-meta').textContent = `哈基米=${slug} · 已注入 ${text.length} 字符诊断上下文`;
   switchPerspective('cockpit');
   setTimeout(() => $('#flow-dispatch-card')?.scrollIntoView({ behavior: 'smooth' }), 60);
-  toast('已将专家 [' + slug + '] 方案注入 Step 03 执行台');
+  toast('已将哈基米 [' + slug + '] 方案注入 Step 03 执行台');
 }
 
 $('#btn-flow-summon').addEventListener('click', async () => {
   const slug = $('#flow-slug').value.trim();
   const task = $('#flow-summon-task').value.trim() || $('#flow-task').value.trim();
-  if (!slug) { toast('请先选择或填写专家标识', 'err'); return; }
+  if (!slug) { toast('请先选择或填写哈基米标识', 'err'); return; }
   const btn = $('#btn-flow-summon');
   btn.disabled = true;
   $('#flow-summon-status').className = 'tag ice';
@@ -5269,7 +5269,7 @@ async function applyPreset(id) {
   }
 }
 
-/* ===== 442 专家市场（全量可滑动浏览 + 语义职业头像 + 挂载会话 + 一键召唤复制剪贴板兜底） ===== */
+/* ===== 442 哈基米市场（全量可滑动浏览 + 语义职业头像 + 挂载会话 + 一键召唤复制剪贴板兜底） ===== */
 let DRAWER_EXPERT = null;
 let ALL_EXPERTS_CACHE = [];
 let DISPLAYED_EXPERT_LIMIT = 48;
@@ -5346,7 +5346,7 @@ function renderExpertCards() {
       const hit = ALL_EXPERTS_CACHE.find(x => x.slug === slug);
       if (hit) hit.enabled = nextEnabled;
       renderExpertCards();
-      toast(`专家 [${slug}] 已${nextEnabled ? '启用' : '停用'}`);
+      toast(`哈基米 [${slug}] 已${nextEnabled ? '启用' : '停用'}`);
     } catch (e) {
       toast(`启停失败：${e.message}`, 'err');
       btn.disabled = false;
@@ -5379,11 +5379,11 @@ function renderExpertCards() {
         const parsed = JSON.parse(txt);
         promptBody = parsed.prompt || parsed.text || txt;
       } catch {}
-      const clipText = `请以专家【${nm}】(${slug}) 的身份与规范为我执行当前任务：\n\n${promptBody}`;
+      const clipText = `请以哈基米【${nm}】(${slug}) 的身份与规范为我执行当前任务：\n\n${promptBody}`;
       await copyToClipboard(clipText);
-      toast(`已复制专家【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
+      toast(`已复制哈基米【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
     } catch (e) {
-      const fallback = `召唤专家 @${slug}（${nm}）：请按照该领域哈基米的最佳实践协助我处理当前任务。`;
+      const fallback = `召唤哈基米 @${slug}（${nm}）：请按照该领域哈基米的最佳实践协助我处理当前任务。`;
       await copyToClipboard(fallback);
       toast(`已复制快捷召唤语到剪贴板：@${slug}`);
     } finally {
@@ -5397,17 +5397,17 @@ function renderExpertCards() {
     await API.addRule({
       id: `expert-mount-${slug}`,
       scope: ['*'],
-      content: `[已挂载会话专家：${nm} (${slug})] 处理相关问题时优先遵循该专家的架构与审查标准。`,
+      content: `[已挂载会话哈基米：${nm} (${slug})] 处理相关问题时优先遵循该哈基米的架构与审查标准。`,
       storage: 'project',
     });
     loadRules();
-    toast(`已将专家【${nm}】挂载到「哈基米与规则 → 当前项目规则库」，后续派工自动注入！`);
+    toast(`已将哈基米【${nm}】挂载到「哈基米与规则 → 当前项目规则库」，后续派工自动注入！`);
   }));
 
   const moreBtn = $('#btn-expert-load-more');
   if (DISPLAYED_EXPERT_LIMIT < ALL_EXPERTS_CACHE.length) {
     moreBtn.style.display = 'inline-flex';
-    moreBtn.textContent = `加载更多专家（还有 ${ALL_EXPERTS_CACHE.length - DISPLAYED_EXPERT_LIMIT} 位）↓`;
+    moreBtn.textContent = `加载更多哈基米（还有 ${ALL_EXPERTS_CACHE.length - DISPLAYED_EXPERT_LIMIT} 位）↓`;
   } else {
     moreBtn.style.display = 'none';
   }
@@ -5415,7 +5415,7 @@ function renderExpertCards() {
 
 async function loadExpertsCatalog(query = '', division = '', initialLimit = 60) {
   const box = $('#expert-results');
-  box.innerHTML = '<div class="muted">正在检索专家库…</div>';
+  box.innerHTML = '<div class="muted">正在检索哈基米库…</div>';
   try {
     let effectiveQ = query;
     let list = [];
@@ -5472,7 +5472,7 @@ async function loadExpertsCatalog(query = '', division = '', initialLimit = 60) 
 
     if (!list.length) {
       $('#expert-count-badge').textContent = '0 条匹配';
-      box.innerHTML = `<pre class="term" style="grid-column:1/-1">${esc(txt || '暂无匹配专家')}</pre>`;
+      box.innerHTML = `<pre class="term" style="grid-column:1/-1">${esc(txt || '暂无匹配哈基米')}</pre>`;
       $('#btn-expert-load-more').style.display = 'none';
       return;
     }
@@ -5488,12 +5488,12 @@ $('#btn-translate-experts')?.addEventListener('click', async () => {
   const slice = ALL_EXPERTS_CACHE.slice(0, Math.min(DISPLAYED_EXPERT_LIMIT, 20));
   if (!slice.length) return;
   const model = $('#expert-ai-model')?.value || '';
-  toast(`正在调用 ${model || '默认模型'} 翻译当前专家卡片…`);
+  toast(`正在调用 ${model || '默认模型'} 翻译当前哈基米卡片…`);
   const items = slice.map(e => ({ id: e.slug || e.name, text: e.description || e.summary || e.name }));
   const res = await API.translateCards(items, model);
   Object.assign(EXPERT_CN_TRANS, res.translations || {});
   renderExpertCards();
-  toast('专家卡片中文翻译完成');
+  toast('哈基米卡片中文翻译完成');
 });
 
 $('#btn-expert-load-more').addEventListener('click', () => {
@@ -5545,7 +5545,7 @@ async function openExpertDrawer(exp) {
       ? hist.map(h => `[问] ${h.q}\n[答] ${h.a}`).join('\n\n---\n\n')
       : '// 独立会话记录将显示在此';
   }
-  $('#drawer-raw').textContent = '// 正在拉取专家完整档案…';
+  $('#drawer-raw').textContent = '// 正在拉取哈基米完整档案…';
   $('#expert-drawer').classList.add('open');
   try {
     let detail = null;
@@ -5582,7 +5582,7 @@ $('#btn-drawer-use-cockpit').addEventListener('click', () => {
   }
   $('#expert-drawer').classList.remove('open');
   switchPerspective('cockpit');
-  toast(`已指派专家 [${DRAWER_EXPERT.slug}]${boundModel ? '（模型:' + boundModel + '）' : ''}到执行控制台 Step 02`);
+  toast(`已指派哈基米 [${DRAWER_EXPERT.slug}]${boundModel ? '（模型:' + boundModel + '）' : ''}到执行控制台 Step 02`);
 });
 $('#btn-drawer-summon-clip').addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
@@ -5590,7 +5590,7 @@ $('#btn-drawer-summon-clip').addEventListener('click', async () => {
   const txt = extractText(r.result);
   let promptBody = txt;
   try { const parsed = JSON.parse(txt); promptBody = parsed.prompt || parsed.text || txt; } catch {}
-  await copyToClipboard(`请以专家【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的身份与规范执行任务：\n\n${promptBody}`);
+  await copyToClipboard(`请以哈基米【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的身份与规范执行任务：\n\n${promptBody}`);
   toast(`已复制【${DRAWER_EXPERT.name}】完整召唤提示词到剪贴板，去对话框 Ctrl+V 粘贴即可！`);
 });
 $('#btn-drawer-mount-session').addEventListener('click', async () => {
@@ -5598,7 +5598,7 @@ $('#btn-drawer-mount-session').addEventListener('click', async () => {
   await API.addRule({
     id: `expert-mount-${DRAWER_EXPERT.slug}`,
     scope: ['*'],
-    content: `[已挂载会话专家：${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})] 处理相关问题时遵循该专家方法论。`,
+    content: `[已挂载会话哈基米：${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})] 处理相关问题时遵循该哈基米方法论。`,
     storage: 'project',
   });
   loadRules();
@@ -5607,11 +5607,11 @@ $('#btn-drawer-mount-session').addEventListener('click', async () => {
 $('#btn-drawer-to-prompt')?.addEventListener('click', () => {
   if (!DRAWER_EXPERT) return;
   const rawDef = $('#drawer-raw').textContent || DRAWER_EXPERT.desc || DRAWER_EXPERT.name;
-  $('#po-raw-input').value = `基于专家【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的方法论编译任务指令：\n${rawDef.slice(0, 1200)}`;
+  $('#po-raw-input').value = `基于哈基米【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的方法论编译任务指令：\n${rawDef.slice(0, 1200)}`;
   $('#po-template').value = 'agy-expert';
   $('#expert-drawer').classList.remove('open');
   switchPerspective('prompt');
-  toast(`已将专家【${DRAWER_EXPERT.name}】档案送入提示词优化！`);
+  toast(`已将哈基米【${DRAWER_EXPERT.name}】档案送入提示词优化！`);
 });
 $('#btn-drawer-bind-model')?.addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
@@ -5637,7 +5637,7 @@ $('#btn-drawer-bind-model')?.addEventListener('click', async () => {
 $('#btn-drawer-session-send')?.addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
   const q = ($('#drawer-session-input')?.value || '').trim();
-  if (!q) { toast('请先输入对该专家的专项问题', 'err'); return; }
+  if (!q) { toast('请先输入对该哈基米的专项问题', 'err'); return; }
   const injectRules = !!$('#drawer-inject-rules')?.checked;
   const boundModel = STITU_STORE.expertModelMap[DRAWER_EXPERT.slug] || ($('#expert-ai-model')?.value || '');
   const hist = STITU_STORE.sessionsByTarget['expert:' + DRAWER_EXPERT.slug] || [];
@@ -5658,7 +5658,7 @@ $('#btn-drawer-session-send')?.addEventListener('click', async () => {
       try { const p = JSON.parse(out); out = p.output || p.text || p.response || p.prompt || out; } catch {}
     } catch {
       const r2 = await API.callTool('so_worker_generate', {
-        prompt: `[专家单独沟通 · ${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})]\n${fullTask}`,
+        prompt: `[哈基米单独沟通 · ${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})]\n${fullTask}`,
         provider: 'local-gateway',
         ...(boundModel ? { model: boundModel } : {}),
       });
@@ -5673,7 +5673,7 @@ $('#btn-drawer-session-send')?.addEventListener('click', async () => {
   }
 });
 
-/* ===== 专家子标签（领域哈基米 | 跨职能哈基米大队 | 新建自定义） + 哈基米大队完整交互 + 置顶收藏 ===== */
+/* ===== 哈基米子标签（领域哈基米 | 跨职能哈基米大队 | 新建自定义） + 哈基米大队完整交互 + 置顶收藏 ===== */
 let ALL_TEAMS_CACHE = [];
 // PINNED_TEAMS 统一由 STITU_STORE.pinnedTeams 托管
 
@@ -5937,14 +5937,14 @@ $('#btn-batch-enable-22')?.addEventListener('click', async () => {
   dispatchAction('SET_ALL_DIVISIONS', { divisions: MATRIX_22_DIVISIONS, enabled: true });
   renderMatrix22Toggles();
   if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', '', DISPLAYED_EXPERT_LIMIT);
-  toast('已全部启用 22 个专家领域（已同步后端）');
+  toast('已全部启用 22 个哈基米领域（已同步后端）');
 });
 $('#btn-batch-disable-22')?.addEventListener('click', async () => {
   await Promise.allSettled(MATRIX_22_DIVISIONS.map(d => API.expertDivisionToggle(d, false)));
   dispatchAction('SET_ALL_DIVISIONS', { divisions: MATRIX_22_DIVISIONS, enabled: false });
   renderMatrix22Toggles();
   if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', '', DISPLAYED_EXPERT_LIMIT);
-  toast('已全部停用 22 个专家领域（已同步后端）');
+  toast('已全部停用 22 个哈基米领域（已同步后端）');
 });
 $('#btn-save-matrix-provider')?.addEventListener('click', async () => {
   const providerId = ($('#matrix-provider-id')?.value || '').trim();
@@ -6994,7 +6994,7 @@ function renderCmdkItems(q) {
     { label: '快捷操作：一键对齐同步执行渠道模型到原生菜单', tag: 'SYNC', fn: () => $('#btn-sync-all-models')?.click() },
     ...PRESET_DEFS.map(p => ({ label: `工作流模式：${p.label}（${p.desc.slice(0, 18)}…）`, tag: 'MODE', fn: () => applyPreset(p.id) })),
     ...ALL_EXPERTS_CACHE.slice(0, 60).map(e => ({
-      label: `召唤专家：${e.name || e.slug}（${e.slug}）`,
+      label: `召唤哈基米：${e.name || e.slug}（${e.slug}）`,
       tag: 'EXPERT',
       fn: () => { switchPerspective('experts'); openExpertDrawer({ slug: e.slug, name: e.name || e.slug, desc: e.description || '', div: e.division || '' }); },
     })),
@@ -7454,12 +7454,12 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-toggle-lang': { t: '切换语言', d: '在中文 / 英文之间切换整个界面。' },
     'btn-toggle-fx': { t: '背景动效开关', d: '开关背景的星空 / 雪花粒子动画。电脑卡顿时可关闭。' },
     'btn-toggle-theme': { t: '深色 / 浅色主题', d: '切换深色主题与冰原护眼浅色主题。' },
-    'btn-open-cmdk': { t: '全局命令面板', d: '模糊搜索并直达各功能页、专家、技能、能力。', k: '快捷键 Ctrl+K' },
+    'btn-open-cmdk': { t: '全局命令面板', d: '模糊搜索并直达各功能页、哈基米、技能、能力。', k: '快捷键 Ctrl+K' },
     'btn-emergency-fuse': { t: '紧急熔断', d: '立即暂停自动续跑与所有派工，防止继续消耗额度。' },
 
     'btn-recipe-1': { t: '填入「自动重试」方案', d: '把"任务失败时自动换模型重试"的配置填进执行台，不立即运行。' },
     'btn-recipe-1-sim': { t: '跑一次故障演练', d: '真的触发一次失败，演示自动换模型 + 找哈基米会诊的全过程。' },
-    'btn-recipe-2': { t: '启动「拆解→执行」流程', d: '架构专家拆解任务 → 执行子任务 → 审查复核，分步推进。' },
+    'btn-recipe-2': { t: '启动「拆解→执行」流程', d: '架构哈基米拆解任务 → 执行子任务 → 审查复核，分步推进。' },
     'btn-recipe-2-gate': { t: '查看安全检查', d: '预览哪些操作会停下来等你确认（写文件 / 执行命令等）。' },
     'btn-recipe-3-check': { t: '检查防死循环', d: '读取当前健康度，确认防死循环与省额度保护是否正常。' },
     'btn-recipe-4': { t: '去保存避坑规则', d: '跳到规则区，把这次的排错经验存成避坑规则。' },
@@ -7469,10 +7469,10 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-recipe-6-trace': { t: '查看执行记录', d: '打开执行链，按步骤回看每一步做了什么。' },
 
     'btn-recommend': { t: '推荐哈基米', d: '根据任务描述，从 442 位哈基米里推荐最合适的。' },
-    'btn-direct-dispatch-jump': { t: '跳过评审直接执行', d: '不做专家评审，直接跳到执行步骤自己填参数。' },
-    'btn-flow-summon': { t: '生成哈基米方案', d: '让选定专家先做只读分析、产出方案（不改任何文件）。' },
-    'btn-flow-handoff': { t: '填入「执行」步骤', d: '把上一步的专家方案带到 Step 03 执行台。' },
-    'btn-flow-clear-handoff': { t: '清除', d: '清除已带入的专家方案。' },
+    'btn-direct-dispatch-jump': { t: '跳过评审直接执行', d: '不做哈基米评审，直接跳到执行步骤自己填参数。' },
+    'btn-flow-summon': { t: '生成哈基米方案', d: '让选定哈基米先做只读分析、产出方案（不改任何文件）。' },
+    'btn-flow-handoff': { t: '填入「执行」步骤', d: '把上一步的哈基米方案带到 Step 03 执行台。' },
+    'btn-flow-clear-handoff': { t: '清除', d: '清除已带入的哈基米方案。' },
     'btn-flow-dispatch': { t: '开始执行', d: '用当前参数真正执行任务。默认只读；edit / 全量模式会改文件或跑命令。', k: '高风险：edit / 全量模式会改动文件' },
 
     'btn-sync-all-models': { t: '同步所有模型到反重力菜单', d: '把已启用模型渠道里的全部模型一次性挂载到反重力客户端左下角菜单。' },
@@ -7484,10 +7484,10 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-refresh-routing': { t: '刷新', d: '重新拉取角色路由与熔断状态。' },
     'btn-refresh-history': { t: '刷新', d: '重新拉取执行历史。' },
 
-    'btn-translate-experts': { t: '翻译成中文', d: '把当前专家卡片的简介用模型翻译成中文。' },
-    'btn-search': { t: '搜索', d: '按关键词或描述搜索专家。' },
+    'btn-translate-experts': { t: '翻译成中文', d: '把当前哈基米卡片的简介用模型翻译成中文。' },
+    'btn-search': { t: '搜索', d: '按关键词或描述搜索哈基米。' },
     'btn-load-all-experts': { t: '加载全部 442 位', d: '一次性加载全部哈基米（数量多，稍慢）。' },
-    'btn-expert-load-more': { t: '加载更多', d: '继续加载更多专家。' },
+    'btn-expert-load-more': { t: '加载更多', d: '继续加载更多哈基米。' },
     'btn-refresh-teams': { t: '刷新', d: '重新拉取哈基米大队列表。' },
     'btn-team-exec-go': { t: '全团协作执行', d: '让整个哈基米大队按协作模式一起执行任务。' },
     'btn-team-to-cockpit': { t: '把结论填入执行步骤', d: '把团队结论带到执行控制台的执行步骤。' },
@@ -7517,18 +7517,18 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
     'btn-run': { t: '运行', d: '运行当前选中的那一个底层能力（工具）。' },
 
     'btn-close-drawer': { t: '关闭', d: '关闭这个侧边抽屉。' },
-    'btn-drawer-summon-clip': { t: '复制召唤指令', d: '复制召唤该专家的指令到剪贴板。' },
-    'btn-drawer-mount-session': { t: '挂到当前会话', d: '把该专家设为当前会话的默认专家。' },
-    'btn-drawer-to-prompt': { t: '送去优化提示词', d: '把专家档案送去提示词优化。' },
-    'btn-drawer-use-cockpit': { t: '交给执行控制台执行', d: '指派该专家到执行控制台执行任务。' }
+    'btn-drawer-summon-clip': { t: '复制召唤指令', d: '复制召唤该哈基米的指令到剪贴板。' },
+    'btn-drawer-mount-session': { t: '挂到当前会话', d: '把该哈基米设为当前会话的默认哈基米。' },
+    'btn-drawer-to-prompt': { t: '送去优化提示词', d: '把哈基米档案送去提示词优化。' },
+    'btn-drawer-use-cockpit': { t: '交给执行控制台执行', d: '指派该哈基米到执行控制台执行任务。' }
   };
   var BY_TEXT = {
     '选用': { t: '选用该模型', d: '把它作为当前使用的模型。' },
     '挂载': { t: '挂载到菜单', d: '挂到 IDE 原生模型菜单。' },
     '卸载': { t: '卸载', d: '从 IDE 原生菜单移除该模型。' },
     '⚡ 测速': { t: '渠道测速', d: '测试该渠道默认模型的连通性与往返延迟（ms）。' },
-    '一键召唤(复制)': { t: '复制召唤指令', d: '把召唤该专家/团队的指令复制到剪贴板。' },
-    '挂载会话': { t: '挂载到当前项目规则库', d: '将该专家规范写入「哈基米与规则 → 当前项目规则库」，后续派工自动注入。' },
+    '一键召唤(复制)': { t: '复制召唤指令', d: '把召唤该哈基米/团队的指令复制到剪贴板。' },
+    '挂载会话': { t: '挂载到当前项目规则库', d: '将该哈基米规范写入「哈基米与规则 → 当前项目规则库」，后续派工自动注入。' },
     '设为派工模型': { t: '选为派工用模型', d: '把它设为下一步派工执行用的模型。' },
     '置顶': { t: '置顶收藏', d: '置顶后下次排在最前面。' },
     '已置顶': { t: '已置顶', d: '点击取消置顶。' },
