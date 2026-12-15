@@ -17,7 +17,8 @@
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Antigravity" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Theme" />
-  <img src="https://img.shields.io/badge/Version-v1.9.0-3b82f6?style=flat-square" alt="Version" />
+  <a href="https://github.com/ClearloveUzi7/hagemi-crew/releases"><img src="https://img.shields.io/badge/Release-v1.9.0-3b82f6?style=flat-square" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=flat-square" alt="License: MIT" /></a>
 </p>
 
 <p align="center">
@@ -85,8 +86,28 @@
 
 ---
 
-## 🚀 快速上手与更新
+## 📦 安装与快速上手
 
+### 环境要求
+- **Google Antigravity** 桌面端 / IDE
+- **Node.js `>= 18`**
+
+### 方式一：下载发行版安装（推荐）
+1. 前往 [**Releases 发行版页面**](https://github.com/ClearloveUzi7/hagemi-crew/releases) 下载最新的 `hagemi-crew-v1.9.0.zip`；
+2. 解压到 Antigravity 插件目录：
+   - **Windows**：`%USERPROFILE%\.gemini\config\plugins\stitu-o-workbench`
+   - **macOS / Linux**：`~/.gemini/config/plugins/stitu-o-workbench`
+3. 重启 Antigravity，在插件栏或侧边栏打开 **「哈基米工作队」** 即可使用。
+
+### 方式二：从源码克隆构建
+```bash
+git clone https://github.com/ClearloveUzi7/hagemi-crew.git
+cd hagemi-crew
+node core/assemble.mjs   # 装配整合后的插件目录 ./plugin
+```
+将生成的 `plugin/` 目录复制到上述 `~/.gemini/config/plugins/stitu-o-workbench`（或直接运行 `node spa-sidecar.mjs` 本地启动调试台）。
+
+### 上手 4 步走
 1. **配置外接渠道**：进入 **「模型与协作 → 模型渠道」**，添加您的本地网关或聚合渠道 API，点击 **`⚡ 全模型测速`** 挑选低延迟模型「选用」。
 2. **一键分配路由**：切到 **「路由与容灾」**，点击 **`⚡ 一键智能分配模型`** 自动为 13 个内置角色配好主备容灾链与思考档位。
 3. **选择协作强度**：在顶部下拉框选 **`1 · 智能按需`** 或 **`4 · 无敌约束`** 即可开始省流协作。
@@ -98,6 +119,12 @@
 
 - **GitHub Issues**：欢迎在本仓库提交 Bug 报告或功能建议（插件「新手教程」内支持一键附带脱敏环境信息跳转发 Issue）。
 - **反馈邮箱**：`adversity_e@proton.me`
+
+---
+
+## 📄 开源协议（License）
+
+本项目基于 [**MIT License**](./LICENSE) 开源发布，允许自由使用、修改与二次分发（请保留原版权与许可声明）。
 
 ---
 

@@ -17,7 +17,8 @@
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Antigravity" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Theme" />
-  <img src="https://img.shields.io/badge/Version-v1.9.0-3b82f6?style=flat-square" alt="Version" />
+  <a href="https://github.com/ClearloveUzi7/hagemi-crew/releases"><img src="https://img.shields.io/badge/Release-v1.9.0-3b82f6?style=flat-square" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=flat-square" alt="License: MIT" /></a>
 </p>
 
 <p align="center">
@@ -85,8 +86,28 @@ Switch seamlessly from the top dropdown in **Models & Collaboration**:
 
 ---
 
-## 🚀 Quick Start & Updates
+## 📦 Installation & Quick Start
 
+### Prerequisites
+- **Google Antigravity** Desktop / IDE
+- **Node.js `>= 18`**
+
+### Option A: Install from GitHub Releases (Recommended)
+1. Download the latest `hagemi-crew-v1.9.0.zip` from [**GitHub Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases);
+2. Extract it to your Antigravity plugins directory:
+   - **Windows**: `%USERPROFILE%\.gemini\config\plugins\stitu-o-workbench`
+   - **macOS / Linux**: `~/.gemini/config/plugins/stitu-o-workbench`
+3. Restart Antigravity and open **HaGemi Crew** from the plugins panel.
+
+### Option B: Build from Source
+```bash
+git clone https://github.com/ClearloveUzi7/hagemi-crew.git
+cd hagemi-crew
+node core/assemble.mjs   # Assemble the ./plugin package
+```
+Copy the assembled `plugin/` directory to `~/.gemini/config/plugins/stitu-o-workbench` (or run `node spa-sidecar.mjs` to preview the console locally).
+
+### 4-Step Workflow
 1. **Add Channels**: Open **Models & Collaboration → Model Channels**, configure your gateway/API, and run **`⚡ Speed Test All Models`**.
 2. **Auto-Assign Roles**: Open **Routing & Failover** and click **`⚡ Auto-Assign Models`** to populate primary models, cross-provider fallbacks, and reasoning effort across all 13 roles.
 3. **Pick Collaboration Tier**: Select **`1 · Smart`** or **`4 · Invincible`** from the top dropdown.
@@ -98,6 +119,12 @@ Switch seamlessly from the top dropdown in **Models & Collaboration**:
 
 - **GitHub Issues**: Submit bug reports or feature requests via Issues (the in-app Guide includes a 1-click Issue launcher with sanitized diagnostics).
 - **Email**: `adversity_e@proton.me`
+
+---
+
+## 📄 License
+
+This project is open-sourced under the [**MIT License**](./LICENSE).
 
 ---
 
