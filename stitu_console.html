@@ -1002,6 +1002,7 @@
               <div style="display:flex;align-items:center;gap:12px">
                 <button class="btn primary" id="btn-flow-dispatch">开始执行 ▶</button>
                 <button class="btn ghost" id="btn-flow-swarm" title="一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制">🐝 生成编排指令</button>
+                <button class="btn ghost" id="btn-flow-distill-rule" title="将本次执行或编排结论一键提炼并写入当前项目避坑规则库 (.agy/rules/rules.json)">📌 沉淀避坑规则</button>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);cursor:pointer">
                   <input type="checkbox" id="flow-auto-heal" checked style="accent-color:var(--indigo)">
                   失败自动唤醒哈基米会诊并自愈重派（autoHeal）
@@ -2671,6 +2672,9 @@ const PHRASE_EN_MAP = {
     ["4 · 无敌约束", "4 · Invincible"],
     ["⚡ 一键智能分配模型", "⚡ Auto-Assign Models"],
     ["根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链", "Auto-assign primary & cross-provider fallback models per role based on enabled channels and latency"],
+    ["📌 沉淀避坑规则", "📌 Distill Rule"],
+    ["将本次执行或编排结论一键提炼并写入当前项目避坑规则库 (.agy/rules/rules.json)", "Distill execution or swarm findings into project guardrail rules (.agy/rules/rules.json)"],
+    ["编排协同", "Swarm Collab"],
     ["🐝 生成编排指令", "🐝 Generate Swarm Plan"],
     ["一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制", "Generate and copy a 3-stage Antigravity /swarm orchestration prompt (Explore -> Worker -> Cross-Audit)"],
     ["省流账本 · 智能额度节省分析", "Token-Saving Ledger · Smart Quota Analytics"],
@@ -4298,7 +4302,7 @@ async function refreshModelsHub() {
               const dt = s.lastAt ? new Date(s.lastAt).toLocaleString() : '-';
               return `<div style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <div><b style="font-size:12.5px">${esc(s.projectName || 'unknown')}</b> <span class="tag" style="font-size:10.5px">${esc(s.sessionId)}</span> ${s.overDelegated > 0 ? `<span class="tag err" style="font-size:10.5px">过派 ${s.overDelegated}</span>` : ''}</div>
+                  <div><b style="font-size:12.5px">${esc(s.projectName || 'unknown')}</b> <span class="tag" style="font-size:10.5px">${esc(s.sessionId)}</span> ${s.runs >= 2 ? `<span class="tag ice" style="font-size:10.5px">🐝 编排协同 (${s.runs})</span>` : ''} ${s.overDelegated > 0 ? `<span class="tag err" style="font-size:10.5px">过派 ${s.overDelegated}</span>` : ''}</div>
                   <span class="tag ok" style="font-size:11px">省主脑 ${fmtTok(s.savedMainTokens)} tok</span>
                 </div>
                 <div class="dim" style="font-size:11.5px;margin-top:4px">${esc(dt)} · 派单 <b>${s.runs}</b> 次 (成功 ${s.successRate}%) · 耗时 <b>${Math.round((s.totalDurationMs || 0) / 1000)}s</b> · 缓存 <b>${s.cacheHitRate}%</b> · 模型: <span style="font-family:var(--mono)">${esc((s.models || []).join(', ') || '-')}</span></div>
@@ -4722,6 +4726,20 @@ $('#btn-flow-swarm')?.addEventListener('click', async () => {
   if ($('#flow-dispatch-out')) $('#flow-dispatch-out').textContent = tpl;
   try { await navigator.clipboard.writeText(tpl); toast('已生成三段式 /swarm 编排指令并复制到剪贴板'); }
   catch { toast('已生成三段式 /swarm 编排指令（见下方输出框）'); }
+});
+$('#btn-flow-distill-rule')?.addEventListener('click', async () => {
+  const task = ($('#flow-task')?.value || '').trim();
+  const out = ($('#flow-dispatch-out')?.textContent || '').trim();
+  const rawSummary = [task, out.startsWith('//') ? '' : out.slice(0, 180)].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 220);
+  const content = window.prompt('确认或微调要沉淀到当前项目避坑规则库 (.agy/rules/rules.json) 的规则内容：', rawSummary || '执行任务前先明确写域白名单与自检命令，避免盲目修改无关文件。');
+  if (!content || !content.trim()) return;
+  try {
+    await API.addRule({ content: content.trim(), scope: ['*'], storage: 'project' });
+    toast('已沉淀至当前项目避坑规则库 (.agy/rules/rules.json)');
+    if (typeof refreshRules === 'function') refreshRules();
+  } catch (e) {
+    toast('沉淀失败：' + (e.message || e), 'err');
+  }
 });
 $$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click', () => {
   const tab = btn.dataset.ltab;
