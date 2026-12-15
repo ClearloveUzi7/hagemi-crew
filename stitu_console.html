@@ -1737,7 +1737,7 @@
   <section class="perspective" id="persp-guard">
     <div class="container">
       <div style="margin-bottom:14px">
-        <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">保障与因果回放中心</div>
+        <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em" data-i18n="guardTitle">保障与因果回放中心</div>
         <div class="muted">主会话断点续跑、压缩后续跑与安全工具自动确认，叠加全链路因果追踪、排错沉淀与底层能力直通</div>
       </div>
       <!-- 4.1 断点续跑与压缩恢复保障（含白名单编辑器、单会话模式与计数清零） -->
@@ -2350,6 +2350,7 @@ const I18N = {
     navGuard: '保障与回放',
     navGuide: '新手教程',
     presetDefault: '模式 · 全量默认',
+    guardTitle: '保障与因果回放中心',
     presetFrontend: '模式 · 前端精修',
     presetRefactor: '模式 · 大型重构',
     presetFix: '模式 · 快速修复',
@@ -2400,6 +2401,7 @@ const I18N = {
     navGuard: 'Guard & Replay',
     navGuide: 'Quick Guide',
     presetDefault: 'Mode · Default All',
+    guardTitle: 'Safeguards & Causal Replay Hub',
     presetFrontend: 'Mode · Frontend Polish',
     presetRefactor: 'Mode · Large Refactor',
     presetFix: 'Mode · Quick Fix',
@@ -7041,6 +7043,12 @@ async function loadSkillsProjects() {
 function formatCompactNum(n) {
   const num = Number(n);
   if (!Number.isFinite(num)) return '';
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  if (isEn) {
+    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+    if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+    return num.toLocaleString();
+  }
   if (num >= 10000) return (num / 10000).toFixed(1) + '万';
   if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
   return num.toLocaleString();
@@ -7287,15 +7295,18 @@ function renderSkillCards() {
     const faved = isFavSkill(s.slug);
     const hasProj = INSTALLED_SKILL_MAP.project.has(s.slug);
     const hasGlob = INSTALLED_SKILL_MAP.global.has(s.slug);
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
     const tr = s.tier || 'B';
     const trCls = tr === 'S' ? 'warn' : (tr === 'A' ? 'ok' : '');
+    const trLabel = isEn ? `Tier ${tr}` : `${tr}级`;
+    const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
     return `
       <div class="skill-card" data-open-slug="${esc(s.slug)}" style="cursor:pointer">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
           <div style="min-width:0;flex:1">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
               ${ghLink ? `<a href="${esc(ghLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="打开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt);text-decoration:none">${esc(s.name)} ↗</a>` : `<span title="该技能无公开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt)">${esc(s.name)}</span>`}
-              <span class="tag ${trCls}" style="font-size:10px;padding:1px 5px" title="${tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性')}">${tr}级</span>
+              <span class="tag ${trCls}" style="font-size:10px;padding:1px 5px" title="${trTitle}">${trLabel}</span>
               ${s.source === 'rmyndharis/antigravity-skills' ? '<span class="tag violet" style="font-size:10px;padding:1px 5px" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
             </div>
             <div class="agent-slug">${esc(s.source)}</div>
@@ -7321,8 +7332,8 @@ function renderSkillCards() {
                 : `<button class="btn primary" style="padding:4px 9px;font-size:11.5px" data-skill-act="session" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}">注入当前会话</button>
                    <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-cockpit="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入执行控制台</button>
                    <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-prompt="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入提示词优化</button>
-                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasProj ? 'uninstall-project' : 'project'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasProj ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasProj ? '卸载项目' : '装入项目'}</button>
-                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasGlob ? 'uninstall-global' : 'global'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasGlob ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasGlob ? '卸载全局' : '装入全局'}</button>`)}
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasProj ? 'uninstall-project' : 'project'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasProj ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasProj ? (isEn ? 'Uninstall Project' : '卸载项目') : (isEn ? 'Install to Project' : '装入项目')}</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasGlob ? 'uninstall-global' : 'global'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasGlob ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasGlob ? (isEn ? 'Uninstall Global' : '卸载全局') : (isEn ? 'Install Global' : '装入全局')}</button>`)}
         </div>
       </div>`;
   }).join('');
@@ -7512,20 +7523,21 @@ function renderAcSessions(sessions) {
   const list = (sessions || []).filter(s => !q || String(s.title || s.id || s.conversationId || '').toLowerCase().includes(q)).slice(0, 30);
   $('#ac-session-list').innerHTML = list.length
     ? list.map(s => {
+        const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
         const sid = s.id || s.conversationId || '';
         const mode = s.mode || 'default';
         return `<div style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div style="min-width:0;flex:1">
-            <b>${esc(s.title || sid || '会话')}</b>
-            <div class="dim">续跑 ${s.count || 0} 次 · 循环 ${s.loopCount || 0} 次</div>
+            <b>${esc(s.title || sid || (isEn ? 'Session' : '会话'))}</b>
+            <div class="dim">${isEn ? `Resume ${s.count || 0} · Loop ${s.loopCount || 0}` : `续跑 ${s.count || 0} 次 · 循环 ${s.loopCount || 0} 次`}</div>
           </div>
           <div style="display:flex;gap:5px;align-items:center">
             <select class="inp" style="width:auto;padding:2px 6px;font-size:11px" data-sess-mode="${esc(sid)}">
-              <option value="default" ${mode === 'default' ? 'selected' : ''}>跟随默认</option>
-              <option value="off" ${mode === 'off' ? 'selected' : ''}>关闭</option>
-              <option value="loop" ${mode === 'loop' ? 'selected' : ''}>自主循环</option>
+              <option value="default" ${mode === 'default' ? 'selected' : ''}>${isEn ? 'Follow Default' : '跟随默认'}</option>
+              <option value="off" ${mode === 'off' ? 'selected' : ''}>${isEn ? 'Off' : '关闭'}</option>
+              <option value="loop" ${mode === 'loop' ? 'selected' : ''}>${isEn ? 'Auto Loop' : '自主循环'}</option>
             </select>
-            <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-sess-reset="${esc(sid)}" title="将此会话的续跑重试与循环计数清零">清零</button>
+            <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-sess-reset="${esc(sid)}" title="${isEn ? 'Reset retry and loop counters for this session' : '将此会话的续跑重试与循环计数清零'}">${isEn ? 'Reset' : '清零'}</button>
           </div>
         </div>`;
       }).join('')
