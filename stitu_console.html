@@ -242,6 +242,9 @@
   }
   .view-tab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.85; }
   .view-tab.active svg { stroke: var(--indigo); }
+  /* 二级导航栏加大突出（模型挂载 + 调度引擎 全功能子标签） */
+  #models-subtabs { padding: 7px 9px; gap: 8px; border-color: rgba(99, 102, 241, 0.42); box-shadow: 0 4px 20px rgba(99, 102, 241, 0.14); }
+  #models-subtabs .view-tab { padding: 10px 18px; font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; }
 
   .hud-metrics { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
   .hud-chip {
@@ -1047,6 +1050,7 @@
       </div>
 
       <!-- 模型挂载 + 调度引擎 全功能子标签导航 -->
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12.5px;font-weight:600;color:var(--accent,#a5b4fc)"><span>🧭 核心功能导航</span><span class="dim" style="font-weight:400">点击下方大页签切换：原生模型列表 · 模型渠道 · 路由与容灾 · 省流账本 · 在线试跑 · 执行监控</span></div>
       <div class="view-tabs" id="models-subtabs" style="margin-bottom:14px;flex-wrap:wrap">
         <button class="view-tab active" data-msub="native">反重力原生模型列表</button>
         <button class="view-tab" data-msub="providers">模型渠道</button>
@@ -1170,7 +1174,7 @@
             <input type="text" id="orch-role-label" placeholder="中文别名" style="width:120px;padding:5px 8px;font-size:12px" />
             <input type="text" id="orch-role-provider" placeholder="主渠道 ID（如 local-gateway）" style="width:145px;padding:5px 8px;font-size:12px" />
             <input type="text" id="orch-role-model" placeholder="主模型 ID（如 cn/deepseek-v4.1-flash）" style="flex:1;min-width:170px;padding:5px 8px;font-size:12px" />
-            <select class="inp" id="orch-role-mode" style="width:110px;padding:4px 6px;font-size:12px"><option value="">继承默认权限</option><option value="readonly">readonly</option><option value="edit">edit</option><option value="full">full</option></select>
+            <select class="inp" id="orch-role-mode" style="width:155px;padding:4px 6px;font-size:12px"><option value="">继承默认权限</option><option value="readonly">只读分析 (readonly)</option><option value="edit">读写文件 (edit)</option><option value="full">全权限含终端 (full)</option></select>
             <select class="inp" id="orch-role-effort" style="width:128px;padding:4px 6px;font-size:12px"><option value="">默认思考档位</option><option value="none">关闭思考 (none)</option><option value="minimal">极简思考 (minimal)</option><option value="low">低档思考 (low)</option><option value="medium">中档思考 (medium)</option><option value="high">高档思考 (high)</option><option value="xhigh">超高思考 (xhigh)</option></select>
             <button class="btn primary" style="padding:5px 12px;font-size:12px" id="btn-orch-save-role">保存角色路由</button>
           </div>
@@ -2563,6 +2567,11 @@ const PHRASE_EN_MAP = {
 
   // 递归翻译所有文本节点与占位符（支持节点内部多段中文替换、长描述与未收录短语自动回退翻译）
   const WORD_MAP = [
+    ["🧭 核心功能导航", "🧭 Core Navigation"],
+    ["点击下方大页签切换：原生模型列表 · 模型渠道 · 路由与容灾 · 省流账本 · 在线试跑 · 执行监控", "Switch tabs below: Native List · Channels · Routing & Failover · Token Ledger · Test Run · Monitor"],
+    ["只读分析 (readonly)", "Read-Only (readonly)"],
+    ["读写文件 (edit)", "Edit Files (edit)"],
+    ["全权限含终端 (full)", "Full + Shell (full)"],
     ["支持 442 位哈基米与 7 大跨职能团队检索、一键复制召唤指令、挂载到「项目规则库」自动注入，也可自建专属哈基米或避坑规则。", "Search 442 HaGemi specialists & 7 squads, copy summon commands, mount to Project Rules, or create custom specialists/rules."],
     ["内置交互式提示词优化器与 Gemini / 反重力专属模板，支持双栏对比试跑，并可一键装载到执行控制台或沉淀为避坑规则。", "Built-in interactive optimizer with Gemini & Antigravity presets, side-by-side A/B sandbox, and 1-click export to Cockpit or Rules."],
     ["先匹配哈基米只读拆解，再交给外接渠道沙箱执行。开启 autoHeal 后，失败自动唤醒哈基米诊断并切换备用模型重派。", "Match HaGemi read-only breakdown first, then dispatch to sandbox. With autoHeal ON, failures auto-summon HaGemi diagnosis and escalate to backup models."],
