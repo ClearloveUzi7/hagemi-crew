@@ -1026,7 +1026,13 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn ghost" id="btn-orch-master-toggle" title="一键开启或暂停外部模型调度总开关">调度总开关：检测中…</button>
-          <button class="btn ghost" id="btn-orch-reinforce-toggle" title="点击切换协作提醒策略：智能按需（复杂任务触发）→ 每轮强制 → 已关闭">协作提醒：检测中…</button>
+          <select class="inp" id="sel-orch-reinforce-mode" style="width:auto;min-width:170px;font-weight:600" title="选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束">
+            <option value="off">○ 0 · 协作关闭</option>
+            <option value="smart">● 1 · 智能按需</option>
+            <option value="always">● 2 · 每轮强制</option>
+            <option value="dual">● 3 · 双轨交叉</option>
+            <option value="invincible">⚡ 4 · 无敌约束</option>
+          </select>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
           <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
         </div>
@@ -1953,6 +1959,12 @@
             <div class="muted">内置断点续跑、压缩后续跑与安全工具「自动确认」拦截；支持按 traceId 回放执行链路，顶部可随时切场景模式或按红色「熔断」急停。</div>
             <div><button class="btn ghost" onclick="switchPerspective('guard')">打开保障与回放 →</button></div>
           </div>
+
+          <div class="guide-card" style="grid-column: 1 / -1;">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">五档协作强度：从智能按需到无敌约束</b></div>
+            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('models')">前往切换协作强度 →</button></div>
+          </div>
         </div>
       </div>
 
@@ -2605,6 +2617,25 @@ const PHRASE_EN_MAP = {
     ["● 协作提醒：每轮强制", "● Collab Hint: Always"],
     ["○ 协作提醒：已关闭", "○ Collab Hint: OFF"],
     ["点击切换协作提醒策略：智能按需（复杂任务触发）→ 每轮强制 → 已关闭", "Cycle collaboration reminder mode: Smart (complex tasks) -> Always -> OFF"],
+    ["选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束", "Select collaboration reminder intensity: 0 OFF / 1 Smart / 2 Always / 3 Dual-Track / 4 Invincible"],
+    ["○ 0 · 协作关闭", "○ 0 · Collab OFF"],
+    ["● 1 · 智能按需", "● 1 · Smart"],
+    ["● 2 · 每轮强制", "● 2 · Always"],
+    ["● 3 · 双轨交叉", "● 3 · Dual-Track"],
+    ["⚡ 4 · 无敌约束", "⚡ 4 · Invincible"],
+    ["五档协作强度：从智能按需到无敌约束", "5-Tier Collaboration Intensity: Smart to Invincible"],
+    ["前往切换协作强度 →", "Switch Collaboration Tier →"],
+    ["在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：", "Switch PreInvocation auto-dispatch intensity in Models & Collaboration: "],
+    ["（全由主脑决定）→ ", " (Main model decides) → "],
+    ["（仅复杂任务提示，默认）→ ", " (Complex tasks only, default) → "],
+    ["（每轮至少拆一步外派执行）→ ", " (Dispatch >=1 step per turn) → "],
+    ["（外派执行后再派异构模型或哈基米交叉审计）→ ", " (Execute + cross-model/HaGemi audit) → "],
+    ["（禁止主脑包办重活，全量外派并仅由主会话验收）。", " (Main model only coordinates & verifies; all heavy work dispatched)."],
+    ["0 · 协作关闭", "0 · Collab OFF"],
+    ["1 · 智能按需", "1 · Smart"],
+    ["2 · 每轮强制", "2 · Always"],
+    ["3 · 双轨交叉", "3 · Dual-Track"],
+    ["4 · 无敌约束", "4 · Invincible"],
     ["● 调度总开关：已开启", "● Routing Master Switch: ON"],
     ["● 调度总开关：已暂停", "● Routing Master Switch: OFF"],
     ["● 派单提醒强化：已开启", "● Dispatch Reminder Boost: ON"],
@@ -3894,20 +3925,18 @@ async function refreshModelsHub() {
         mBtn.textContent = ost.masterEnabled ? '● 调度总开关：已开启' : '○ 调度总开关：已暂停';
         mBtn.className = 'btn ' + (ost.masterEnabled ? 'ok' : 'err');
       }
-      const rBtn = $('#btn-orch-reinforce-toggle');
-      if (rBtn) {
-        const mode = ['off', 'smart', 'always'].includes(ost.config?.worker?.reinforceMode)
+      const rSel = $('#sel-orch-reinforce-mode');
+      if (rSel) {
+        const valid = ['off', 'smart', 'always', 'dual', 'invincible'];
+        const mode = valid.includes(ost.config?.worker?.reinforceMode)
           ? ost.config.worker.reinforceMode
           : (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
-        rBtn.dataset.mode = mode;
-        rBtn.dataset.enabled = mode !== 'off' ? '1' : '0';
-        const labels = {
-          smart: '● 协作提醒：智能按需',
-          always: '● 协作提醒：每轮强制',
-          off: '○ 协作提醒：已关闭',
-        };
-        rBtn.textContent = labels[mode];
-        rBtn.className = 'btn ' + (mode === 'smart' ? 'ok' : mode === 'always' ? 'warn' : 'err');
+        rSel.value = mode;
+        rSel.dataset.mode = mode;
+        rSel.style.borderColor = mode === 'off' ? 'rgba(220,38,38,0.55)'
+          : mode === 'smart' ? 'rgba(5,150,105,0.55)'
+          : mode === 'invincible' ? 'rgba(139,92,246,0.65)'
+          : 'rgba(245,158,11,0.55)';
       }
       // 回填执行手沙箱、步数与断路器配置
       const wk = ost.config?.worker || {};
@@ -4527,19 +4556,20 @@ $('#btn-orch-clear-archived')?.addEventListener('click', async () => {
   toast('已清空归档箱');
   refreshModelsHub();
 });
-$('#btn-orch-reinforce-toggle')?.addEventListener('click', async () => {
-  const cur = $('#btn-orch-reinforce-toggle')?.dataset.mode || 'smart';
-  const next = cur === 'smart' ? 'always' : cur === 'always' ? 'off' : 'smart';
+$('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
+  const next = e.target.value || 'smart';
   const res = await API.orchReinforce(next);
   if (!res || !res.reinforceMode) {
-    toast('后端进程尚未加载新版三态接口：请重启 Antigravity（或停用再启用插件）后生效', 'err');
+    toast('后端进程尚未加载新版接口：请重启 Antigravity 后生效', 'err');
     refreshModelsHub();
     return;
   }
   const msgMap = {
-    smart: '协作提醒已切换为：智能按需（复杂任务自动触发）',
-    always: '协作提醒已切换为：每轮强制提醒',
-    off: '已关闭协作派单提醒',
+    off: '协作强度：0 · 已关闭',
+    smart: '协作强度：1 · 智能按需（复杂任务自动触发）',
+    always: '协作强度：2 · 每轮强制（每轮至少外派一步）',
+    dual: '协作强度：3 · 双轨交叉（外派执行 + 异构交叉审计）',
+    invincible: '协作强度：4 · 无敌约束（主脑只调度验收，重活全量外派）',
   };
   toast(msgMap[res.reinforceMode] || msgMap[next]);
   refreshModelsHub();
