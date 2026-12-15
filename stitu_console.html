@@ -7632,6 +7632,20 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
     const imp = document.getElementById('btn-hud-import-cfg');
     if (exp) exp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-export-config')?.click(); });
     if (imp) imp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-import-config')?.click(); });
+
+    const backBtn = document.getElementById('btn-skills-back-top');
+    const ps = document.getElementById('persp-skills');
+    if (backBtn && ps) {
+      const syncBackTop = () => {
+        const inSkills = ps.classList.contains('active');
+        backBtn.style.display = (inSkills && ps.scrollTop > 120) ? 'inline-flex' : 'none';
+      };
+      ps.addEventListener('scroll', syncBackTop, { passive: true });
+      document.querySelectorAll('[data-perspective]').forEach(t => t.addEventListener('click', () => setTimeout(syncBackTop, 80)));
+      backBtn.addEventListener('click', () => {
+        ps.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
   });
 })();
 </script>
