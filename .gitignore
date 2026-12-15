@@ -24,3 +24,12 @@ ag-skills-cache.json
 **/node_modules/
 **/.DS_Store
 Thumbs.db
+
+# Docs, change logs, ADRs & local agent rules (keep local, exclude from GitHub)
+docs/
+decisions/
+ADR.md
+P1.8-spike.md
+agy-docs-bundle.txt
+AGENTS.md
+.agents/
