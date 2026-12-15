@@ -3487,8 +3487,9 @@ async function refreshModelsHub() {
       $$('[data-ping-prov]').forEach(b => b.addEventListener('click', () => window.runProviderModelDiagnostics(b.dataset.pingProv, b)));
       $$('[data-mount-to-ide]').forEach(b => b.addEventListener('click', async () => {
         const mid = b.dataset.mountToIde;
-        await API.callTool('so_orbit_mount_models', { models: [mid] });
-        toast('已挂载 ' + mid + ' 到 IDE 原生菜单');
+        const pid = b.dataset.mountPid || $('#flow-provider')?.value || 'local-gateway';
+        await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [mid] });
+        toast('已挂载 ' + mid + ' 到反重力客户端左下角菜单');
         refreshModelsHub();
       }));
       $$('[data-pick-exec]').forEach(b => b.addEventListener('click', () => {
@@ -4479,10 +4480,12 @@ $('#btn-orch-modal-select-all')?.addEventListener('click', () => {
 $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
   const sel = [...window._ORCH_MODAL_SELECTED];
   if (!sel.length) { toast('请先勾选要挂载的模型', 'err'); return; }
+  const pid = window._ORCH_MODAL_PID || ($('#orch-new-id')?.value || '').trim();
+  if (!pid) { toast('请先填写或保存渠道 ID', 'err'); return; }
   const btn = $('#btn-orch-modal-mount-selected');
   btn.disabled = true;
   try {
-    await API.callTool('so_orbit_mount_models', { models: sel });
+    await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: sel });
     toast(`已挂载 ${sel.length} 个模型到反重力客户端左下角菜单`);
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
     window.renderOrchModalChips();
@@ -4501,7 +4504,7 @@ $('#btn-orch-modal-unmount-selected')?.addEventListener('click', async () => {
   try {
     for (const m of sel) {
       const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm => nm?._orbitProviderId === pid && nm?.externalModelName === m);
-      const mid = matched?.model || matched?.modelId || m;
+      const mid = matched?.name || matched?.model || matched?.modelId || m;
       await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
     }
     toast(`已从客户端卸载 ${sel.length} 个模型`);
@@ -4907,7 +4910,8 @@ $('#btn-check-patch')?.addEventListener('click', async () => {
 $('#btn-mount-model').addEventListener('click', async () => {
   const m = $('#mount-model-input').value.trim();
   if (!m) return;
-  await API.callTool('so_orbit_mount_models', { models: [m] });
+  const pid = $('#flow-provider')?.value || 'local-gateway';
+  await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [m] });
   toast('已挂载模型: ' + m);
   refreshModelsHub();
 });
