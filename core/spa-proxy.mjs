@@ -536,15 +536,21 @@ ${rawPrompt}`;
               } catch {}
             }
             if (!catalog) {
-              const cr = await fetch('https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/catalog.json', {
-                headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/1.9' }
-              });
-              if (cr.ok) {
-                const cj = await cr.json();
-                if (cj && Array.isArray(cj.skills)) {
-                  catalog = cj.skills;
-                  try { writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), skills: catalog })); } catch {}
-                }
+              for (const cu of [
+                'https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/catalog.json',
+                'https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/catalog.json'
+              ]) {
+                try {
+                  const cr = await fetch(cu, { headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/1.9' } });
+                  if (cr.ok) {
+                    const cj = await cr.json();
+                    if (cj && Array.isArray(cj.skills)) {
+                      catalog = cj.skills;
+                      try { writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), skills: catalog })); } catch {}
+                      break;
+                    }
+                  }
+                } catch {}
               }
             }
             if (Array.isArray(catalog)) {
@@ -737,6 +743,7 @@ ${rawPrompt}`;
           `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
           `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
           `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
+          `https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/skills/${slug}/SKILL.md`,
           `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
           `https://agenticskills.io/skills/${slug}/SKILL.md`,
         ];
