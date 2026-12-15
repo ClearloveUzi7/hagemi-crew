@@ -1669,6 +1669,18 @@ ${rawPrompt}`;
           return send(502, { error: { message: e.message } });
         }
       }
+      // GET /api/agency/eval-index — 返回本地 vendor/agy-agency-agents/assets/eval-index.json 的 442 位哈基米行为纪律测评分数
+      if (path === '/api/agency/eval-index') {
+        if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
+        const evalFile = join(spaDir, 'vendor', 'agy-agency-agents', 'assets', 'eval-index.json');
+        if (!existsSync(evalFile)) return send(200, { ok: true, entries: {} });
+        try {
+          const data = JSON.parse(readFileSync(evalFile, 'utf8'));
+          return send(200, { ok: true, entries: data.entries || {} });
+        } catch (e) {
+          return send(500, { ok: false, error: e.message, entries: {} });
+        }
+      }
       if (agencySub) {
         const qs = url.includes('?') ? url.slice(url.indexOf('?')) : '';
         try {
@@ -1684,18 +1696,6 @@ ${rawPrompt}`;
           return send(r.status, data);
         } catch (e) {
           return send(502, { error: `agency studio unreachable at ${AGENCY_BASE}: ${e.message}`, hint: '启动 agy-agency-agents 的 studio sidecar（node sidecars/studio/server.mjs）后重试' });
-        }
-      }
-      // GET /api/agency/eval-index — 返回本地 vendor/agy-agency-agents/assets/eval-index.json 的 442 位哈基米行为纪律测评分数
-      if (path === '/api/agency/eval-index') {
-        if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
-        const evalFile = join(spaDir, 'vendor', 'agy-agency-agents', 'assets', 'eval-index.json');
-        if (!existsSync(evalFile)) return send(200, { ok: true, entries: {} });
-        try {
-          const data = JSON.parse(readFileSync(evalFile, 'utf8'));
-          return send(200, { ok: true, entries: data.entries || {} });
-        } catch (e) {
-          return send(500, { ok: false, error: e.message, entries: {} });
         }
       }
       // POST /api/system/open-url — 使用系统默认浏览器或邮件客户端打开安全外链
