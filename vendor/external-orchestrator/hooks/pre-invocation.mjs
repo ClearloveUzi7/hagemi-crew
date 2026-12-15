@@ -108,19 +108,19 @@ async function main() {
     let msg = "";
     if (mode === "invincible") {
       msg =
-        `[哈基米工作队 · 无敌约束（主脑只调度）] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+        `[哈基米工程队 · 无敌约束（主脑只调度）] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
         `除纯确认/问答外，禁止主模型直接大段写代码或包办分析！必须先由哈基米定方案，再将编码、检索、文档与脚本生成全部通过 so_worker_execute / so_worker_generate 派发给外接渠道执行，主会话只负责调度协调与最终抽查验收。`;
     } else if (mode === "dual") {
       msg =
-        `[哈基米工作队 · 双轨交叉协作] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+        `[哈基米工程队 · 双轨交叉协作] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
         `本轮涉及代码、配置或方案改动时，必须至少拆出一步调用 so_worker_execute / so_worker_generate 派发执行，完成后再派另一路异构模型或 so_agency_summon_expert 进行独立交叉审计。`;
     } else if (mode === "always") {
       msg =
-        `[哈基米工作队 · 每轮强制协作] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+        `[哈基米工程队 · 每轮强制协作] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
         `只要本轮涉及读代码、改文件、写脚本或生成方案，必须至少拆出一步调用 so_worker_execute / so_worker_generate 派发给外接渠道执行或交叉复核，不得全部由主模型包办。`;
     } else {
       msg =
-        `[哈基米工作队 · 智能协作提醒] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+        `[哈基米工程队 · 智能协作提醒] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
         `涉及多文件修改、代码重构、日志排查、安全/质量审计或长文本生成时，优先调用 so_worker_execute / so_worker_generate 派发外接模型或 so_agency_summon_expert 协同，再由主会话抽查验收。`;
     }
 
