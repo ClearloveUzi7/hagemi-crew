@@ -1670,9 +1670,255 @@ export class OrchestratorStore {
       ? Math.round((totals.cachedTokensTotal / totals.promptTokens) * 1000) / 10
       : 0;
 
+    // 将 cwd 归一化为「项目路径 + 项目名」，缺省统一落到 unknown
+    const pickProjectPath = (raw) => String(raw || "").trim() || "unknown";
+    const pickProjectName = (p) => {
+      if (p === "unknown") return "unknown";
+      const seg = p.replace(/[\\\\/]+$/, "").split(/[\\\\/]/).filter(Boolean);
+      return seg.length ? seg[seg.length - 1] : p;
+    };
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const round4 = (n) => Math.round(n * 10000) / 10000;
+
+    const byProjectMap = new Map();
+
+    for (const r of runs) {
+      const status = String(r.status || "");
+      const projectPath = pickProjectPath(r.cwd);
+      const pTok = Number(r.usage?.promptTokens || 0);
+      const cTok = Number(r.usage?.completionTokens || 0);
+      const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
+      const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+
+      const pid = String(r.providerId || "unknown");
+      const prov = providerMap.get(pid);
+      const pricing = normalizePricing(prov?.pricing);
+      const cachedPrice = pricing.cachedInputPer1M ?? pricing.inputPer1M;
+      const runCost = ((pTok - cachedTok) / 1e6) * pricing.inputPer1M
+        + (cachedTok / 1e6) * cachedPrice
+        + (cTok / 1e6) * pricing.outputPer1M;
+      const isUSD = pricing.currency === "USD";
+
+      if (!byProjectMap.has(projectPath)) {
+        byProjectMap.set(projectPath, {
+          projectPath,
+          projectName: pickProjectName(projectPath),
+          runs: 0,
+          completed: 0,
+          failed: 0,
+          overDelegated: 0,
+          totalDurationMs: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+          cachedTokens: 0,
+          savedMainTokens: 0,
+          costCNY: 0,
+          costUSD: 0
+        });
+      }
+      const proj = byProjectMap.get(projectPath);
+      proj.runs++;
+      if (status === "completed") proj.completed++;
+      else if (status === "failed" || status === "error") proj.failed++;
+      if (r.overDelegated) proj.overDelegated++;
+      proj.totalDurationMs += Number(r.durationMs || 0);
+      proj.promptTokens += pTok;
+      proj.completionTokens += cTok;
+      proj.totalTokens += tTok;
+      proj.cachedTokens += cachedTok;
+      proj.savedMainTokens += Math.round(tTok * 0.75);
+      if (isUSD) proj.costUSD += runCost;
+      else proj.costCNY += runCost;
+    }
+
+    const byProject = Array.from(byProjectMap.values())
+      .map((p) => ({
+        projectPath: p.projectPath,
+        projectName: p.projectName,
+        runs: p.runs,
+        completed: p.completed,
+        failed: p.failed,
+        overDelegated: p.overDelegated,
+        totalDurationMs: p.totalDurationMs,
+        promptTokens: p.promptTokens,
+        completionTokens: p.completionTokens,
+        totalTokens: p.totalTokens,
+        cachedTokens: p.cachedTokens,
+        savedMainTokens: p.savedMainTokens,
+        savedSharePct: totals.totalTokens > 0
+          ? round2((p.totalTokens / totals.totalTokens) * 100)
+          : 0,
+        cacheHitRate: p.promptTokens > 0
+          ? round2((p.cachedTokens / p.promptTokens) * 100)
+          : 0,
+        successRate: p.runs > 0
+          ? round2((p.completed / p.runs) * 100)
+          : 0,
+        estimatedCostCNY: round4(p.costCNY),
+        estimatedCostUSD: round4(p.costUSD)
+      }))
+      .sort((a, b) => b.savedMainTokens - a.savedMainTokens);
+
+    // ---- bySession：显式会话 ID 优先；无 ID 时按「同 cwd + 相邻运行时间差 <= 30 分钟」自动聚合 ----
+    const SESSION_GAP_MS = 30 * 60 * 1000;
+    const sessionMap = new Map();
+
+    const ensureSession = (key, projectPath, at) => {
+      if (!sessionMap.has(key)) {
+        sessionMap.set(key, {
+          sessionId: key,
+          projectPath,
+          projectName: pickProjectName(projectPath),
+          startedAt: at,
+          lastAt: at,
+          runs: 0,
+          completed: 0,
+          failed: 0,
+          overDelegated: 0,
+          modelSet: new Set(),
+          profileSet: new Set(),
+          totalDurationMs: 0,
+          totalTokens: 0,
+          cachedTokens: 0,
+          savedMainTokens: 0,
+          promptTokens: 0
+        });
+      }
+      const s = sessionMap.get(key);
+      if (at < s.startedAt) s.startedAt = at;
+      if (at > s.lastAt) s.lastAt = at;
+      return s;
+    };
+
+    // 先处理带显式会话 ID 的运行，再按时间顺序为无 ID 的运行建立隐式会话
+    const explicitRuns = [];
+    const implicitRuns = [];
+    for (const r of runs) {
+      const explicitId = String(r.conversationId || r.sessionId || r.resumedFrom || "").trim();
+      if (explicitId) explicitRuns.push({ r, explicitId });
+      else implicitRuns.push(r);
+    }
+    implicitRuns.sort((a, b) => Number(a.startedAt || 0) - Number(b.startedAt || 0));
+
+    const accumulateSession = (s, r, status, pTok, tTok, cachedTok) => {
+      s.runs++;
+      if (status === "completed") s.completed++;
+      else if (status === "failed" || status === "error") s.failed++;
+      if (r.overDelegated) s.overDelegated++;
+      const model = String(r.model || "").trim();
+      if (model) s.modelSet.add(model);
+      const profile = String(r.profile || "").trim();
+      if (profile) s.profileSet.add(profile);
+      s.totalDurationMs += Number(r.durationMs || 0);
+      s.totalTokens += tTok;
+      s.cachedTokens += cachedTok;
+      s.promptTokens += pTok;
+      s.savedMainTokens += Math.round(tTok * 0.75);
+    };
+
+    for (const { r, explicitId } of explicitRuns) {
+      const status = String(r.status || "");
+      const pTok = Number(r.usage?.promptTokens || 0);
+      const cTok = Number(r.usage?.completionTokens || 0);
+      const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
+      const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+      const at = Number(r.startedAt || r.finishedAt || 0) || 0;
+      const s = ensureSession(explicitId, pickProjectPath(r.cwd), at);
+      accumulateSession(s, r, status, pTok, tTok, cachedTok);
+    }
+
+    // 隐式会话：同 cwd 下按时间排序，相邻间隔 <= 30 分钟即视为同一协作会话
+    const implicitTailByCwd = new Map(); // cwd -> { key, lastAt }
+    let implicitIdx = 0;
+    for (const r of implicitRuns) {
+      const status = String(r.status || "");
+      const pTok = Number(r.usage?.promptTokens || 0);
+      const cTok = Number(r.usage?.completionTokens || 0);
+      const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
+      const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+      const at = Number(r.startedAt || r.finishedAt || 0) || 0;
+      const projectPath = pickProjectPath(r.cwd);
+      const tail = implicitTailByCwd.get(projectPath);
+      let key;
+      if (tail && Math.abs(at - tail.lastAt) <= SESSION_GAP_MS) {
+        key = tail.key;
+        tail.lastAt = Math.max(tail.lastAt, at);
+      } else {
+        key = `sess_${implicitIdx++}`;
+        implicitTailByCwd.set(projectPath, { key, lastAt: at });
+      }
+      const s = ensureSession(key, projectPath, at);
+      accumulateSession(s, r, status, pTok, tTok, cachedTok);
+    }
+
+    const bySession = Array.from(sessionMap.values())
+      .map((s) => ({
+        sessionId: s.sessionId,
+        projectPath: s.projectPath,
+        projectName: s.projectName,
+        startedAt: s.startedAt,
+        lastAt: s.lastAt,
+        runs: s.runs,
+        completed: s.completed,
+        failed: s.failed,
+        overDelegated: s.overDelegated,
+        models: Array.from(s.modelSet).slice(0, 3),
+        profiles: Array.from(s.profileSet),
+        totalDurationMs: s.totalDurationMs,
+        totalTokens: s.totalTokens,
+        cachedTokens: s.cachedTokens,
+        savedMainTokens: s.savedMainTokens,
+        successRate: s.runs > 0 ? round2((s.completed / s.runs) * 100) : 0,
+        cacheHitRate: s.promptTokens > 0 ? round2((s.cachedTokens / s.promptTokens) * 100) : 0
+      }))
+      .sort((a, b) => b.lastAt - a.lastAt)
+      .slice(0, 50);
+
+    // ---- insights：2-4 条中文诊断建议 ----
+    const insights = [];
+
+    if (byProject.length > 0) {
+      const topProject = byProject[0];
+      insights.push({
+        level: "good",
+        title: `最省流项目：${topProject.projectName}`,
+        detail: `项目 ${topProject.projectPath} 累计替主脑卸载 ${topProject.savedMainTokens} tokens，缓存命中率 ${topProject.cacheHitRate}%，共 ${topProject.runs} 次委派（成功率 ${topProject.successRate}%）。`
+      });
+    }
+
+    if (channels.length > 0) {
+      const bySuccess = [...channels].sort((a, b) => b.successRate - a.successRate || b.runs - a.runs)[0];
+      insights.push({
+        level: "good",
+        title: `高稳渠道模型：${bySuccess.model || "unknown"}`,
+        detail: `渠道 ${bySuccess.providerName}（${bySuccess.model}）成功率最高，达 ${bySuccess.successRate}%（${bySuccess.completed}/${bySuccess.runs} 次成功），缓存命中率 ${bySuccess.cacheHitRate}%${bySuccess.currency === "USD" ? `，累计成本 $${bySuccess.estimatedCost}` : `，累计成本 ¥${bySuccess.estimatedCost}`}。`
+      });
+    }
+
+    const failRatePct = totals.totalRuns > 0
+      ? Math.round((totals.failedRuns / totals.totalRuns) * 1000) / 10
+      : 0;
+    if (totals.overDelegatedRuns > 0 || failRatePct > 25) {
+      insights.push({
+        level: "warn",
+        title: totals.overDelegatedRuns > 0 ? "存在过度派单" : "失败率偏高",
+        detail: `${totals.overDelegatedRuns > 0 ? `有 ${totals.overDelegatedRuns} 次运行被判定为过度派单，建议合并小任务或直接由主脑处理；` : ""}整体失败率 ${failRatePct}%${failRatePct > 25 ? "，建议切换到稳定性更高（high）的渠道模型或检查网络/密钥配置" : ""}。`
+      });
+    }
+
+    insights.push({
+      level: "info",
+      title: "整体省流效率评级",
+      detail: `累计替主脑卸载 ${totals.estimatedSavedMainTokens} tokens，缓存命中率 ${totals.cacheHitRate}%，失败率 ${failRatePct}%，估算成本 ¥${totals.estimatedCostCNY} / $${totals.estimatedCostUSD}。`
+    });
+
     return {
       totals,
       channels,
+      byProject,
+      bySession,
+      insights,
       generatedAt: Date.now()
     };
   }

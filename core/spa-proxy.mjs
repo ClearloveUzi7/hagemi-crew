@@ -1231,12 +1231,18 @@ ${rawPrompt}`;
               byModel[key].totalMs += Number(r.durationMs || 0);
               byModel[key].tokens += Number(r.totalTokens || r.tokens || 0);
             }
+            const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
             const analytics = {
               totalRuns: runs.length,
               okRuns: runs.filter(r => r.ok || r.status === 'completed' || r.status === 'success').length,
               failRuns: runs.filter(r => r.ok === false || r.status === 'failed' || r.status === 'error').length,
               archivedCount: archivedRuns.length,
               byModel: Object.values(byModel).sort((a, b) => b.count - a.count),
+              totals: storeAnalytics.totals || {},
+              channels: storeAnalytics.channels || [],
+              byProject: storeAnalytics.byProject || [],
+              bySession: storeAnalytics.bySession || [],
+              insights: storeAnalytics.insights || [],
             };
             return send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics });
           }

@@ -1214,13 +1214,35 @@
 
       <div id="msub-analytics" style="display:none">
       <div class="panel">
-        <div class="panel-hdr">
+        <div class="panel-hdr" style="flex-wrap:wrap;gap:8px">
           <div>
-            <div class="panel-title">省流账本 · 渠道与模型实战画像</div>
-            <div class="muted" style="font-size:12px;margin-top:2px">统计每个渠道与模型的调用次数、成功率、平均响应耗时与 Token 消费。</div>
+            <div class="panel-title">省流账本 · 智能额度节省分析</div>
+            <div class="muted" style="font-size:12px;margin-top:2px">按总览、项目与协作会话拆解主脑额度节省，自动诊断高性价比渠道与低效派单。</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn ghost" id="btn-orch-export-ledger" style="padding:4px 10px;font-size:12px" title="导出按项目与会话的省流明细 CSV">📥 导出账单 CSV</button>
           </div>
         </div>
-        <div id="orch-analytics-table" class="muted">加载中…</div>
+        <div class="grid-4" id="orch-analytics-kpis" style="margin-bottom:12px">
+          <div class="metric-box" style="padding:10px 12px"><div class="dim">估算节省主脑额度</div><div style="font-size:18px;font-weight:700;color:var(--ok-txt,#34d399)" id="kpi-saved-tokens">-</div><div class="dim" style="font-size:11px" id="kpi-saved-sub">-</div></div>
+          <div class="metric-box" style="padding:10px 12px"><div class="dim">缓存命中省流率</div><div style="font-size:18px;font-weight:700" id="kpi-cache-rate">-</div><div class="dim" style="font-size:11px" id="kpi-cache-sub">-</div></div>
+          <div class="metric-box" style="padding:10px 12px"><div class="dim">外接渠道估算花费</div><div style="font-size:18px;font-weight:700" id="kpi-ext-cost">-</div><div class="dim" style="font-size:11px" id="kpi-ext-tokens">-</div></div>
+          <div class="metric-box" style="padding:10px 12px"><div class="dim">协作派单成功率</div><div style="font-size:18px;font-weight:700" id="kpi-run-rate">-</div><div class="dim" style="font-size:11px" id="kpi-run-sub">-</div></div>
+        </div>
+        <div id="orch-analytics-insights" style="display:grid;gap:6px;margin-bottom:12px"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="view-tabs" id="orch-ledger-tabs" style="margin-bottom:0">
+            <button class="view-tab active" data-ltab="projects">📁 按项目统计</button>
+            <button class="view-tab" data-ltab="sessions">💬 按会话明细</button>
+            <button class="view-tab" data-ltab="channels">⚡ 按渠道与模型</button>
+          </div>
+          <select class="inp" id="orch-ledger-proj-filter" style="width:auto;min-width:170px;padding:4px 10px;font-size:12px;display:none" title="按项目筛选会话明细">
+            <option value="">全部项目</option>
+          </select>
+        </div>
+        <div id="orch-analytics-projects" class="muted">加载中…</div>
+        <div id="orch-analytics-sessions" class="muted" style="display:none">加载中…</div>
+        <div id="orch-analytics-table" class="muted" style="display:none">加载中…</div>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
           <b style="font-size:13px;display:block;margin-bottom:8px">渠道单价配置（用于省流账本估算花费，每百万 Tokens 单价）</b>
           <div id="orch-pricing-list" class="muted">加载中…</div>
@@ -2648,6 +2670,21 @@ const PHRASE_EN_MAP = {
     ["4 · 无敌约束", "4 · Invincible"],
     ["⚡ 一键智能分配模型", "⚡ Auto-Assign Models"],
     ["根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链", "Auto-assign primary & cross-provider fallback models per role based on enabled channels and latency"],
+    ["省流账本 · 智能额度节省分析", "Token-Saving Ledger · Smart Quota Analytics"],
+    ["按总览、项目与协作会话拆解主脑额度节省，自动诊断高性价比渠道与低效派单。", "Break down main-model quota savings by overview, project, and session with smart diagnostics."],
+    ["导出账单 CSV", "Export Ledger CSV"],
+    ["导出按项目与会话的省流明细 CSV", "Export per-project and per-session savings CSV"],
+    ["估算节省主脑额度", "Est. Main Quota Saved"],
+    ["缓存命中省流率", "Cache Hit Savings"],
+    ["外接渠道估算花费", "Est. External Cost"],
+    ["协作派单成功率", "Worker Success Rate"],
+    ["📁 按项目统计", "📁 By Project"],
+    ["💬 按会话明细", "💬 By Session"],
+    ["⚡ 按渠道与模型", "⚡ By Channel & Model"],
+    ["按项目筛选会话明细", "Filter sessions by project"],
+    ["全部项目", "All Projects"],
+    ["暂无按项目消费统计", "No per-project usage stats yet"],
+    ["暂无按会话省流记录", "No per-session savings records yet"],
     ["● 调度总开关：已开启", "● Routing Master Switch: ON"],
     ["● 调度总开关：已暂停", "● Routing Master Switch: OFF"],
     ["● 派单提醒强化：已开启", "● Dispatch Reminder Boost: ON"],
@@ -4194,9 +4231,70 @@ async function refreshModelsHub() {
           refreshModelsHub();
         }));
       }
-      // 省流账本按模型画像 + 渠道单价配置与估算花费
+      // 省流账本智能额度节省分析（总览 KPI + 诊断建议 + 按项目 / 按会话 / 按渠道）
+      const an = ost.analytics || {};
+      window._LAST_LEDGER_ANALYTICS = an;
+      const tot = an.totals || {};
+      const fmtTok = (n) => Number(n || 0).toLocaleString();
+      if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(tot.estimatedSavedMainTokens || 0) + ' tok';
+      if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接总卸载 ${fmtTok(tot.totalTokens || 0)} tok`;
+      if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${tot.cacheHitRate || 0}%`;
+      if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(tot.cachedTokensTotal || 0)} tok`;
+      if ($('#kpi-ext-cost')) $('#kpi-ext-cost').textContent = `¥${Number(tot.estimatedCostCNY || 0).toFixed(4)} / $${Number(tot.estimatedCostUSD || 0).toFixed(4)}`;
+      if ($('#kpi-ext-tokens')) $('#kpi-ext-tokens').textContent = `输入 ${fmtTok(tot.promptTokens || 0)} · 输出 ${fmtTok(tot.completionTokens || 0)}`;
+      if ($('#kpi-run-rate')) {
+        const tr = Number(tot.totalRuns || an.totalRuns || 0);
+        const cr = Number(tot.completedRuns || an.okRuns || 0);
+        $('#kpi-run-rate').textContent = tr > 0 ? `${Math.round((cr / tr) * 1000) / 10}%` : '-';
+        if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${cr} / 共 ${tr} 次 · 过派 ${tot.overDelegatedRuns || 0}`;
+      }
+      if ($('#orch-analytics-insights')) {
+        const ins = Array.isArray(an.insights) ? an.insights : [];
+        $('#orch-analytics-insights').innerHTML = ins.map(it => {
+          const bd = it.level === 'warn' ? 'rgba(245,158,11,0.45)' : it.level === 'good' ? 'rgba(5,150,105,0.45)' : 'var(--border)';
+          const ic = it.level === 'warn' ? '⚠️' : it.level === 'good' ? '💡' : '📊';
+          return `<div style="padding:8px 12px;border:1px solid ${bd};border-radius:8px;background:var(--input-bg);font-size:12px"><b>${ic} ${esc(it.title || '')}</b><span class="dim" style="margin-left:8px">${esc(it.detail || '')}</span></div>`;
+        }).join('');
+      }
+      const projs = Array.isArray(an.byProject) ? an.byProject : [];
+      if ($('#orch-ledger-proj-filter')) {
+        const prevProj = $('#orch-ledger-proj-filter').value || '';
+        $('#orch-ledger-proj-filter').innerHTML = '<option value="">全部项目</option>' + projs.map(p => `<option value="${esc(p.projectPath)}">${esc(p.projectName)} (${p.runs})</option>`).join('');
+        $('#orch-ledger-proj-filter').value = prevProj;
+      }
+      if ($('#orch-analytics-projects')) {
+        $('#orch-analytics-projects').innerHTML = projs.length
+          ? `<div style="display:grid;gap:8px">${projs.map(p => `<div style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div><b style="font-size:13px">${esc(p.projectName)}</b> <span class="dim" style="font-size:11px;font-family:var(--mono)">${esc(p.projectPath)}</span></div>
+                <span class="tag ok" style="font-size:11px">估算省主脑 ${fmtTok(p.savedMainTokens)} tok (${p.savedSharePct || 0}%)</span>
+              </div>
+              <div style="height:5px;background:rgba(255,255,255,0.06);border-radius:999px;overflow:hidden;margin:7px 0"><div style="height:100%;width:${Math.min(100, Math.max(2, p.savedSharePct || 0))}%;background:linear-gradient(90deg,#10b981,#6366f1)"></div></div>
+              <div class="dim" style="font-size:11.5px">派单 <b>${p.runs}</b> 次 · 成功率 <b>${p.successRate}%</b> · 外接 <b>${fmtTok(p.totalTokens)}</b> tok · 缓存命中 <b>${p.cacheHitRate}%</b> · 估算 ¥${Number(p.estimatedCostCNY || 0).toFixed(4)} / $${Number(p.estimatedCostUSD || 0).toFixed(4)}</div>
+            </div>`).join('')}</div>`
+          : '<div class="muted">暂无按项目消费统计</div>';
+      }
+      const renderLedgerSessions = () => {
+        if (!$('#orch-analytics-sessions')) return;
+        const pf = $('#orch-ledger-proj-filter')?.value || '';
+        const sess = (Array.isArray(an.bySession) ? an.bySession : []).filter(s => !pf || s.projectPath === pf);
+        $('#orch-analytics-sessions').innerHTML = sess.length
+          ? `<div style="display:grid;gap:7px">${sess.map(s => {
+              const dt = s.lastAt ? new Date(s.lastAt).toLocaleString() : '-';
+              return `<div style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <div><b style="font-size:12.5px">${esc(s.projectName || 'unknown')}</b> <span class="tag" style="font-size:10.5px">${esc(s.sessionId)}</span> ${s.overDelegated > 0 ? `<span class="tag err" style="font-size:10.5px">过派 ${s.overDelegated}</span>` : ''}</div>
+                  <span class="tag ok" style="font-size:11px">省主脑 ${fmtTok(s.savedMainTokens)} tok</span>
+                </div>
+                <div class="dim" style="font-size:11.5px;margin-top:4px">${esc(dt)} · 派单 <b>${s.runs}</b> 次 (成功 ${s.successRate}%) · 耗时 <b>${Math.round((s.totalDurationMs || 0) / 1000)}s</b> · 缓存 <b>${s.cacheHitRate}%</b> · 模型: <span style="font-family:var(--mono)">${esc((s.models || []).join(', ') || '-')}</span></div>
+              </div>`;
+            }).join('')}</div>`
+          : '<div class="muted">暂无按会话省流记录</div>';
+      };
+      renderLedgerSessions();
+      window._renderLedgerSessions = renderLedgerSessions;
       if ($('#orch-analytics-table')) {
-        const rows = ost.analytics?.byModel || [];
+        const rows = an.byModel || [];
         const pricingByProv = {};
         provs.forEach(p => { if (p.pricing) pricingByProv[p.id] = p.pricing; });
         $('#orch-analytics-table').innerHTML = rows.length
@@ -4204,9 +4302,10 @@ async function refreshModelsHub() {
               const pid = String(m.key || '').split(':')[0];
               const pr = pricingByProv[pid];
               const estCost = pr ? (((m.tokens || 0) / 1e6) * (Number(pr.input || 0) + Number(pr.output || 0)) / 2).toFixed(4) + ' ' + (pr.currency || 'CNY') : '-';
+              const savedTok = Math.round(Number(m.tokens || 0) * 0.75);
               return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
                 <span style="font-family:var(--mono);font-size:12px">${esc(m.key)}</span>
-                <span class="dim" style="font-size:12px">调用 <b>${m.count}</b> 次 · 成功 <b>${m.ok}</b> (${Math.round(m.ok * 100 / Math.max(1, m.count))}%) · 均耗时 <b>${Math.round(m.totalMs / Math.max(1, m.count))}ms</b> · Token <b>${m.tokens}</b> · 估算 <b>${esc(estCost)}</b></span>
+                <span class="dim" style="font-size:12px">调用 <b>${m.count}</b> 次 · 成功 <b>${m.ok}</b> (${Math.round(m.ok * 100 / Math.max(1, m.count))}%) · 均耗时 <b>${Math.round(m.totalMs / Math.max(1, m.count))}ms</b> · Token <b>${fmtTok(m.tokens)}</b> · 省主脑 <b>${fmtTok(savedTok)}</b> · 估算 <b>${esc(estCost)}</b></span>
               </div>`;
             }).join('')}</div>`
           : '<div class="muted">暂无调用消费统计</div>';
@@ -4590,6 +4689,33 @@ $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
   await API.orchBreakerResetAll();
   toast('已重置全部渠道熔断器');
   refreshModelsHub();
+});
+$$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click', () => {
+  const tab = btn.dataset.ltab;
+  $$('#orch-ledger-tabs [data-ltab]').forEach(b => b.classList.toggle('active', b === btn));
+  if ($('#orch-analytics-projects')) $('#orch-analytics-projects').style.display = tab === 'projects' ? '' : 'none';
+  if ($('#orch-analytics-sessions')) $('#orch-analytics-sessions').style.display = tab === 'sessions' ? '' : 'none';
+  if ($('#orch-analytics-table')) $('#orch-analytics-table').style.display = tab === 'channels' ? '' : 'none';
+  if ($('#orch-ledger-proj-filter')) $('#orch-ledger-proj-filter').style.display = tab === 'sessions' ? '' : 'none';
+}));
+$('#orch-ledger-proj-filter')?.addEventListener('change', () => {
+  if (typeof window._renderLedgerSessions === 'function') window._renderLedgerSessions();
+});
+$('#btn-orch-export-ledger')?.addEventListener('click', () => {
+  const an = window._LAST_LEDGER_ANALYTICS || {};
+  const lines = ['Type,NameOrId,Path,Runs,SuccessRate,TotalTokens,CachedTokens,EstSavedMainTokens'];
+  for (const p of (an.byProject || [])) {
+    lines.push(['Project', JSON.stringify(p.projectName || ''), JSON.stringify(p.projectPath || ''), p.runs, p.successRate + '%', p.totalTokens, p.cachedTokens, p.savedMainTokens].join(','));
+  }
+  for (const s of (an.bySession || [])) {
+    lines.push(['Session', JSON.stringify(s.sessionId || ''), JSON.stringify(s.projectPath || ''), s.runs, s.successRate + '%', s.totalTokens, s.cachedTokens, s.savedMainTokens].join(','));
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hagemi-token-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  toast('已导出省流账本 CSV');
 });
 $('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
   const btn = $('#btn-orch-auto-assign-roles');
