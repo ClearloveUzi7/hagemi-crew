@@ -1686,6 +1686,27 @@ ${rawPrompt}`;
           return send(502, { error: `agency studio unreachable at ${AGENCY_BASE}: ${e.message}`, hint: '启动 agy-agency-agents 的 studio sidecar（node sidecars/studio/server.mjs）后重试' });
         }
       }
+      // POST /api/system/open-url — 使用系统默认浏览器或邮件客户端打开安全外链
+      if (path === '/api/system/open-url') {
+        if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
+        const body = await readBody(req);
+        const target = String(body?.url || '').trim();
+        if (!/^(https:\/\/|mailto:)/i.test(target) || /[\r\n]/.test(target)) {
+          return send(400, { ok: false, error: '仅支持 https:// 或 mailto: 链接' });
+        }
+        try {
+          if (process.platform === 'win32') {
+            spawn('cmd', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          } else if (process.platform === 'darwin') {
+            spawn('open', [target], { detached: true, stdio: 'ignore' }).unref();
+          } else {
+            spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).unref();
+          }
+          return send(200, { ok: true, url: target });
+        } catch (e) {
+          return send(500, { ok: false, error: e.message });
+        }
+      }
       // GET /api/system/update/check — 检查 GitHub 仓库更新
       if (path === '/api/system/update/check') {
         if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
