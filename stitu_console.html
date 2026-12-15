@@ -6930,6 +6930,7 @@ document.addEventListener('keydown', (e) => {
     };
     document.addEventListener('scroll', syncVis, { passive: true, capture: true });
     window.addEventListener('scroll', syncVis, { passive: true });
+    $('#persp-skills')?.addEventListener('scroll', syncVis, { passive: true });
     $$('[data-perspective]').forEach(t => t.addEventListener('click', () => setTimeout(syncVis, 80)));
     btn.addEventListener('click', () => {
       try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
