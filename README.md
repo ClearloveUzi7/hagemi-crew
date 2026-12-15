@@ -104,11 +104,9 @@
 ## 🙏 致谢与开源借鉴
 
 **哈基米工作队 (HaGemi Crew)** 的诞生离不开以下优秀开源项目与社区生态的启发与整合，特此鸣谢（本仓库同样以开源精神回馈社区）：
-
-- **[antigravity-azure-orbit（苍蓝星轨）](https://github.com/A16Nights/antigravity-azure-orbit)** — 外部模型挂载至 Antigravity 客户端菜单的核心实现与灵感来源
-- **[antigravity-external-orchestrator（苍蓝协奏台）](https://github.com/A16Nights/antigravity-external-orchestrator)** — 多模型外接调度、角色容灾路由与因果轨迹记录基础框架
-- **[agency-agents](https://github.com/msitarzewski/agency-agents) / [agy-agency-agents](https://github.com/ClearloveUzi7/agy-agency-agents)** — 领域专家矩阵与跨职能大队编排体系
-- **[antigravity-auto-continue](https://github.com/ClearloveUzi7/antigravity-auto-continue)** — 断点续跑、`/compact` 压缩后续跑与安全工具自动确认（Auto-Confirm）机制
+1
+- **[antigravity-azure-orbit](https://github.com/A16Nights/antigravity-azure-orbit)** — 外部模型挂载至 Antigravity 客户端菜单的核心实现与灵感来源
+- **[antigravity-external-orchestrator](https://github.com/A16Nights/antigravity-external-orchestrator)** — 多模型外接调度、角色容灾路由与因果轨迹记录基础框架
 - **[antigravity-skills](https://github.com/rmyndharis/antigravity-skills)** & **[agenticskills.io](https://agenticskills.io/skills)** — Antigravity 专属技能库与多生态 Skills 市场聚合源
 - **[Antigravity-agy-cmd](https://github.com/zou172866/Antigravity-agy-cmd)** — CLI 工作流与交互体验参考
 - **Prompt Optimizer** — 内置同源提示词结构化编译与优化引擎
