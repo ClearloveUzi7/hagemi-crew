@@ -111,6 +111,23 @@
     }
     .tier.hot { border-color: rgba(139, 92, 246, 0.55); box-shadow: 0 0 24px rgba(139, 92, 246, 0.14); }
     .tier.hot .tier-badge { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+    .shot-sub { font-size: 13.5px; color: var(--dim); margin: -8px 0 18px; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    .shot-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+      cursor: zoom-in; transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+    .shot-card:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28); }
+    .shot-thumb { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; display: block; border-bottom: 1px solid var(--border); }
+    .shot-meta { padding: 14px 16px; }
+    .shot-meta h3 { font-size: 14.5px; margin-bottom: 4px; color: var(--txt); }
+    .shot-meta p { font-size: 12.5px; color: var(--sub); }
+    .lightbox {
+      position: fixed; inset: 0; z-index: 999; display: none; align-items: center; justify-content: center;
+      background: rgba(5, 8, 18, 0.86); backdrop-filter: blur(8px); padding: 24px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 94vw; max-height: 88vh; border-radius: 14px; border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(0,0,0,0.6); }
     footer {
       margin-top: 60px; padding-top: 24px; border-top: 1px solid var(--border);
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
@@ -163,6 +180,17 @@
       <div class="card"><h3 data-i="m6t">6. 保障与回放</h3><p data-i="m6d">内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。</p></div>
     </section>
 
+    <h2 class="sec-title" data-i="shotTitle">📸 插件界面实景预览</h2>
+    <p class="shot-sub" data-i="shotSub">以下为哈基米工作队（HaGemi Crew）六大核心模块真实运行截图，点击任意图片可放大查看细节。</p>
+    <section class="gallery-grid">
+      <div class="shot-card" data-shot="./assets/screenshots/01-cockpit.png"><img class="shot-thumb" src="./assets/screenshots/01-cockpit.png" alt="Execution Cockpit" /><div class="shot-meta"><h3 data-i="s1t">1. 执行控制台（Cockpit）</h3><p data-i="s1d">三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。</p></div></div>
+      <div class="shot-card" data-shot="./assets/screenshots/02-models.png"><img class="shot-thumb" src="./assets/screenshots/02-models.png" alt="Models and Collaboration" /><div class="shot-meta"><h3 data-i="s2t">2. 模型与协作（智能省流账本）</h3><p data-i="s2d">外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。</p></div></div>
+      <div class="shot-card" data-shot="./assets/screenshots/03-experts.png"><img class="shot-thumb" src="./assets/screenshots/03-experts.png" alt="HaGemi Matrix and Rules" /><div class="shot-meta"><h3 data-i="s3t">3. 哈基米与规则</h3><p data-i="s3d">442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。</p></div></div>
+      <div class="shot-card" data-shot="./assets/screenshots/04-skills.png"><img class="shot-thumb" src="./assets/screenshots/04-skills.png" alt="Skills Market" /><div class="shot-meta"><h3 data-i="s4t">4. Skills 市场</h3><p data-i="s4d">四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。</p></div></div>
+      <div class="shot-card" data-shot="./assets/screenshots/05-prompt.png"><img class="shot-thumb" src="./assets/screenshots/05-prompt.png" alt="Prompt Optimization" /><div class="shot-meta"><h3 data-i="s5t">5. 提示词优化</h3><p data-i="s5d">同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。</p></div></div>
+      <div class="shot-card" data-shot="./assets/screenshots/06-guard.png"><img class="shot-thumb" src="./assets/screenshots/06-guard.png" alt="Safeguards and Replay" /><div class="shot-meta"><h3 data-i="s6t">6. 保障与回放</h3><p data-i="s6d">断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。</p></div></div>
+    </section>
+
     <h2 class="sec-title" data-i="tierTitle">🔥 五档协作强度（PreInvocation 自动派单）</h2>
     <section class="tiers">
       <div class="tier"><span class="tier-badge">Tier 0</span><h4 data-i="t0t">协作关闭</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t0d">完全静默，由主会话自行决策。</p></div>
@@ -177,6 +205,8 @@
       <span>Feedback: <a href="mailto:adversity_e@proton.me" style="color:var(--accent)">adversity_e@proton.me</a></span>
     </footer>
   </main>
+
+  <div class="lightbox" id="lightbox"><img id="lightbox-img" alt="Preview" /></div>
 
   <script>
     const DICT = {
@@ -197,6 +227,14 @@
         m4t: '4. Skills 市场', m4d: '多源聚合四大生态、S/A/B 评级筛选、弹窗选模型精译、红心收藏、GitHub 自定义导入及全局/项目一键装卸。',
         m5t: '5. 提示词优化', m5d: '同源内置 Prompt Optimizer + Gemini / Antigravity 特调模板 + 双栏 A/B 对比试跑沙盒，一键送入执行或存为规则。',
         m6t: '6. 保障与回放', m6d: '内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。',
+        shotTitle: '📸 插件界面实景预览',
+        shotSub: '以下为哈基米工作队（HaGemi Crew）六大核心模块真实运行截图，点击任意图片可放大查看细节。',
+        s1t: '1. 执行控制台（Cockpit）', s1d: '三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。',
+        s2t: '2. 模型与协作（智能省流账本）', s2d: '外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。',
+        s3t: '3. 哈基米与规则', s3d: '442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。',
+        s4t: '4. Skills 市场', s4d: '四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。',
+        s5t: '5. 提示词优化', s5d: '同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。',
+        s6t: '6. 保障与回放', s6d: '断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。',
         tierTitle: '🔥 五档协作强度（PreInvocation 自动派单）',
         t0t: '协作关闭', t0d: '完全静默，由主会话自行决策。',
         t1t: '智能按需', t1d: '跳过闲聊，仅复杂任务触发派单提醒。',
@@ -222,6 +260,14 @@
         m4t: '4. Skills Market', m4d: 'Multi-source 4-ecosystem search, S/A/B grading, model-selected AI translation, favorites, custom GitHub import & local scan.',
         m5t: '5. Prompt Optimization', m5d: 'Built-in Prompt Optimizer + Gemini/Antigravity presets + side-by-side A/B Test Sandbox with 1-click export.',
         m6t: '6. Safeguards & Replay', m6d: 'Auto-Resume, post-/compact resume, Safe-Tool Auto-Confirm, Causal Trace Replay & 20 low-level tools.',
+        shotTitle: '📸 Live Plugin UI Preview',
+        shotSub: 'Real screenshots captured from all six core modules of HaGemi Crew. Click any card to zoom in.',
+        s1t: '1. Execution Cockpit', s1d: '3-step workflow, autoHeal failover, 🐝 /swarm generator & 📌 Distill Rule.',
+        s2t: '2. Models & Collaboration (Smart Ledger)', s2d: 'Channel speed tests, 13-role failover, time filters, weekly quota % & SVG trend chart.',
+        s3t: '3. HaGemi & Rules', s3d: '442 domain HaGemi (A/B/C/F grades) × 7 squads, standalone chat & guardrails.',
+        s4t: '4. Skills Market', s4d: '4-ecosystem multi-source search, S/A/B grading, favorites & custom GitHub import.',
+        s5t: '5. Prompt Optimization', s5d: 'Built-in Prompt Optimizer, Gemini presets & side-by-side A/B Test Sandbox.',
+        s6t: '6. Safeguards & Replay', s6d: 'Auto-Resume, post-/compact resume, Safe-Tool Auto-Confirm & Causal Replay.',
         tierTitle: '🔥 Five-Tier Collaboration Intensity (PreInvocation)',
         t0t: 'Collab OFF', t0d: 'Silent mode; primary model decides everything.',
         t1t: 'Smart', t1d: 'Skips casual chat; triggers on complex tasks.',
@@ -243,6 +289,12 @@
     }
     document.getElementById('btn-lang').addEventListener('click', () => applyLang(lang === 'zh' ? 'en' : 'zh'));
     document.getElementById('btn-theme').addEventListener('click', () => document.documentElement.classList.toggle('light'));
+    const lb = document.getElementById('lightbox'), lbImg = document.getElementById('lightbox-img');
+    document.querySelectorAll('.shot-card').forEach(c => c.addEventListener('click', () => {
+      lbImg.src = c.getAttribute('data-shot');
+      lb.classList.add('open');
+    }));
+    lb.addEventListener('click', () => lb.classList.remove('open'));
   </script>
 </body>
 </html>

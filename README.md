@@ -48,6 +48,18 @@
 
 ---
 
+## 📸 插件实景预览
+
+| 1. 执行控制台（Cockpit） | 2. 模型与协作（智能省流账本） |
+| :---: | :---: |
+| <img src="./assets/screenshots/01-cockpit.png" width="420" alt="Execution Cockpit" /> | <img src="./assets/screenshots/02-models.png" width="420" alt="Models & Ledger" /> |
+| **3. 哈基米与规则（442 位智囊）** | **4. Skills 市场（四生态聚合）** |
+| <img src="./assets/screenshots/03-experts.png" width="420" alt="HaGemi & Rules" /> | <img src="./assets/screenshots/04-skills.png" width="420" alt="Skills Market" /> |
+| **5. 提示词优化（含 A/B 试跑沙盒）** | **6. 保障与回放（断点续跑 & Trace）** |
+| <img src="./assets/screenshots/05-prompt.png" width="420" alt="Prompt Optimization" /> | <img src="./assets/screenshots/06-guard.png" width="420" alt="Safeguards & Replay" /> |
+
+---
+
 ## 🔥 重点特色亮点
 
 ### 1. 五档协作强度（`PreInvocation` 自动派单策略）
