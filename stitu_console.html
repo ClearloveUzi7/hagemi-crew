@@ -690,7 +690,7 @@
 
 <!-- ===== 1. 悬浮毛玻璃 HUD 顶栏 ===== -->
 <header class="hud-bar" id="hud-bar">
-  <div class="brand" id="brand-github-link" style="cursor:pointer" title="点击打开 GitHub 仓库主页：ClearloveUzi7/stitu-workbench">
+  <div class="brand" id="brand-github-link" style="cursor:pointer" title="点击打开 GitHub 仓库主页：ClearloveUzi7/hagemi-crew">
     <img src="/assets/logo.png" class="brand-logo" alt="HaGemi Crew" style="border-radius:8px;object-fit:cover" />
     <span class="brand-title" data-i18n="brandTitle">哈基米工作队</span>
     <span class="brand-sub">HAGEMI CREW</span>
@@ -2823,7 +2823,7 @@ const PHRASE_EN_MAP = {
     ["越用越懂你的避坑规则库", "Self-Growing Guardrail Rules"],
     ["每次排错成功后，在「保障与回放」底部点击", "After resolving an issue, click"],
     ["，即可把本次踩坑经验固化为项目长期规则。", "at the bottom of Safeguards & Replay to persist the lesson as a permanent project rule."],
-    ["点击打开 GitHub 仓库主页：ClearloveUzi7/stitu-workbench", "Open GitHub Repository: ClearloveUzi7/stitu-workbench"],
+    ["点击打开 GitHub 仓库主页：ClearloveUzi7/hagemi-crew", "Open GitHub Repository: ClearloveUzi7/hagemi-crew"],
     ["打开工作台设置与快捷工具", "Open Workbench Settings & Quick Tools"],
     ["在中文 / 英文之间切换整个界面。", "Switch the entire interface between Chinese and English."],
     ["切换语言", "Switch Language"],
@@ -8693,7 +8693,7 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
         ''
       ].join('\n');
     }
-    document.getElementById('brand-github-link')?.addEventListener('click', () => openExternalUrl('https://github.com/ClearloveUzi7/stitu-workbench'));
+    document.getElementById('brand-github-link')?.addEventListener('click', () => openExternalUrl('https://github.com/ClearloveUzi7/hagemi-crew'));
     document.getElementById('btn-feedback-copy')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(buildDiagText());
@@ -8710,7 +8710,7 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
     document.getElementById('btn-feedback-github')?.addEventListener('click', () => {
       const title = encodeURIComponent('[Feedback] ');
       const body = encodeURIComponent(buildDiagText());
-      openExternalUrl(`https://github.com/ClearloveUzi7/stitu-workbench/issues/new?title=${title}&body=${body}`);
+      openExternalUrl(`https://github.com/ClearloveUzi7/hagemi-crew/issues/new?title=${title}&body=${body}`);
     });
     document.querySelectorAll('#orch-modal-view-tabs [data-omview]').forEach(b => b.addEventListener('click', () => {
       document.querySelectorAll('#orch-modal-view-tabs [data-omview]').forEach(x => x.classList.remove('active'));
