@@ -1243,6 +1243,7 @@ ${rawPrompt}`;
               byProject: storeAnalytics.byProject || [],
               bySession: storeAnalytics.bySession || [],
               insights: storeAnalytics.insights || [],
+              timeline: storeAnalytics.timeline || [],
             };
             return send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics });
           }

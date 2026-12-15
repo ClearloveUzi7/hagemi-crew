@@ -1219,17 +1219,37 @@
         <div class="panel-hdr" style="flex-wrap:wrap;gap:8px">
           <div>
             <div class="panel-title">省流账本 · 智能额度节省分析</div>
-            <div class="muted" style="font-size:12px;margin-top:2px">按总览、项目与协作会话拆解主脑额度节省，自动诊断高性价比渠道与低效派单。</div>
+            <div class="muted" style="font-size:12px;margin-top:2px">按时段走势图、项目与协作会话拆解主脑额度节省，支持时间段筛选与周参考额度估算。</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <div class="view-tabs" id="orch-ledger-range-tabs" style="margin-bottom:0">
+              <button class="view-tab" data-lrange="24h">今天 (24h)</button>
+              <button class="view-tab active" data-lrange="7d">近 7 天</button>
+              <button class="view-tab" data-lrange="30d">近 30 天</button>
+              <button class="view-tab" data-lrange="all">全部</button>
+            </div>
+            <input type="date" id="orch-ledger-start" class="inp" style="width:auto;padding:3px 7px;font-size:11.5px" title="起始日期" />
+            <span class="dim" style="font-size:11px">~</span>
+            <input type="date" id="orch-ledger-end" class="inp" style="width:auto;padding:3px 7px;font-size:11.5px" title="结束日期" />
             <button class="btn ghost" id="btn-orch-export-ledger" style="padding:4px 10px;font-size:12px" title="导出按项目与会话的省流明细 CSV">📥 导出账单 CSV</button>
           </div>
         </div>
         <div class="grid-4" id="orch-analytics-kpis" style="margin-bottom:12px">
-          <div class="metric-box" style="padding:10px 12px"><div class="dim">估算节省主脑额度</div><div style="font-size:18px;font-weight:700;color:var(--ok-txt,#34d399)" id="kpi-saved-tokens">-</div><div class="dim" style="font-size:11px" id="kpi-saved-sub">-</div></div>
+          <div class="metric-box" style="padding:10px 12px"><div class="dim">时段节省主脑额度</div><div style="font-size:18px;font-weight:700;color:var(--ok-txt,#34d399)" id="kpi-saved-tokens">-</div><div class="dim" style="font-size:11px" id="kpi-saved-sub">-</div></div>
+          <div class="metric-box" style="padding:10px 12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><span class="dim">本周省周参考额度</span><label class="dim" style="font-size:10.5px">基准(M):<input type="number" id="orch-weekly-base-m" value="10" min="1" max="500" style="width:44px;padding:1px 4px;font-size:10.5px;margin-left:3px" title="每周主脑参考基线（百万 Token），用于估算本周省流百分比" /></label></div>
+            <div style="font-size:18px;font-weight:700;color:var(--indigo,#818cf8)" id="kpi-weekly-pct">-</div>
+            <div class="dim" style="font-size:11px" id="kpi-weekly-sub">-</div>
+          </div>
           <div class="metric-box" style="padding:10px 12px"><div class="dim">缓存命中省流率</div><div style="font-size:18px;font-weight:700" id="kpi-cache-rate">-</div><div class="dim" style="font-size:11px" id="kpi-cache-sub">-</div></div>
-          <div class="metric-box" style="padding:10px 12px"><div class="dim">外接渠道估算花费</div><div style="font-size:18px;font-weight:700" id="kpi-ext-cost">-</div><div class="dim" style="font-size:11px" id="kpi-ext-tokens">-</div></div>
           <div class="metric-box" style="padding:10px 12px"><div class="dim">协作派单成功率</div><div style="font-size:18px;font-weight:700" id="kpi-run-rate">-</div><div class="dim" style="font-size:11px" id="kpi-run-sub">-</div></div>
+        </div>
+        <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
+            <b style="font-size:12.5px">📈 各时段省流走势图（柱状：单时段节省主脑 Token · 折线：累计走势）</b>
+            <span class="dim" style="font-size:11px" id="orch-chart-summary">-</span>
+          </div>
+          <div id="orch-analytics-chart" style="width:100%;overflow-x:auto"></div>
         </div>
         <div id="orch-analytics-insights" style="display:grid;gap:6px;margin-bottom:12px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
@@ -2677,6 +2697,16 @@ const PHRASE_EN_MAP = {
     ["编排协同", "Swarm Collab"],
     ["🐝 生成编排指令", "🐝 Generate Swarm Plan"],
     ["一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制", "Generate and copy a 3-stage Antigravity /swarm orchestration prompt (Explore -> Worker -> Cross-Audit)"],
+    ["按时段走势图、项目与协作会话拆解主脑额度节省，支持时间段筛选与周参考额度估算。", "Track savings trends by time range, project, and session with weekly quota estimate."],
+    ["今天 (24h)", "Today (24h)"],
+    ["近 7 天", "Last 7 Days"],
+    ["近 30 天", "Last 30 Days"],
+    ["全部", "All"],
+    ["起始日期", "Start Date"],
+    ["结束日期", "End Date"],
+    ["时段节省主脑额度", "Period Main Quota Saved"],
+    ["本周省周参考额度", "Weekly Quota Saved Est."],
+    ["📈 各时段省流走势图（柱状：单时段节省主脑 Token · 折线：累计走势）", "📈 Savings Trend Chart (Bars: Per-Bucket Saved · Line: Cumulative)"],
     ["省流账本 · 智能额度节省分析", "Token-Saving Ledger · Smart Quota Analytics"],
     ["按总览、项目与协作会话拆解主脑额度节省，自动诊断高性价比渠道与低效派单。", "Break down main-model quota savings by overview, project, and session with smart diagnostics."],
     ["导出账单 CSV", "Export Ledger CSV"],
@@ -4250,23 +4280,131 @@ async function refreshModelsHub() {
           refreshModelsHub();
         }));
       }
-      // 省流账本智能额度节省分析（总览 KPI + 诊断建议 + 按项目 / 按会话 / 按渠道）
+      // 省流账本智能额度节省分析（时间段筛选 + 走势图 + 周参考额度 % + 诊断建议 + 按项目/会话/渠道）
       const an = ost.analytics || {};
       window._LAST_LEDGER_ANALYTICS = an;
-      const tot = an.totals || {};
       const fmtTok = (n) => Number(n || 0).toLocaleString();
-      if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(tot.estimatedSavedMainTokens || 0) + ' tok';
-      if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接总卸载 ${fmtTok(tot.totalTokens || 0)} tok`;
-      if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${tot.cacheHitRate || 0}%`;
-      if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(tot.cachedTokensTotal || 0)} tok`;
-      if ($('#kpi-ext-cost')) $('#kpi-ext-cost').textContent = `¥${Number(tot.estimatedCostCNY || 0).toFixed(4)} / $${Number(tot.estimatedCostUSD || 0).toFixed(4)}`;
-      if ($('#kpi-ext-tokens')) $('#kpi-ext-tokens').textContent = `输入 ${fmtTok(tot.promptTokens || 0)} · 输出 ${fmtTok(tot.completionTokens || 0)}`;
-      if ($('#kpi-run-rate')) {
-        const tr = Number(tot.totalRuns || an.totalRuns || 0);
-        const cr = Number(tot.completedRuns || an.okRuns || 0);
-        $('#kpi-run-rate').textContent = tr > 0 ? `${Math.round((cr / tr) * 1000) / 10}%` : '-';
-        if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${cr} / 共 ${tr} 次 · 过派 ${tot.overDelegatedRuns || 0}`;
-      }
+      const renderLedgerByRange = () => {
+        const range = window._LEDGER_RANGE || '7d';
+        const now = Date.now();
+        const sd = $('#orch-ledger-start')?.value ? new Date($('#orch-ledger-start').value + 'T00:00:00').getTime() : 0;
+        const ed = $('#orch-ledger-end')?.value ? new Date($('#orch-ledger-end').value + 'T23:59:59').getTime() : 0;
+        let minTs = 0, maxTs = now + 86400000;
+        if (sd || ed) {
+          minTs = sd || 0;
+          maxTs = ed || (now + 86400000);
+        } else if (range === '24h') minTs = now - 24 * 3600 * 1000;
+        else if (range === '7d') minTs = now - 7 * 86400 * 1000;
+        else if (range === '30d') minTs = now - 30 * 86400 * 1000;
+
+        const allTl = Array.isArray(an.timeline) ? an.timeline : [];
+        const tl = allTl.filter(x => x.ts >= minTs && x.ts <= maxTs);
+        const tot = an.totals || {};
+
+        // 若 timeline 为空且为 all，回退到 totals
+        const useTl = allTl.length > 0;
+        const sumSaved = useTl ? tl.reduce((s, x) => s + (x.savedMainTokens || 0), 0) : (tot.estimatedSavedMainTokens || 0);
+        const sumTot = useTl ? tl.reduce((s, x) => s + (x.totalTokens || 0), 0) : (tot.totalTokens || 0);
+        const sumPrompt = useTl ? tl.reduce((s, x) => s + (x.promptTokens || 0), 0) : (tot.promptTokens || 0);
+        const sumCached = useTl ? tl.reduce((s, x) => s + (x.cachedTokens || 0), 0) : (tot.cachedTokensTotal || 0);
+        const sumRuns = useTl ? tl.length : Number(tot.totalRuns || an.totalRuns || 0);
+        const sumOk = useTl ? tl.filter(x => x.ok).length : Number(tot.completedRuns || an.okRuns || 0);
+        const cacheRate = sumPrompt > 0 ? Math.round((sumCached / sumPrompt) * 1000) / 10 : (tot.cacheHitRate || 0);
+
+        if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
+        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接卸载 ${fmtTok(sumTot)} tok · ${sumRuns} 次`;
+        if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
+        if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
+        if ($('#kpi-run-rate')) {
+          $('#kpi-run-rate').textContent = sumRuns > 0 ? `${Math.round((sumOk / sumRuns) * 1000) / 10}%` : '-';
+          if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${sumOk} / ${sumRuns} 次 · ¥${Number(tot.estimatedCostCNY || 0).toFixed(3)}`;
+        }
+
+        // 近 7 天周参考额度节省百分比估算
+        const week7Ts = now - 7 * 86400 * 1000;
+        const weekSaved = useTl
+          ? allTl.filter(x => x.ts >= week7Ts).reduce((s, x) => s + (x.savedMainTokens || 0), 0)
+          : (tot.estimatedSavedMainTokens || 0);
+        const baseM = Math.max(1, Number($('#orch-weekly-base-m')?.value || 10));
+        const pct = Math.min(999, Math.round((weekSaved / (baseM * 1e6)) * 1000) / 10);
+        if ($('#kpi-weekly-pct')) $('#kpi-weekly-pct').textContent = `≈ ${pct}%`;
+        if ($('#kpi-weekly-sub')) $('#kpi-weekly-sub').textContent = `近7天省 ${fmtTok(weekSaved)} / ${baseM}M 基准`;
+
+        // 绘制 SVG 柱状 + 累计折线走势图
+        const chartEl = $('#orch-analytics-chart');
+        if (chartEl) {
+          const buckets = new Map();
+          const hourly = range === '24h' && !sd && !ed;
+          if (hourly) {
+            for (let i = 23; i >= 0; i--) {
+              const d = new Date(now - i * 3600 * 1000);
+              const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
+              buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+            }
+          } else if (range === '7d' && !sd && !ed) {
+            for (let i = 6; i >= 0; i--) {
+              const d = new Date(now - i * 86400 * 1000);
+              const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+              buckets.set(k, { label: k.slice(5), full: k, saved: 0, runs: 0 });
+            }
+          }
+          for (const x of tl) {
+            const d = new Date(x.ts);
+            const k = hourly
+              ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`
+              : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            if (!buckets.has(k)) buckets.set(k, { label: hourly ? k.slice(-5) : k.slice(5), full: k, saved: 0, runs: 0 });
+            const b = buckets.get(k);
+            b.saved += x.savedMainTokens || 0;
+            b.runs++;
+          }
+          const pts = Array.from(buckets.values());
+          if (!pts.length) {
+            chartEl.innerHTML = '<div class="muted" style="padding:18px;text-align:center">该时间段暂无省流记录</div>';
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = '0 时段';
+          } else {
+            let cum = 0;
+            pts.forEach(p => { cum += p.saved; p.cum = cum; });
+            const maxBar = Math.max(1, ...pts.map(p => p.saved));
+            const maxCum = Math.max(1, ...pts.map(p => p.cum));
+            const W = Math.max(640, pts.length * 36);
+            const H = 170, padL = 16, padR = 16, padT = 18, padB = 26;
+            const plotW = W - padL - padR, plotH = H - padT - padB;
+            const stepW = plotW / pts.length;
+            const barW = Math.max(8, Math.min(26, stepW * 0.56));
+            const barsSvg = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const bh = Math.round((p.saved / maxBar) * plotH);
+              const by = padT + plotH - bh;
+              const showLbl = pts.length <= 14 || i % Math.ceil(pts.length / 12) === 0 || i === pts.length - 1;
+              return `<g>
+                <rect x="${(cx - barW / 2).toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="${Math.max(2, bh)}" rx="3" fill="url(#hagBarGrad)" opacity="0.88"><title>${esc(p.full)} · 省 ${fmtTok(p.saved)} tok (${p.runs} 次) · 累计 ${fmtTok(p.cum)}</title></rect>
+                ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.62">${esc(p.label)}</text>` : ''}
+              </g>`;
+            }).join('');
+            const linePts = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const cy = padT + plotH - Math.round((p.cum / maxCum) * plotH);
+              return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+            }).join(' ');
+            const dotsSvg = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const cy = padT + plotH - Math.round((p.cum / maxCum) * plotH);
+              return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#34d399"><title>${esc(p.full)} 累计省 ${fmtTok(p.cum)} tok</title></circle>`;
+            }).join('');
+            chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:520px;height:170px;display:block">
+              <defs><linearGradient id="hagBarGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#818cf8"/><stop offset="100%" stop-color="#34d399" stop-opacity="0.7"/></linearGradient></defs>
+              <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.16"/>
+              ${barsSvg}
+              <polyline fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" points="${linePts}"/>
+              ${dotsSvg}
+            </svg>`;
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 累计节省 ${fmtTok(cum)} tok`;
+          }
+        }
+      };
+      window._renderLedgerByRange = renderLedgerByRange;
+      renderLedgerByRange();
       if ($('#orch-analytics-insights')) {
         const ins = Array.isArray(an.insights) ? an.insights : [];
         $('#orch-analytics-insights').innerHTML = ins.map(it => {
@@ -4749,6 +4887,18 @@ $$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click',
   if ($('#orch-analytics-table')) $('#orch-analytics-table').style.display = tab === 'channels' ? '' : 'none';
   if ($('#orch-ledger-proj-filter')) $('#orch-ledger-proj-filter').style.display = tab === 'sessions' ? '' : 'none';
 }));
+$$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener('click', () => {
+  window._LEDGER_RANGE = btn.dataset.lrange || '7d';
+  $$('#orch-ledger-range-tabs [data-lrange]').forEach(b => b.classList.toggle('active', b === btn));
+  if ($('#orch-ledger-start')) $('#orch-ledger-start').value = '';
+  if ($('#orch-ledger-end')) $('#orch-ledger-end').value = '';
+  if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+}));
+['#orch-ledger-start', '#orch-ledger-end', '#orch-weekly-base-m'].forEach(sel => {
+  $(sel)?.addEventListener('change', () => {
+    if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+  });
+});
 $('#orch-ledger-proj-filter')?.addEventListener('change', () => {
   if (typeof window._renderLedgerSessions === 'function') window._renderLedgerSessions();
 });

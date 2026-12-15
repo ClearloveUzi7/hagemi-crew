@@ -1925,12 +1925,38 @@ export class OrchestratorStore {
       detail: `累计替主脑卸载 ${totals.estimatedSavedMainTokens} tokens，缓存命中率 ${totals.cacheHitRate}%，失败率 ${failRatePct}%，估算成本 ¥${totals.estimatedCostCNY} / $${totals.estimatedCostUSD}。`
     });
 
+    const timeline = runs
+      .map((r) => {
+        const ts = Number(r.startedAt || r.finishedAt || 0);
+        const pTok = Number(r.usage?.promptTokens || 0);
+        const cTok = Number(r.usage?.completionTokens || 0);
+        const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
+        const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+        const pp = pickProjectPath(r.cwd);
+        return {
+          ts,
+          projectPath: pp,
+          projectName: pickProjectName(pp),
+          providerId: String(r.providerId || "unknown"),
+          model: String(r.model || "unknown"),
+          ok: String(r.status || "") === "completed",
+          durationMs: Number(r.durationMs || 0),
+          promptTokens: pTok,
+          totalTokens: tTok,
+          cachedTokens: cachedTok,
+          savedMainTokens: Math.round(tTok * 0.75)
+        };
+      })
+      .filter((x) => x.ts > 0)
+      .sort((a, b) => a.ts - b.ts);
+
     return {
       totals,
       channels,
       byProject,
       bySession,
       insights,
+      timeline,
       generatedAt: Date.now()
     };
   }
