@@ -183,12 +183,12 @@
     <h2 class="sec-title" data-i="shotTitle">📸 插件界面实景预览</h2>
     <p class="shot-sub" data-i="shotSub">以下为哈基米工作队（HaGemi Crew）六大核心模块真实运行截图，点击任意图片可放大查看细节。</p>
     <section class="gallery-grid">
-      <div class="shot-card" data-shot="./assets/screenshots/01-cockpit.png"><img class="shot-thumb" src="./assets/screenshots/01-cockpit.png" alt="Execution Cockpit" /><div class="shot-meta"><h3 data-i="s1t">1. 执行控制台（Cockpit）</h3><p data-i="s1d">三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。</p></div></div>
-      <div class="shot-card" data-shot="./assets/screenshots/02-models.png"><img class="shot-thumb" src="./assets/screenshots/02-models.png" alt="Models and Collaboration" /><div class="shot-meta"><h3 data-i="s2t">2. 模型与协作（智能省流账本）</h3><p data-i="s2d">外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。</p></div></div>
-      <div class="shot-card" data-shot="./assets/screenshots/03-experts.png"><img class="shot-thumb" src="./assets/screenshots/03-experts.png" alt="HaGemi Matrix and Rules" /><div class="shot-meta"><h3 data-i="s3t">3. 哈基米与规则</h3><p data-i="s3d">442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。</p></div></div>
-      <div class="shot-card" data-shot="./assets/screenshots/04-skills.png"><img class="shot-thumb" src="./assets/screenshots/04-skills.png" alt="Skills Market" /><div class="shot-meta"><h3 data-i="s4t">4. Skills 市场</h3><p data-i="s4d">四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。</p></div></div>
-      <div class="shot-card" data-shot="./assets/screenshots/05-prompt.png"><img class="shot-thumb" src="./assets/screenshots/05-prompt.png" alt="Prompt Optimization" /><div class="shot-meta"><h3 data-i="s5t">5. 提示词优化</h3><p data-i="s5d">同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。</p></div></div>
-      <div class="shot-card" data-shot="./assets/screenshots/06-guard.png"><img class="shot-thumb" src="./assets/screenshots/06-guard.png" alt="Safeguards and Replay" /><div class="shot-meta"><h3 data-i="s6t">6. 保障与回放</h3><p data-i="s6d">断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。</p></div></div>
+      <div class="shot-card" data-file="01-cockpit.png" data-shot="./assets/screenshots/01-cockpit.png"><img class="shot-thumb" src="./assets/screenshots/01-cockpit.png" alt="Execution Cockpit" /><div class="shot-meta"><h3 data-i="s1t">1. 执行控制台（Cockpit）</h3><p data-i="s1d">三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。</p></div></div>
+      <div class="shot-card" data-file="02-models.png" data-shot="./assets/screenshots/02-models.png"><img class="shot-thumb" src="./assets/screenshots/02-models.png" alt="Models and Collaboration" /><div class="shot-meta"><h3 data-i="s2t">2. 模型与协作（智能省流账本）</h3><p data-i="s2d">外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。</p></div></div>
+      <div class="shot-card" data-file="03-experts.png" data-shot="./assets/screenshots/03-experts.png"><img class="shot-thumb" src="./assets/screenshots/03-experts.png" alt="HaGemi Matrix and Rules" /><div class="shot-meta"><h3 data-i="s3t">3. 哈基米与规则</h3><p data-i="s3d">442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。</p></div></div>
+      <div class="shot-card" data-file="04-skills.png" data-shot="./assets/screenshots/04-skills.png"><img class="shot-thumb" src="./assets/screenshots/04-skills.png" alt="Skills Market" /><div class="shot-meta"><h3 data-i="s4t">4. Skills 市场</h3><p data-i="s4d">四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。</p></div></div>
+      <div class="shot-card" data-file="05-prompt.png" data-shot="./assets/screenshots/05-prompt.png"><img class="shot-thumb" src="./assets/screenshots/05-prompt.png" alt="Prompt Optimization" /><div class="shot-meta"><h3 data-i="s5t">5. 提示词优化</h3><p data-i="s5d">同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。</p></div></div>
+      <div class="shot-card" data-file="06-guard.png" data-shot="./assets/screenshots/06-guard.png"><img class="shot-thumb" src="./assets/screenshots/06-guard.png" alt="Safeguards and Replay" /><div class="shot-meta"><h3 data-i="s6t">6. 保障与回放</h3><p data-i="s6d">断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。</p></div></div>
     </section>
 
     <h2 class="sec-title" data-i="tierTitle">🔥 五档协作强度（PreInvocation 自动派单）</h2>
@@ -285,6 +285,13 @@
       document.querySelectorAll('[data-i]').forEach(el => {
         const k = el.getAttribute('data-i');
         if (d[k]) el.textContent = d[k];
+      });
+      const prefix = l === 'en' ? './assets/screenshots/en/' : './assets/screenshots/';
+      document.querySelectorAll('.shot-card[data-file]').forEach(c => {
+        const url = prefix + c.getAttribute('data-file');
+        c.setAttribute('data-shot', url);
+        const img = c.querySelector('img.shot-thumb');
+        if (img) img.src = url;
       });
     }
     document.getElementById('btn-lang').addEventListener('click', () => applyLang(lang === 'zh' ? 'en' : 'zh'));

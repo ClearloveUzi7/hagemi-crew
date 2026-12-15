@@ -52,11 +52,11 @@ Heavy multi-file refactors, long log diagnostics, and iterative edits rapidly bu
 
 | 1. Execution Cockpit | 2. Models & Collaboration (Smart Ledger) |
 | :---: | :---: |
-| <img src="./assets/screenshots/01-cockpit.png" width="420" alt="Execution Cockpit" /> | <img src="./assets/screenshots/02-models.png" width="420" alt="Models & Ledger" /> |
+| <img src="./assets/screenshots/en/01-cockpit.png" width="420" alt="Execution Cockpit" /> | <img src="./assets/screenshots/en/02-models.png" width="420" alt="Models & Ledger" /> |
 | **3. HaGemi & Rules (442 Specialists)** | **4. Skills Market (4 Ecosystems)** |
-| <img src="./assets/screenshots/03-experts.png" width="420" alt="HaGemi & Rules" /> | <img src="./assets/screenshots/04-skills.png" width="420" alt="Skills Market" /> |
+| <img src="./assets/screenshots/en/03-experts.png" width="420" alt="HaGemi & Rules" /> | <img src="./assets/screenshots/en/04-skills.png" width="420" alt="Skills Market" /> |
 | **5. Prompt Optimization (A/B Sandbox)** | **6. Safeguards & Replay (Auto-Resume)** |
-| <img src="./assets/screenshots/05-prompt.png" width="420" alt="Prompt Optimization" /> | <img src="./assets/screenshots/06-guard.png" width="420" alt="Safeguards & Replay" /> |
+| <img src="./assets/screenshots/en/05-prompt.png" width="420" alt="Prompt Optimization" /> | <img src="./assets/screenshots/en/06-guard.png" width="420" alt="Safeguards & Replay" /> |
 
 ---
 
