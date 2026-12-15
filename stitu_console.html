@@ -5449,6 +5449,13 @@ async function refreshWorkerHistory() {
 $('#btn-refresh-models-hub')?.addEventListener('click', refreshModelsHub);
 $('#btn-refresh-history').addEventListener('click', refreshWorkerHistory);
 $('#btn-sync-all-models').addEventListener('click', async () => {
+  const ok = await window.stituConfirm({
+    title: '确认全量同步到反重力菜单？',
+    message: '此操作会把所有已启用渠道里的全部模型一次性挂载到 Antigravity 左下角菜单（可能瞬间挂载上百个模型）。\n\n如果只想挑几个常用模型挂载，请点「取消」并到「模型渠道 → 编辑/管模型」中勾选「挂载所选」。',
+    okText: '确认全量挂载',
+    cancelText: '取消'
+  });
+  if (!ok) return;
   toast('正在对齐执行渠道模型至 IDE 原生菜单…');
   const r = await API.callTool('so_orbit_sync_from_orchestrator', {});
   recordTrace({ tool: 'so_orbit_sync_from_orchestrator', ok: !!r.ok, ms: r.durationMs, traceId: r.traceId, detail: '对齐原生模型菜单', chain: r.causalChain, payload: r });
