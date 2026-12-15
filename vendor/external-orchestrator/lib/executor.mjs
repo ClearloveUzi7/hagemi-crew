@@ -342,8 +342,8 @@ export async function executeWorkerTask(store, opts = {}) {
   const maxTokensPerRun = Math.max(0, Number(workerCfg.maxTokensPerRun || 0));
   const maxWallSec = Math.max(0, Number(workerCfg.maxWallSec || 0));
 
-  const maxLimit = Number(workerCfg.maxStepsLimit || 60);
-  const maxSteps = Math.max(1, Math.min(maxLimit, Number(opts.maxSteps) || Number(workerCfg.defaultMaxSteps || 28)));
+  const maxLimit = Number(workerCfg.maxStepsLimit || 500);
+  const maxSteps = Math.max(1, Math.min(maxLimit, Number(opts.maxSteps) || Number(workerCfg.defaultMaxSteps || 100)));
 
   const candidates = resolveCandidates(store, {
     profile: profileName,

@@ -189,8 +189,8 @@ function defaultConfig() {
     worker: {
       enabled: true,
       defaultMode: "edit",
-      defaultMaxSteps: 28,
-      maxStepsLimit: 60,
+      defaultMaxSteps: 100,
+      maxStepsLimit: 500,
       commandTimeoutMs: 60000,
       allowOutsideWorkspace: false,
       perTurnReinforce: true,
@@ -694,7 +694,7 @@ export class OrchestratorStore {
       const w = payload.worker;
       const validModes = new Set(["readonly", "edit", "full"]);
       const maxStepsLimit = Number.isFinite(Number(w.maxStepsLimit))
-        ? Math.max(5, Math.min(100, Math.round(Number(w.maxStepsLimit))))
+        ? Math.max(5, Math.min(500, Math.round(Number(w.maxStepsLimit))))
         : cfg.worker.maxStepsLimit;
       const defaultMaxSteps = Number.isFinite(Number(w.defaultMaxSteps))
         ? Math.max(1, Math.min(maxStepsLimit, Math.round(Number(w.defaultMaxSteps))))
