@@ -764,9 +764,14 @@ ${rawPrompt}`;
         }
 
         const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
-        const baseSkillDir = scope === 'global'
-          ? join(homeDir, '.gemini', 'antigravity', 'skills', slug)
-          : join(targetCwd, '.agy', 'skills', slug);
+        const isWorkflow = body?.eco === 'workflows';
+        const baseSkillDir = isWorkflow
+          ? (scope === 'global'
+              ? join(homeDir, '.gemini', 'antigravity', 'global_workflows')
+              : join(targetCwd, '.agent', 'workflows'))
+          : (scope === 'global'
+              ? join(homeDir, '.gemini', 'antigravity', 'skills', slug)
+              : join(targetCwd, '.agy', 'skills', slug));
 
         if (body?.mode === 'session-inject') {
           // 直接注入当前会话避坑/技能规则，无需写磁盘目录
@@ -782,16 +787,18 @@ ${rawPrompt}`;
           return send(200, { ok: true, mode: 'session-inject', slug, fetchedFrom, skillMd: skillMd || null });
         }
 
-        // 落盘安装 SKILL.md
+        // 落盘安装 SKILL.md 或 .agent/workflows/<slug>.md
         const { mkdirSync } = await import('node:fs');
         mkdirSync(baseSkillDir, { recursive: true });
-        const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${repoPart} via Stitu Workbench\n---\n\n# ${slug}\n\nInstalled via \`npx skills add https://github.com/${repoPart} --skill ${slug}\`.\n`;
-        writeFileSync(join(baseSkillDir, 'SKILL.md'), finalContent, 'utf8');
+        const targetFile = isWorkflow ? join(baseSkillDir, `${slug}.md`) : join(baseSkillDir, 'SKILL.md');
+        const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${repoPart} via HaGemi Crew\n---\n\n# ${slug}\n\nInstalled via \`npx skills add https://github.com/${repoPart} --skill ${slug}\`.\n`;
+        writeFileSync(targetFile, finalContent, 'utf8');
         return send(200, {
           ok: true,
           slug,
           scope,
-          installedPath: join(baseSkillDir, 'SKILL.md'),
+          eco: isWorkflow ? 'workflows' : 'skills',
+          installedPath: targetFile,
           fetchedFrom: fetchedFrom || 'generated-stub',
           cliCommand: `npx skills add https://github.com/${repoPart} --skill ${slug}`,
         });
