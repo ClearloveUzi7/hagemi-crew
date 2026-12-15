@@ -374,7 +374,7 @@
   }
 
   label.lbl { display: block; font-size: 11.5px; color: var(--sub); margin: 10px 0 5px; font-weight: 500; }
-  input:not([type]), input[type="text"], input[type="password"], input[type="number"], input[type="url"], input[type="search"], input[type="email"], select.inp, textarea.inp {
+  input:not([type]), input[type="text"], input[type="password"], input[type="number"], input[type="url"], input[type="search"], input[type="email"], input[type="date"], select.inp, textarea.inp {
     width: 100%;
     background: var(--input-bg);
     border: 1px solid var(--border);
@@ -385,6 +385,8 @@
     outline: none;
     transition: border-color 0.16s, box-shadow 0.16s;
   }
+  input[type="date"] { color-scheme: dark; height: 32px; padding: 4px 10px; font-size: 12px; }
+  html.light input[type="date"] { color-scheme: light; }
   .btn.ok { border-color: rgba(5, 150, 105, 0.45); background: var(--ok-soft); color: var(--ok-txt); }
   .btn.warn { border-color: rgba(245, 158, 11, 0.50); background: rgba(245, 158, 11, 0.14); color: #fbbf24; }
   html.light .btn.warn { border-color: rgba(217, 119, 6, 0.45); background: rgba(245, 158, 11, 0.14); color: #b45309; }
@@ -1228,10 +1230,12 @@
               <button class="view-tab" data-lrange="30d">近 30 天</button>
               <button class="view-tab" data-lrange="all">全部</button>
             </div>
-            <input type="date" id="orch-ledger-start" class="inp" style="width:auto;padding:3px 7px;font-size:11.5px" title="起始日期" />
-            <span class="dim" style="font-size:11px">~</span>
-            <input type="date" id="orch-ledger-end" class="inp" style="width:auto;padding:3px 7px;font-size:11.5px" title="结束日期" />
-            <button class="btn ghost" id="btn-orch-export-ledger" style="padding:4px 10px;font-size:12px" title="导出按项目与会话的省流明细 CSV">📥 导出账单 CSV</button>
+            <div style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);height:34px">
+              <input type="date" id="orch-ledger-start" style="width:128px;border:none;background:transparent;padding:2px 4px;height:26px" title="起始日期" />
+              <span class="dim" style="font-size:11px">~</span>
+              <input type="date" id="orch-ledger-end" style="width:128px;border:none;background:transparent;padding:2px 4px;height:26px" title="结束日期" />
+            </div>
+            <button class="btn ghost" id="btn-orch-export-ledger" style="height:34px;padding:4px 12px;font-size:12px" title="导出按项目与会话的省流明细 CSV">📥 导出账单 CSV</button>
           </div>
         </div>
         <div class="grid-4" id="orch-analytics-kpis" style="margin-bottom:12px">
@@ -4297,7 +4301,26 @@ async function refreshModelsHub() {
         else if (range === '7d') minTs = now - 7 * 86400 * 1000;
         else if (range === '30d') minTs = now - 30 * 86400 * 1000;
 
-        const allTl = Array.isArray(an.timeline) ? an.timeline : [];
+        let allTl = Array.isArray(an.timeline) ? an.timeline : [];
+        if (!allTl.length) {
+          // 兼容尚未重启的旧版后端进程：直接从 ost.runs + ost.archivedRuns 实时合成时间线
+          const rawRuns = [...(ost.runs || []), ...(ost.archivedRuns || [])];
+          allTl = rawRuns.map(r => {
+            const ts = Number(r.startedAt || r.finishedAt || r.ts || 0);
+            const pTok = Number(r.usage?.promptTokens || r.promptTokens || 0);
+            const cTok = Number(r.usage?.completionTokens || r.completionTokens || 0);
+            const tTok = Number(r.usage?.totalTokens || r.totalTokens || r.tokens || (pTok + cTok));
+            const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+            return {
+              ts,
+              ok: !!(r.ok || r.status === 'completed' || r.status === 'success'),
+              promptTokens: pTok,
+              totalTokens: tTok,
+              cachedTokens: cachedTok,
+              savedMainTokens: Math.round(tTok * 0.75),
+            };
+          }).filter(x => x.ts > 0).sort((a, b) => a.ts - b.ts);
+        }
         const tl = allTl.filter(x => x.ts >= minTs && x.ts <= maxTs);
         const tot = an.totals || {};
 
@@ -4359,9 +4382,10 @@ async function refreshModelsHub() {
             b.runs++;
           }
           const pts = Array.from(buckets.values());
-          if (!pts.length) {
-            chartEl.innerHTML = '<div class="muted" style="padding:18px;text-align:center">该时间段暂无省流记录</div>';
-            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = '0 时段';
+          const totalInPts = pts.reduce((s, p) => s + (p.saved || 0), 0);
+          if (!pts.length || totalInPts === 0) {
+            chartEl.innerHTML = '<div class="muted" style="padding:22px;text-align:center">当前时间段暂无外派省流记录（可点击右上角「全部」查看历史累计，或先派发一次协作）</div>';
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 0 tok`;
           } else {
             let cum = 0;
             pts.forEach(p => { cum += p.saved; p.cum = cum; });
