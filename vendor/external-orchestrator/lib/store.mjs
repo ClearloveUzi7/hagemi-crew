@@ -220,6 +220,7 @@ const atomicWriteJson = (filePath, data) => writeJsonAtomic(filePath, data);
 export const ACTIVE_RUN_LIMIT = 20;
 export const ACTIVE_RUN_STEPS_LIMIT = 40;
 export const STALE_RUNNING_IDLE_MS = 10 * 60 * 1000;
+export const BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
 export function isProcessAlive(pid) {
   const n = Number(pid);
@@ -399,8 +400,8 @@ export class OrchestratorStore {
     this.runsIndexLockPath = path.join(this.runsDir, "index.json.lock");
     this.configLockPath = path.join(this.dataDir, "config.json.lock");
     this.breakerLockPath = path.join(this.dataDir, "breaker-state.json.lock");
-    this.budgetPath = path.join(this.dataDir, "budget-state.json");
-    this.budgetLockPath = path.join(this.dataDir, "budget-state.json.lock");
+    this.budgetPath = path.join(this.dataDir, "budget.json");
+    this.budgetLockPath = path.join(this.dataDir, "budget.json.lock");
     this.activeRunsPath = path.join(this.dataDir, "active-runs.json");
     this.activeRunsLockPath = path.join(this.dataDir, "active-runs.json.lock");
     this.ensureInitialized();
@@ -911,6 +912,89 @@ export class OrchestratorStore {
       delete raw[providerId];
       atomicWriteJson(this.breakerPath, raw);
       return this.getBreakerStates();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 预算熔断（Budget Guard）：1 小时滑动窗口 token 消耗 + 连续失败双阈值
+  // 克隆 breaker 双锁范式：withFileLock 互斥 + readJsonSafe 容错读 + atomicWriteJson 原子写
+  // 状态落盘于 budget-state.json（含 .lock 锁文件），跨进程共享同一份预算账本
+  // ---------------------------------------------------------------------------
+
+  _readBudgetState() {
+    const raw = readJsonSafe(this.budgetPath, {});
+    if (!raw || typeof raw !== "object") return { samples: [], consecutiveFailures: 0 };
+    return {
+      samples: Array.isArray(raw.samples) ? raw.samples.filter((s) => s && Number.isFinite(Number(s.at)) && Number.isFinite(Number(s.tokens))) : [],
+      consecutiveFailures: Math.max(0, Math.floor(Number(raw.consecutiveFailures || 0) || 0))
+    };
+  }
+
+  /**
+   * 检查预算熔断状态（纯读，不加锁写）。
+   * 仅在用户配置了上限时生效；任一阈值触发即返回 open:true。
+   * @returns {{ open: boolean, reason: string, tokensLastHour: number, consecutiveFailures: number }}
+   */
+  checkBudgetGuard() {
+    const cfg = this.readRawConfig();
+    const maxTokens = Math.max(0, Math.floor(Number(cfg.worker?.budgetMaxTokensPerHour || 0) || 0));
+    const maxFailures = Math.max(0, Math.floor(Number(cfg.worker?.budgetMaxConsecutiveFailures || 0) || 0));
+    if (maxTokens <= 0 && maxFailures <= 0) {
+      return { open: false, reason: "", tokensLastHour: 0, consecutiveFailures: 0 };
+    }
+    const state = this._readBudgetState();
+    const cutoff = Date.now() - BUDGET_WINDOW_MS;
+    const samples = state.samples.filter((s) => Number(s.at) >= cutoff);
+    const tokensLastHour = samples.reduce((sum, s) => sum + Math.max(0, Math.floor(Number(s.tokens) || 0)), 0);
+    if (maxTokens > 0 && tokensLastHour >= maxTokens) {
+      return {
+        open: true,
+        reason: `1 小时滑动窗口内 token 消耗已达上限 (${tokensLastHour}/${maxTokens})，预算熔断开启，请稍后重试或调高 budgetMaxTokensPerHour`,
+        tokensLastHour,
+        consecutiveFailures: state.consecutiveFailures
+      };
+    }
+    if (maxFailures > 0 && state.consecutiveFailures >= maxFailures) {
+      return {
+        open: true,
+        reason: `连续失败任务数已达上限 (${state.consecutiveFailures}/${maxFailures})，预算熔断开启，请检查失败原因或调高 budgetMaxConsecutiveFailures`,
+        tokensLastHour,
+        consecutiveFailures: state.consecutiveFailures
+      };
+    }
+    return { open: false, reason: "", tokensLastHour, consecutiveFailures: state.consecutiveFailures };
+  }
+
+  /**
+   * 记录一次任务结束样本：{ tokens, failed }。
+   * 维护 1 小时滑动窗口 samples 与 consecutiveFailures 计数，双锁原子写盘。
+   * @returns {{ samples: array, consecutiveFailures: number, tokensLastHour: number }}
+   */
+  recordBudgetSample({ tokens = 0, failed = false } = {}) {
+    return withFileLock(this.budgetLockPath, () => {
+      const now = Date.now();
+      const state = this._readBudgetState();
+      const cutoff = now - BUDGET_WINDOW_MS;
+      const tokensVal = Math.max(0, Math.floor(Number(tokens) || 0));
+      const failedVal = Boolean(failed);
+      const samples = state.samples.filter((s) => Number(s.at) >= cutoff);
+      if (tokensVal > 0) samples.push({ at: now, tokens: tokensVal });
+      const consecutiveFailures = failedVal ? state.consecutiveFailures + 1 : 0;
+      atomicWriteJson(this.budgetPath, {
+        samples,
+        consecutiveFailures,
+        updatedAt: now
+      });
+      const tokensLastHour = samples.reduce((sum, s) => sum + Math.max(0, Number(s.tokens) || 0), 0);
+      return { samples, consecutiveFailures, tokensLastHour };
+    });
+  }
+
+  /** 清空预算熔断账本（人工恢复放行态）。 */
+  resetBudgetGuard() {
+    return withFileLock(this.budgetLockPath, () => {
+      atomicWriteJson(this.budgetPath, { samples: [], consecutiveFailures: 0, resetAt: Date.now() });
+      return { samples: [], consecutiveFailures: 0, tokensLastHour: 0 };
     });
   }
 

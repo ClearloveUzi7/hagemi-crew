@@ -2,7 +2,10 @@
 // 与 store.mjs (checkBudgetGuard / recordBudgetSample / resetBudgetGuard)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { buildProgressDigest } from "../lib/progress-digest.mjs";
+import { OrchestratorStore } from "../lib/store.mjs";
+import { mkTmp, rmTmp } from "./helpers.mjs";
 
 // ---------------------------------------------------------------- digest 基线
 const BASE_RUN = {
@@ -104,42 +107,127 @@ test("buildProgressDigest: 空输入兜底、状态标签、失败动作与错�
   assert.equal(buildProgressDigest({ step: 99, maxSteps: 10 }).progressPct, 100);
 });
 
-// ------------------------------------------------- store.mjs 预算熔断三件套
-// store.mjs 体量较大且导出形态可能随版本变化：动态导入后按函数是否存在做
-// 存在性分派 —— 存在则覆盖行为契约，缺失则 skip（不产生失败）。
+// ------------------------------------------- store.mjs 预算熔断三件套（真实实例）
+// 状态落盘于 <dataDir>/budget.json，跨实例共享；resetBudgetGuard() 清空账本恢复放行。
 test("store: checkBudgetGuard / recordBudgetSample / resetBudgetGuard", async (t) => {
-  const mod = await import("../lib/store.mjs");
-  const { checkBudgetGuard, recordBudgetSample, resetBudgetGuard } = mod;
+  const tmpDir = mkTmp("eo-budget-");
+  t.after(() => rmTmp(tmpDir));
 
-  if (typeof checkBudgetGuard !== "function") {
-    t.skip(`store.mjs 未导出 checkBudgetGuard（${typeof checkBudgetGuard}）——当前版本无预算熔断实现，跳过`);
-    return;
-  }
-  assert.equal(typeof recordBudgetSample, "function");
-  assert.equal(typeof resetBudgetGuard, "function");
+  await t.test("实例方法齐备、默认放行、reset 后仍放行", () => {
+    const store = new OrchestratorStore(tmpDir);
+    assert.equal(typeof store.checkBudgetGuard, "function");
+    assert.equal(typeof store.recordBudgetSample, "function");
+    assert.equal(typeof store.resetBudgetGuard, "function");
 
-  await t.test("reset 后 guard 处于放行态", () => {
-    resetBudgetGuard();
-    const r = checkBudgetGuard({ promptTokens: 0, completionTokens: 0 });
-    assert.ok(!r?.stop, JSON.stringify(r));
+    // 默认配置 budgetMaxTokensPerHour=0（不限）→ 永远放行
+    const closed = store.checkBudgetGuard();
+    assert.equal(closed.open, false);
+    assert.equal(closed.reason, "");
+    assert.equal(closed.tokensLastHour, 0);
+    assert.equal(closed.consecutiveFailures, 0);
+
+    const reset = store.resetBudgetGuard();
+    assert.deepEqual(reset.samples, []);
+    assert.equal(reset.consecutiveFailures, 0);
+    assert.equal(reset.tokensLastHour, 0);
+    const afterReset = store.checkBudgetGuard();
+    assert.equal(afterReset.open, false);
   });
 
-  await t.test("record 累计超阈 → guard 拦截；reset 后恢复放行", () => {
-    resetBudgetGuard();
-    const big = { promptTokens: 900, completionTokens: 900 };
-    for (let i = 0; i < 5; i++) recordBudgetSample(big);
-    const r = checkBudgetGuard(big);
-    assert.ok(r && (r.stop || r.open === true || r.blocked === true), `累计 9000 tokens 后应熔断：${JSON.stringify(r)}`);
-    resetBudgetGuard();
-    const after = checkBudgetGuard(big);
-    assert.ok(!after?.stop, `reset 后应放行：${JSON.stringify(after)}`);
+  await t.test("超小时 Token 上限触发熔断 open === true", () => {
+    const dir = `${tmpDir}-tokens`;
+    const store = new OrchestratorStore(dir);
+    // 上限 1000 tokens/小时，收窄失败熔断阈值避免误触
+    store.updateRoutingAndSettings({
+      worker: { budgetMaxTokensPerHour: 1000, budgetMaxConsecutiveFailures: 50 }
+    });
+
+    const r1 = store.recordBudgetSample({ tokens: 600, failed: false });
+    assert.equal(r1.tokensLastHour, 600);
+    assert.equal(r1.consecutiveFailures, 0);
+    assert.equal(store.checkBudgetGuard().open, false); // 未达上限不熔断
+
+    const r2 = store.recordBudgetSample({ tokens: 600, failed: false });
+    assert.equal(r2.tokensLastHour, 1200); // 1 小时滑动窗口累计超限
+    const guard = store.checkBudgetGuard();
+    assert.equal(guard.open, true);
+    assert.equal(guard.tokensLastHour, 1200);
+    assert.ok(guard.reason.includes("budgetMaxTokensPerHour"), guard.reason);
+    // 熔断态跨实例共享（同 dataDir 重新构造一个 store 仍读到同一份账本）
+    const store2 = new OrchestratorStore(dir);
+    assert.equal(store2.checkBudgetGuard().open, true);
+    rmTmp(dir);
   });
 
-  await t.test("guard 返回值可序列化且不抛异常（脏输入兜底）", () => {
-    resetBudgetGuard();
-    assert.doesNotThrow(() => checkBudgetGuard(undefined));
-    assert.doesNotThrow(() => checkBudgetGuard({}));
-    assert.doesNotThrow(() => recordBudgetSample(undefined));
-    assert.doesNotThrow(() => resetBudgetGuard());
+  await t.test("超连续失败上限触发熔断 open === true", () => {
+    const dir = `${tmpDir}-failures`;
+    const store = new OrchestratorStore(dir);
+    // 失败上限 3 次，token 上限 0（不限）避免误触
+    store.updateRoutingAndSettings({
+      worker: { budgetMaxTokensPerHour: 0, budgetMaxConsecutiveFailures: 3 }
+    });
+
+    store.recordBudgetSample({ tokens: 10, failed: true });
+    store.recordBudgetSample({ tokens: 10, failed: true });
+    assert.equal(store.checkBudgetGuard().open, false); // 2/3 未达上限
+    assert.equal(store.checkBudgetGuard().consecutiveFailures, 2);
+
+    store.recordBudgetSample({ tokens: 10, failed: true }); // 第 3 次连续失败
+    const guard = store.checkBudgetGuard();
+    assert.equal(guard.open, true);
+    assert.equal(guard.consecutiveFailures, 3);
+    assert.ok(guard.reason.includes("budgetMaxConsecutiveFailures"), guard.reason);
+
+    // 成功一次即清零连续失败计数，熔断关闭
+    store.recordBudgetSample({ tokens: 10, failed: false });
+    assert.equal(store.checkBudgetGuard().open, false);
+    assert.equal(store.checkBudgetGuard().consecutiveFailures, 0);
+    rmTmp(dir);
+  });
+
+  await t.test("resetBudgetGuard() 后恢复 open === false", () => {
+    const dir = `${tmpDir}-reset`;
+    const store = new OrchestratorStore(dir);
+    store.updateRoutingAndSettings({
+      worker: { budgetMaxTokensPerHour: 500, budgetMaxConsecutiveFailures: 2 }
+    });
+
+    // 同时灌满两个阈值，双熔断
+    store.recordBudgetSample({ tokens: 300, failed: true });
+    store.recordBudgetSample({ tokens: 300, failed: true });
+    assert.equal(store.checkBudgetGuard().open, true);
+
+    // reset 清空账本：samples 空、连续失败归零、恢复放行
+    const reset = store.resetBudgetGuard();
+    assert.deepEqual(reset.samples, []);
+    assert.equal(reset.consecutiveFailures, 0);
+    assert.equal(reset.tokensLastHour, 0);
+
+    const after = store.checkBudgetGuard();
+    assert.equal(after.open, false, `reset 后应放行：${JSON.stringify(after)}`);
+    assert.equal(after.reason, "");
+    assert.equal(after.tokensLastHour, 0);
+    assert.equal(after.consecutiveFailures, 0);
+
+    // 落盘文件内容核对（budget.json 被重置为空账本）
+    const state = JSON.parse(fs.readFileSync(`${dir}/budget.json`, "utf8"));
+    assert.deepEqual(state.samples, []);
+    assert.equal(state.consecutiveFailures, 0);
+    assert.ok(Number.isFinite(state.resetAt));
+    rmTmp(dir);
+  });
+
+  await t.test("record 返回值结构与脏输入兜底不抛异常", () => {
+    const store = new OrchestratorStore(`${tmpDir}-dirty`);
+    const r = store.recordBudgetSample({ tokens: 42 });
+    assert.ok(Array.isArray(r.samples) && r.samples.length === 1);
+    assert.equal(r.samples[0].tokens, 42);
+    assert.equal(r.consecutiveFailures, 0);
+    assert.equal(r.tokensLastHour, 42);
+
+    assert.doesNotThrow(() => store.recordBudgetSample(undefined));
+    assert.doesNotThrow(() => store.checkBudgetGuard());
+    assert.doesNotThrow(() => store.resetBudgetGuard());
+    rmTmp(`${tmpDir}-dirty`);
   });
 });

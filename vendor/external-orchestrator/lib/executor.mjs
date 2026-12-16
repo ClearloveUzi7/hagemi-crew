@@ -18,6 +18,7 @@ import { loadProjectConfig } from "./project-config.mjs";
 import { compareProviderReliability } from "./response-guard.mjs";
 import { normalizeReasoningEffort } from "./reasoning-effort.mjs";
 import { matchTaskConstraints, buildConstraintHint } from "./task-matcher.mjs";
+import { buildProgressDigest } from "./progress-digest.mjs";
 
 function parseCandidateSpec(spec) {
   const s = String(spec || "").trim();
@@ -561,6 +562,24 @@ export async function executeWorkerTask(store, opts = {}) {
     maxSteps,
     candidates
   } = prep;
+
+  // 预算熔断前置门禁：窗口内 token 或连续失败超阈值时直接拒绝派单，不消耗任何模型调用
+  if (typeof store.checkBudgetGuard === "function") {
+    const guard = store.checkBudgetGuard();
+    if (guard && guard.open) {
+      const finishedAt = Date.now();
+      const errMsg = String(guard.reason || "budget circuit open");
+      store.updateRun(run.id, { status: "failed", error: errMsg, finishedAt });
+      return {
+        runId: run.id,
+        ok: false,
+        status: "BUDGET_CIRCUIT_OPEN",
+        error: guard.reason,
+        guard,
+        finishedAt
+      };
+    }
+  }
 
   const run = opts._preCreatedRun || store.createRun({
     kind: "execute",
