@@ -9,9 +9,10 @@
 // - 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌￠崼銏犳珢缂佽鲸鐟╁鎹愮疀濮樿京顔掔紓浣割儏椤戝懘骞嗘惔銊ョ?闂佺绻戞繛濠偽涢幘顔芥櫖?// - 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷絽螖閻樿尙鐒烽柣锕€顦甸弫宥夊锤椤棛 + workspaceId 婵炲瓨鍤庨崐鏇烆嚕閸洖鍐€闁跨喓濮峰畷锝夋煥?// - 婵炴垶鎸哥粔瀛樼?token 闂備焦娼欓悺銊ヮ焽閸儲鏅柛顐犲劜濞?127.0.0.1 + 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌?+ 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷綁鏌涜箛鏃傜煀缂併劍濞婇弫?
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, join, extname, sep, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -36,24 +37,48 @@ export function createSpaProxy(options = {}) {
   // 自动续跑真实引擎地址（原 auto-continue 插件 dashboard，默认固定端口 18797）
   const AC_BASE = process.env.STITUO_AUTOCONTINUE_BASE || 'http://127.0.0.1:18797';
   let builtInAcPromise = null;
-  async function ensureBuiltInAcServer() {
+  // 内置 dashboard 子进程 stderr/stdout 落盘日志（便于诊断"引擎未起"类故障）
+  const AC_LOG_FILE = join(
+    process.env.STITUO_DATA_DIR || join(process.env.HOME || process.env.USERPROFILE || '.', '.gemini', 'stitu-o-studio'),
+    'auto-continue-sidecar.log',
+  );
+  function acLog(line) {
     try {
-      const ac = new AbortController();
-      const t = setTimeout(() => ac.abort(), 350);
+      mkdirSync(dirname(AC_LOG_FILE), { recursive: true });
+      appendFileSync(AC_LOG_FILE, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+    } catch { /* 日志写失败不影响功能 */ }
+  }
+  // 探活：单次探测超时默认 2500ms（Windows 冷启动实测 1-3s，350ms 必误判）
+  async function acHealthy(timeoutMs = 2500) {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), timeoutMs);
+    try {
       const r = await fetch(AC_BASE + '/healthz', { signal: ac.signal });
+      return !!r.ok;
+    } catch {
+      return false;
+    } finally {
       clearTimeout(t);
-      if (r.ok) return true;
-    } catch {}
+    }
+  }
+  async function ensureBuiltInAcServer() {
+    // 已在跑（含上一次 spawn 后才起来的）：直接复用，不重复 spawn
+    if (await acHealthy()) return true;
     if (builtInAcPromise) return builtInAcPromise;
     builtInAcPromise = (async () => {
+      let child = null;
+      const acServer = join(resolve(spaDir), 'vendor', 'auto-continue', 'sidecars', 'dashboard', 'server.mjs');
+      if (!existsSync(acServer)) {
+        acLog(`skip spawn: dashboard server not found at ${acServer}`);
+        builtInAcPromise = null;
+        return false;
+      }
       try {
-        const acServer = join(resolve(spaDir), 'vendor', 'auto-continue', 'sidecars', 'dashboard', 'server.mjs');
-        if (!existsSync(acServer)) return false;
         const acPort = String(new URL(AC_BASE).port || '18797');
         const userCfg = join(homedir(), '.gemini', 'config', 'plugins', 'auto-continue', 'config.json');
         const vendorCfg = join(resolve(spaDir), 'vendor', 'auto-continue', 'config.json');
         const cfgPath = existsSync(userCfg) ? userCfg : vendorCfg;
-        const child = spawn(process.execPath, [acServer], {
+        child = spawn(process.execPath, [acServer], {
           cwd: dirname(acServer),
           env: {
             ...process.env,
@@ -61,24 +86,51 @@ export function createSpaProxy(options = {}) {
             ANTIGRAVITY_SIDECAR_WEB_PORT: acPort,
             AUTO_CONTINUE_CONFIG: cfgPath,
           },
-          detached: true,
-          stdio: 'ignore',
+          // pipe 收集输出写日志（原先 stdio:'ignore' 导致异常完全不可诊断）
+          stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
         });
+        const pipeLog = (stream, tag) => {
+          if (!stream) return;
+          stream.setEncoding('utf8');
+          stream.on('data', chunk => acLog(`[${tag}] ${String(chunk).replace(/\s+$/, '')}`));
+          stream.on('error', () => {});
+        };
+        pipeLog(child.stdout, 'stdout');
+        pipeLog(child.stderr, 'stderr');
+        child.on('error', (e) => { acLog(`spawn error: ${e && e.message}`); });
         child.unref();
-        for (let i = 0; i < 15; i++) {
-          await new Promise(r => setTimeout(r, 180));
-          try {
-            const r = await fetch(AC_BASE + '/healthz');
-            if (r.ok) return true;
-          } catch {}
+        // 指数退避轮询探活：180ms 起步，1.6x 递增，单次上限 1.5s，总预算约 15s
+        const startedAt = Date.now();
+        const deadline = startedAt + 15000;
+        let delay = 180;
+        let exited = null;
+        child.once('exit', (code, signal) => { exited = `code=${code} signal=${signal}`; });
+        while (Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, delay));
+          if (await acHealthy(2500)) {
+            acLog(`dashboard healthy at ${AC_BASE} after ${Date.now() - startedAt}ms`);
+            // 确认健康 → 清理单例（下次探活命中即直接返回，不会重复 spawn）
+            builtInAcPromise = null;
+            return true;
+          }
+          if (exited !== null) {
+            acLog(`dashboard exited before healthy: ${exited}`);
+            break;
+          }
+          delay = Math.min(Math.round(delay * 1.6), 1500);
         }
-      } catch {}
+      } catch (e) {
+        acLog(`ensureBuiltInAcServer error: ${e && e.message}`);
+      }
+      // 彻底失败：清理单例并允许下次重试（此时探活已确认无服务在跑）
+      acLog(`dashboard unavailable at ${AC_BASE}; 下次请求将重试启动`);
+      builtInAcPromise = null;
       return false;
-    })().finally(() => { builtInAcPromise = null; });
+    })();
     return builtInAcPromise;
   }
-  setTimeout(() => { ensureBuiltInAcServer().catch(() => {}); }, 300);
+  setTimeout(() => { ensureBuiltInAcServer().catch((e) => acLog(`startup probe error: ${e && e.message}`)); }, 300);
   // 专家工作台（agy-agency-agents）studio HTTP 面地址（其内置 allowNoToken 桥固定 18799）
   const AGENCY_BASE = process.env.STITUO_AGENCY_BASE || 'http://127.0.0.1:18799';
   // 苍蓝协奏台 (external-orchestrator) 与 苍蓝星轨 (azure-orbit) 地址
@@ -1193,8 +1245,9 @@ ${rawPrompt}`;
             return send(200, { ok: true, fallback: true, resumeAfterCompact: { config: nextRac } });
           }
           if (sub === '/state' && r.ok && data && typeof data === 'object' && !data.resumeAfterCompact) {
+            // 兜底不伪造 status:'active'：该功能在引擎侧尚无消费方，如实暴露"不可用"
             const racCfg = readRac();
-            data.resumeAfterCompact = { config: racCfg, status: racCfg.enabled ? 'active' : 'idle', records: [] };
+            data.resumeAfterCompact = { config: racCfg, available: false, status: 'unavailable', records: [] };
           }
           return send(r.status, data);
         } catch (e) {
@@ -1742,16 +1795,26 @@ ${rawPrompt}`;
         if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
         const body = await readBody(req);
         const target = String(body?.url || '').trim();
-        if (!/^(https:\/\/|mailto:)/i.test(target) || /[\r\n]/.test(target)) {
-          return send(400, { ok: false, error: '仅支持 https:// 或 mailto: 链接' });
+        // 拒绝 shell 元字符（& ^ % < > | 等）与 CRLF：Windows cmd.exe 会把 & | ^ 当命令分隔/转义符，
+        // 例如 https://x.com/?a=1&calc 可导致本地任意命令执行。
+        if (!/^(https:\/\/|mailto:)/i.test(target) || /[\r\n\0]/.test(target) || /[&^%<>|"`$!]/.test(target)) {
+          return send(400, { ok: false, error: '仅支持 https:// 或 mailto: 链接，且不允许包含 & ^ % < > | 等特殊字符' });
         }
         try {
           if (process.platform === 'win32') {
-            spawn('cmd', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+            // 走 shell:false 直接执行，不经过 cmd.exe 解析（避免引号/元字符注入）
+            const opener = spawn(target, [], { detached: true, stdio: 'ignore', windowsHide: true, shell: false });
+            opener.on('error', () => {
+              // 回退：rundll32 打开外链，仍为 shell:false 直接调用（不经 cmd 解析）
+              try {
+                spawn('rundll32.exe', ['url.dll,FileProtocolHandler', target], { detached: true, stdio: 'ignore', windowsHide: true, shell: false }).unref();
+              } catch { /* 打开失败静默 */ }
+            });
+            opener.unref();
           } else if (process.platform === 'darwin') {
-            spawn('open', [target], { detached: true, stdio: 'ignore' }).unref();
+            spawn('open', [target], { detached: true, stdio: 'ignore', shell: false }).unref();
           } else {
-            spawn('xdg-open', [target], { detached: true, stdio: 'ignore' }).unref();
+            spawn('xdg-open', [target], { detached: true, stdio: 'ignore', shell: false }).unref();
           }
           return send(200, { ok: true, url: target });
         } catch (e) {

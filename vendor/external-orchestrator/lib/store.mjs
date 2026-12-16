@@ -393,6 +393,8 @@ export class OrchestratorStore {
     this.runsDir = path.join(this.dataDir, "runs");
     this.runsIndexPath = path.join(this.runsDir, "index.json");
     this.runsIndexLockPath = path.join(this.runsDir, "index.json.lock");
+    this.configLockPath = path.join(this.dataDir, "config.json.lock");
+    this.breakerLockPath = path.join(this.dataDir, "breaker-state.json.lock");
     this.activeRunsPath = path.join(this.dataDir, "active-runs.json");
     this.activeRunsLockPath = path.join(this.dataDir, "active-runs.json.lock");
     this.ensureInitialized();
@@ -477,7 +479,10 @@ export class OrchestratorStore {
   }
 
   saveRawConfig(cfg) {
-    atomicWriteJson(this.configPath, cfg);
+    // 配置写盘纳入跨进程互斥锁，避免多 MCP 调用并发读-改-写时互相覆盖渠道与 API Key
+    return withFileLock(this.configLockPath, () => {
+      atomicWriteJson(this.configPath, cfg);
+    });
   }
 
   getSanitizedProvider(p) {
@@ -844,41 +849,47 @@ export class OrchestratorStore {
   }
 
   recordSuccess(providerId) {
-    const raw = readJsonSafe(this.breakerPath, {});
-    if (raw[providerId]) {
-      delete raw[providerId];
-      atomicWriteJson(this.breakerPath, raw);
-    }
+    return withFileLock(this.breakerLockPath, () => {
+      const raw = readJsonSafe(this.breakerPath, {});
+      if (raw[providerId]) {
+        delete raw[providerId];
+        atomicWriteJson(this.breakerPath, raw);
+      }
+    });
   }
 
   recordFailure(providerId, errorMsg) {
     const cfg = this.readRawConfig();
-    const raw = readJsonSafe(this.breakerPath, {});
-    const prev = raw[providerId] || { consecutiveFailures: 0 };
-    const consecutiveFailures = Number(prev.consecutiveFailures || 0) + 1;
-    const threshold = cfg.circuitBreaker.failureThreshold || 3;
-    const cooldownMs = (cfg.circuitBreaker.cooldownSec || 60) * 1000;
-    const now = Date.now();
-    const shouldTrip = cfg.circuitBreaker.enabled && consecutiveFailures >= threshold;
-    raw[providerId] = {
-      consecutiveFailures,
-      lastFailureAt: now,
-      openUntil: shouldTrip ? now + cooldownMs : (prev.openUntil && prev.openUntil > now ? prev.openUntil : 0),
-      lastError: String(errorMsg || "Unknown error").slice(0, 400)
-    };
-    atomicWriteJson(this.breakerPath, raw);
-    return raw[providerId];
+    return withFileLock(this.breakerLockPath, () => {
+      const raw = readJsonSafe(this.breakerPath, {});
+      const prev = raw[providerId] || { consecutiveFailures: 0 };
+      const consecutiveFailures = Number(prev.consecutiveFailures || 0) + 1;
+      const threshold = cfg.circuitBreaker.failureThreshold || 3;
+      const cooldownMs = (cfg.circuitBreaker.cooldownSec || 60) * 1000;
+      const now = Date.now();
+      const shouldTrip = cfg.circuitBreaker.enabled && consecutiveFailures >= threshold;
+      raw[providerId] = {
+        consecutiveFailures,
+        lastFailureAt: now,
+        openUntil: shouldTrip ? now + cooldownMs : (prev.openUntil && prev.openUntil > now ? prev.openUntil : 0),
+        lastError: String(errorMsg || "Unknown error").slice(0, 400)
+      };
+      atomicWriteJson(this.breakerPath, raw);
+      return raw[providerId];
+    });
   }
 
   resetCircuit(providerId) {
-    const raw = readJsonSafe(this.breakerPath, {});
-    if (!providerId) {
-      atomicWriteJson(this.breakerPath, {});
-      return {};
-    }
-    delete raw[providerId];
-    atomicWriteJson(this.breakerPath, raw);
-    return this.getBreakerStates();
+    return withFileLock(this.breakerLockPath, () => {
+      const raw = readJsonSafe(this.breakerPath, {});
+      if (!providerId) {
+        atomicWriteJson(this.breakerPath, {});
+        return {};
+      }
+      delete raw[providerId];
+      atomicWriteJson(this.breakerPath, raw);
+      return this.getBreakerStates();
+    });
   }
 
   // ---------------------------------------------------------------------------

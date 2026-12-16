@@ -33,6 +33,27 @@ function localOrigin(req) {
   if (!o || o === "null") return true;
   try { const h = new URL(o).hostname.toLowerCase(); return h === "127.0.0.1" || h === "localhost" || h === "::1"; } catch { return false; }
 }
+// 严格来源判定：仅当 Origin 头真实存在且主机为 localhost / 127.0.0.1 / [::1] 时才算本机来源。
+// 空 Origin（curl / 本机脚本）与 "null"（沙箱 iframe / file://）均不算本机来源，必须靠有效 TOKEN。
+function strictLocalOrigin(req) {
+  const o = String(req.headers?.origin || "").trim();
+  if (!o || o === "null") return false;
+  try { const h = new URL(o).hostname.toLowerCase(); return h === "127.0.0.1" || h === "localhost" || h === "::1"; } catch { return false; }
+}
+function hasAnyOrigin(req) {
+  return !!String(req.headers?.origin || "").trim();
+}
+function validToken(req, url) {
+  if (!TOKEN) return false; // 未配置 TOKEN 时不存在“有效 TOKEN”，只能走本机 Origin 放行
+  return tokEq(req.headers["x-codeium-sidecar-token"] || req.headers["x-sidecar-token"], TOKEN) || tokEq(url.searchParams.get("token"), TOKEN);
+}
+// POST 写操作校验闸门：浏览器非本机 Origin 一律 403；无 Origin（本机脚本）须带有效 TOKEN；本机 Origin 直接放行。
+function postGate(req, url) {
+  if (hasAnyOrigin(req) && !strictLocalOrigin(req)) return { ok: false, status: 403, error: "Forbidden: cross-origin request" };
+  if (strictLocalOrigin(req)) return { ok: true };
+  if (validToken(req, url)) return { ok: true };
+  return { ok: false, status: 403, error: "Forbidden: local Origin or valid TOKEN required" };
+}
 function tokEq(a, b) {
   const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || ""));
   return x.length && x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -250,12 +271,11 @@ const server = http.createServer(async (req, res) => {
     if (!p.startsWith("/api/")) { res.writeHead(404); return res.end("Not Found"); }
     if (!authed(req, url)) return sendJson(res, 401, { error: "Unauthorized" });
     if (req.method === "GET" && p === "/api/autoconf") {
-      // 供 preload（页面 origin 与本服务跨端口）读取：带 CORS；只回 auto-confirm 三项，不暴露其它配置
+      // 供 preload（页面 origin 与本服务跨端口）读取：不下发通配 CORS 头，防任意站点跨站读取；只回 auto-confirm 三项，不暴露其它配置
       const cfg = loadConfig();
       const tools = sanitizeAutoConfirmTools(cfg.autoConfirmTools).tools; // 剔除危险工具（硬黑名单）
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
       });
       return res.end(JSON.stringify({
         enabled: cfg.enabled !== false && cfg.autoConfirm !== false,
@@ -294,6 +314,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && p === "/api/state") return sendJson(res, 200, await statePayload());
 
     if (req.method === "POST") {
+      // 写操作收紧：浏览器非本机 Origin 一律 403；无 Origin（本机脚本/curl）须带有效 TOKEN
+      const gate = postGate(req, url);
+      if (!gate.ok) return sendJson(res, gate.status, { error: gate.error });
       const body = await readBody(req);
       const dir = dataDir();
       if (p === "/api/config") { const r = saveConfig(body); log(dir, { verbose: true }, `config saved via UI (changed=${r.changed})`); return sendJson(res, 200, { ok: true, ...r, state: await statePayload() }); }

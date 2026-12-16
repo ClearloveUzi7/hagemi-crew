@@ -15,7 +15,8 @@ function agyAcMwMain() {
   if (window.__agyAcMw && window.__agyAcMw.v === 'mw v3') return;
   // 危险工具硬黑名单（fail-closed）：即使配置里被塞进白名单，也绝不自动放行。
   var MW_DENY = { run_command:1, run_workflow:1, run_checks:1, run_in_terminal:1, terminal:1, bash:1, shell:1, powershell:1, pwsh:1, cmd:1, exec:1, execute:1, execute_command:1, spawn:1, process:1, write_file:1, write_to_file:1, edit_file:1, replace_file_content:1, multi_replace_file_content:1, apply_patch:1, apply_edits:1, delete_file:1, remove_file:1, create_file:1, move_file:1, rename_file:1, write:1, git:1, git_commit:1, git_push:1, hook:1, hooks:1, credential:1, credentials:1, secret:1, secrets:1, password:1, token:1, api_key:1, apikey:1, private_key:1 };
-  var MW_DENY_RE = /^(run_|write_|edit_|replace_|multi_replace_|apply_|delete_|remove_|create_|move_|rename_|git|bash|shell|powershell|pwsh|terminal|exec|credential|secret|password|token|hook)/i;
+  // 词根子串黑名单（fail-closed）：工具名以 fs_ / os_ / process 等词根开头，或以魔法/文件系统改写类词根结尾，同样一律拦截，防止前缀/子串变体绕过。
+  var MW_DENY_RE = /^(run_|write_|edit_|replace_|multi_replace_|apply_|delete_|remove_|create_|move_|rename_|git|bash|shell|powershell|pwsh|terminal|exec|credential|secret|password|token|hook|fs_|fs\.|os_|os\.|process|child_process|node:|spawn|execfile|fork|eval|require|import|system|registry|reg_|regedit|chmod|chown|mkfs|format|shutdown|reboot|kill|wmic|netsh|schtasks|crontab|sudo|su_|writefile|editfile|deletefile|removefile|runcommand|oscommand|execcommand)/i;
   var MW = {
     v: 'mw v3',
     ok: false,

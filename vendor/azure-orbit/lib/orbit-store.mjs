@@ -807,13 +807,14 @@ export class OrbitStore {
       : [buildEntry(efforts[0] || null)];
 
     // Replace existing entries belonging to this baseName in-place
+    const nextModels = data.models.filter((m) => stripEffortFromName(m.name) !== baseName);
     const firstIdx = data.models.findIndex((m) => stripEffortFromName(m.name) === baseName);
-    data.models = data.models.filter((m) => stripEffortFromName(m.name) !== baseName);
     if (firstIdx >= 0) {
-      data.models.splice(firstIdx, 0, ...newEntries);
+      nextModels.splice(firstIdx, 0, ...newEntries);
     } else {
-      data.models.push(...newEntries);
+      nextModels.push(...newEntries);
     }
+    data.models = nextModels;
 
     // Ensure model is also listed in provider.models
     const pData = this.readProvidersRaw();
@@ -842,13 +843,30 @@ export class OrbitStore {
       } catch {}
     }
     let mountedCount = 0;
+    const mounted = [];
+    const failed = [];
     for (const mName of modelNames) {
       const trimmed = String(mName || "").trim();
-      if (!trimmed) continue;
-      this.mountModelToNativeMenu({ providerId, externalModelName: trimmed });
-      mountedCount++;
+      if (!trimmed) {
+        failed.push({ model: String(mName ?? ""), error: "模型 ID 为空" });
+        continue;
+      }
+      try {
+        this.mountModelToNativeMenu({ providerId, externalModelName: trimmed });
+        // 仅在挂载成功后才自增，抛错时不产生虚假计数
+        mountedCount++;
+        mounted.push(trimmed);
+      } catch (err) {
+        failed.push({ model: trimmed, error: String(err?.message || err) });
+      }
     }
-    return { mountedCount, models: this.listNativeModels() };
+    return {
+      mountedCount,
+      mounted,
+      failed,
+      partial: failed.length > 0,
+      models: this.listNativeModels()
+    };
   }
 
   updateNativeModel(name, patch = {}) {
@@ -952,12 +970,13 @@ export class OrbitStore {
       : [buildUpdated(nextEfforts[0] || null)];
 
     const firstIdx = data.models.findIndex((x) => stripEffortFromName(x.name) === baseName);
-    data.models = data.models.filter((x) => stripEffortFromName(x.name) !== baseName);
+    const nextModels = data.models.filter((x) => stripEffortFromName(x.name) !== baseName);
     if (firstIdx >= 0) {
-      data.models.splice(firstIdx, 0, ...newEntries);
+      nextModels.splice(firstIdx, 0, ...newEntries);
     } else {
-      data.models.push(...newEntries);
+      nextModels.push(...newEntries);
     }
+    data.models = nextModels;
 
     this.saveCustomModelsRaw(data);
     return this.listNativeModels().find((x) => x.name === baseName);

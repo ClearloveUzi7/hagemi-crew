@@ -17,7 +17,7 @@ const pickSrc = (envVal, name) => envVal || (existsSync(join(CFG_DIR, name)) ? j
 const SOURCE_PATHS = {
   'azure-orbit': pickSrc(process.env.STITUO_SOURCE_AZURE_ORBIT, 'azure-orbit'),
   'external-orchestrator': pickSrc(process.env.STITUO_SOURCE_EXTERNAL_ORCHESTRATOR, 'external-orchestrator'),
-  'agy-agency-agents': process.env.STITUO_AGY_SOURCE ? undefined : (existsSync(join(ROOT, 'vendor', 'agy-agency-agents')) ? join(ROOT, 'vendor', 'agy-agency-agents') : 'E:/反重力工作区/agy-agency-agents'),
+  'agy-agency-agents': process.env.STITUO_AGY_SOURCE || join(CFG_DIR, 'agy-agency-agents'),
   'auto-continue': pickSrc(process.env.STITUO_SOURCE_AUTO_CONTINUE, 'auto-continue'),
 };
 
@@ -47,5 +47,5 @@ try {
   process.exit(1);
 }
 
-process.on('SIGINT', async () => { try { spa.stop(); } catch {} process.exit(0); });
-process.on('SIGTERM', async () => { try { spa.stop(); } catch {} process.exit(0); });
+process.on('SIGINT', async () => { try { spa.stop(); } catch {} try { router.stopAll?.(); } catch {} process.exit(0); });
+process.on('SIGTERM', async () => { try { spa.stop(); } catch {} try { router.stopAll?.(); } catch {} process.exit(0); });

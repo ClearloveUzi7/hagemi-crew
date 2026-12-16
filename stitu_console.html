@@ -4370,7 +4370,7 @@ async function refreshModelsHub() {
         const cacheRate = sumPrompt > 0 ? Math.round((sumCached / sumPrompt) * 1000) / 10 : (tot.cacheHitRate || 0);
 
         if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
-        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接卸载 ${fmtTok(sumTot)} tok · ${sumRuns} 次`;
+        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接分流 ${fmtTok(sumTot)} tok · ${sumRuns} 次`;
         if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
         if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
         if ($('#kpi-run-rate')) {
