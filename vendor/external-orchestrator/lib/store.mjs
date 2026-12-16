@@ -201,7 +201,8 @@ function defaultConfig() {
       loopDetectThreshold: 3,
       maxTokensPerRun: 0,
       maxWallSec: 0,
-      autoFallbackOnAnomaly: true
+      autoFallbackOnAnomaly: true,
+      autoMatchConstraints: true
     }
   };
 }
@@ -749,7 +750,10 @@ export class OrchestratorStore {
           : (cfg.worker.maxWallSec || 0),
         autoFallbackOnAnomaly: w.autoFallbackOnAnomaly !== undefined
           ? Boolean(w.autoFallbackOnAnomaly)
-          : cfg.worker.autoFallbackOnAnomaly !== false
+          : cfg.worker.autoFallbackOnAnomaly !== false,
+        autoMatchConstraints: w.autoMatchConstraints !== undefined
+          ? Boolean(w.autoMatchConstraints)
+          : cfg.worker.autoMatchConstraints !== false
       };
     }
     this.saveRawConfig(cfg);

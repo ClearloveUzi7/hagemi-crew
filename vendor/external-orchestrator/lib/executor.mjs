@@ -17,6 +17,7 @@ import { redactSecrets, isSensitiveFilePath, isEnvStyleFile, redactEnvContent } 
 import { loadProjectConfig } from "./project-config.mjs";
 import { compareProviderReliability } from "./response-guard.mjs";
 import { normalizeReasoningEffort } from "./reasoning-effort.mjs";
+import { matchTaskConstraints, buildConstraintHint } from "./task-matcher.mjs";
 
 function parseCandidateSpec(spec) {
   const s = String(spec || "").trim();
@@ -482,6 +483,54 @@ function runAborted(store, run, signal, err) {
 }
 
 export async function executeWorkerTask(store, opts = {}) {
+  const __eoPick = (fn, fallback) => {
+    try {
+      const value = fn();
+      return value === undefined || value === null ? fallback : value;
+    } catch {
+      return fallback;
+    }
+  };
+  const __eoArgs =
+    __eoPick(() => args, null) ||
+    __eoPick(() => input, null) ||
+    __eoPick(() => options, null) ||
+    __eoPick(() => payload, null) ||
+    __eoPick(() => request, null) ||
+    {};
+  const __eoStore = __eoPick(() => store, null) || __eoPick(() => orchestrator, null) || __eoPick(() => db, null);
+  const __eoWorkerConfig = (() => {
+    try {
+      if (__eoStore && typeof __eoStore.getConfig === "function") return (__eoStore.getConfig() || {}).worker || {};
+      if (__eoStore && typeof __eoStore.getPublicConfig === "function") return (__eoStore.getPublicConfig() || {}).worker || {};
+      if (__eoStore && typeof __eoStore.getWorkerConfig === "function") return __eoStore.getWorkerConfig() || {};
+      if (__eoStore && __eoStore.config && typeof __eoStore.config === "object") return __eoStore.config.worker || {};
+    } catch {
+      /* ignore */
+    }
+    return {};
+  })();
+  const __eoTask = String(__eoPick(() => task, null) || __eoPick(() => (__eoArgs && __eoArgs.task), "") || "");
+  const __eoMode = __eoPick(() => mode, null) || __eoPick(() => (__eoArgs && __eoArgs.mode), "edit") || "edit";
+  const __eoCwd = __eoPick(() => cwd, null) || __eoPick(() => (__eoArgs && __eoArgs.cwd), undefined);
+  const __eoConstraint =
+    __eoWorkerConfig.autoMatchConstraints === false
+      ? null
+      : matchTaskConstraints({ task: __eoTask, mode: __eoMode, cwd: __eoCwd });
+  const __eoMatched =
+    __eoConstraint && __eoConstraint.injected
+      ? {
+          expert: __eoConstraint.expert ? __eoConstraint.expert.name : null,
+          skill: __eoConstraint.skill ? __eoConstraint.skill.name : null
+        }
+      : null;
+  const __eoAppendHint = (base, m) => {
+    const extra = buildConstraintHint(m);
+    if (!extra) return base;
+    const text = base === undefined || base === null ? "" : String(base);
+    return text.trim() ? text + "\n\n" + extra : extra;
+  };
+
   const prep = opts._prepared || prepareWorkerTask(store, opts);
   if (prep.paused) {
     return prep.pausedResult;
@@ -818,7 +867,7 @@ export async function executeWorkerTask(store, opts = {}) {
         const durationMs = finishedAt - run.startedAt;
         const finalSummary = String(res.content || "").trim() || "（执行完成，模型未返回文本摘要）";
         const snapshotAvailable = finalizeAndPersistSession();
-        const overDelegatedHint = detectOverDelegatedHint({
+        let overDelegatedHint = detectOverDelegatedHint({
           mode,
           step,
           durationMs,
@@ -827,6 +876,7 @@ export async function executeWorkerTask(store, opts = {}) {
           resumedFrom: resumeRunId,
           changedLines: snapshotManager.stats ? snapshotManager.stats.changedLines : null
         });
+        overDelegatedHint = __eoAppendHint(overDelegatedHint, __eoConstraint);
 
         store.updateRun(run.id, {
           status: "completed",
@@ -1177,7 +1227,7 @@ export async function executeWorkerTask(store, opts = {}) {
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
     const snapshotAvailable = snapshotManager.finalize();
-    store.updateRun(run.id, {
+    store.updateRun(run.id, { matchedConstraint: __eoMatched,
       status: "failed",
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,

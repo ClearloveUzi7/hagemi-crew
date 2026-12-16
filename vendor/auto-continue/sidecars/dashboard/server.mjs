@@ -249,7 +249,25 @@ async function statePayload() {
     config: cfg, defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
     stats: state.stats || {}, sessions: await listSessions(dir, state),
     resumeAfterCompact: { config: racCfg, status: racCfg.enabled ? "active" : "idle", records: [] },
+    fakeGreenGuard: fakeGreenGuardStatus(cfg, state),
     log: readLog(dir),
+  };
+}
+
+// 模块 B：假绿守卫的对外状态（配置 + 最近拦截/放行记录）
+function fakeGreenGuardStatus(cfg, state) {
+  const fg = state && state.fakeGreen && typeof state.fakeGreen === "object" ? state.fakeGreen : {};
+  const blocks = Array.isArray(fg.blocks) ? fg.blocks : [];
+  const stats = (state && state.stats) || {};
+  return {
+    enabled: cfg.fakeGreenGuard !== false,
+    allowOnce: cfg.fakeGreenAllowOnce === true,
+    maxBlocks: Number(cfg.fakeGreenMaxBlocks) || 0,
+    blockedToday: Number(stats.fakeGreenBlocked) || 0,
+    allowedOnceToday: Number(stats.fakeGreenAllowedOnce) || 0,
+    warnedToday: Number(stats.fakeGreenWarned) || 0,
+    last: fg.last || null,
+    blocks: blocks.slice(-10).reverse(), // 最近拦截/放行记录（新→旧），最多 10 条
   };
 }
 
@@ -312,6 +330,17 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: !!(r && r.ok), error: (r && r.error) || null, total, sessions: list, supervisor: supervisorState() }));
     }
     if (req.method === "GET" && p === "/api/state") return sendJson(res, 200, await statePayload());
+    if (req.method === "GET" && p === "/api/config") {
+      const dir = dataDir();
+      const cfg = loadConfig();
+      return sendJson(res, 200, {
+        ok: true,
+        config: cfg,
+        defaults: DEFAULT_CONFIG,
+        configPath: CONFIG_FILE,
+        fakeGreenGuard: fakeGreenGuardStatus(cfg, loadState(dir)),
+      });
+    }
 
     if (req.method === "POST") {
       // 写操作收紧：浏览器非本机 Origin 一律 403；无 Origin（本机脚本/curl）须带有效 TOKEN
@@ -350,6 +379,18 @@ const server = http.createServer(async (req, res) => {
         const cfg = loadConfig(); saveConfig({ enabled: !cfg.enabled });
         log(dir, { verbose: true }, `enabled toggled via UI → ${!cfg.enabled}`);
         return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/fake-green/allow-once") {
+        // 一次性放行：把 fakeGreenAllowOnce 置 true，钩子用掉一次后会自动复位为 false
+        const on = typeof body.on === "boolean" ? body.on : true;
+        const r = saveConfig({ fakeGreenAllowOnce: on });
+        log(dir, { verbose: true }, `fake-green allow-once ${on ? "armed" : "cleared"} via UI (changed=${r.changed})`);
+        const cfg = loadConfig();
+        return sendJson(res, 200, {
+          ok: true, allowOnce: on, ...r,
+          fakeGreenGuard: fakeGreenGuardStatus(cfg, loadState(dir)),
+          state: await statePayload(),
+        });
       }
       if (p === "/api/resume-after-compact") {
         let rawCfg = {};

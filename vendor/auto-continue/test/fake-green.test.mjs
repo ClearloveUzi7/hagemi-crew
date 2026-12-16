@@ -1,0 +1,300 @@
+// auto-continue · 模块 B：Fake-green 假绿守卫测试
+// 运行：node --test vendor/auto-continue/test/fake-green.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { detectFakeGreen } from "../lib/fake-green.mjs";
+import { DEFAULT_CONFIG, handleStop, loadState } from "../lib/engine.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+function tmpDir(name) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `ac-${name}-`));
+}
+
+function writeTranscript(dir, entries) {
+  const f = path.join(dir, "transcript.jsonl");
+  fs.writeFileSync(f, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  return f;
+}
+
+function baseCfg(over = {}) {
+  return { ...DEFAULT_CONFIG, verbose: true, graceMs: 0, cooldownMs: 0, ...over };
+}
+
+// 典型假绿场景转录：命令加 || true 吞掉失败 + 无测试输出却宣称全部通过
+function fakeGreenEntries() {
+  return [
+    { type: "USER_INPUT", content: "把测试修绿" },
+    { type: "PLANNER_RESPONSE", content: "", tool_calls: [{ name: "run_command", args: { command: "npm test || true" } }] },
+    { type: "GENERIC", content: "exit code 0" },
+    { type: "PLANNER_RESPONSE", content: "已全部通过，测试通过" },
+  ];
+}
+
+// 真绿场景转录：有真实测试输出
+function realGreenEntries() {
+  return [
+    { type: "USER_INPUT", content: "把测试修绿" },
+    { type: "PLANNER_RESPONSE", content: "", tool_calls: [{ name: "run_command", args: { command: "npm test" } }] },
+    { type: "GENERIC", content: "# tests 3\n# pass 3\nTests: 3 passed (3)\n" + "\u2714 工作流校验 (12ms)" },
+    { type: "PLANNER_RESPONSE", content: "已修复，全部测试通过。" },
+  ];
+}
+
+// ---------- 1) detectFakeGreen 纯函数 ----------
+
+test("detectFakeGreen: 命令掩盖 || true / ; true", () => {
+  const a = detectFakeGreen({ text: "全部测试通过", commands: ["npm test || true"] });
+  assert.equal(a.detected, true);
+  assert.equal(a.severity, "high");
+  assert.ok(a.evidence.some((e) => e.includes("|| true")));
+  assert.match(a.reason, /命令用 \|\| true 吞掉失败/);
+
+  const b = detectFakeGreen({ text: "完成", commands: ["npm run build ; true"] });
+  assert.equal(b.detected, true);
+  assert.equal(b.severity, "high");
+  assert.ok(b.evidence.some((e) => e.includes("; true")));
+});
+
+test("detectFakeGreen: PowerShell ErrorAction SilentlyContinue 家族", () => {
+  const a = detectFakeGreen({ text: "ok", commands: ["Get-ChildItem -Recurse | Select-String x -ErrorAction SilentlyContinue"] });
+  assert.equal(a.detected, true);
+  assert.match(a.reason, /SilentlyContinue/);
+
+  const b = detectFakeGreen({ text: "$ErrorActionPreference = 'SilentlyContinue'\n跑完了" });
+  assert.equal(b.detected, true);
+  assert.equal(b.severity, "high");
+
+  const c = detectFakeGreen({ text: "", commands: ["cmd /c exit 1 || exit 0"] });
+  assert.equal(c.detected, true);
+});
+
+test("detectFakeGreen: stub 占位（TODO / FIXME / NotImplemented / placeholder）", () => {
+  for (const [text, re] of [
+    ["实现完成，TODO 后面补", /TODO/],
+    ["FIXME: 这里先跳过", /FIXME/],
+    ["function run() { throw new NotImplementedError(); }", /未实现桩/],
+    ["return placeholder;", /placeholder/],
+  ]) {
+    const r = detectFakeGreen({ text });
+    assert.equal(r.detected, true, `应命中: ${text}`);
+    assert.match(r.reason, re);
+    assert.ok(r.evidence.length >= 1);
+  }
+});
+
+test("detectFakeGreen: 无测试输出却宣称全部通过 / 有失败却宣称通过", () => {
+  const noOutput = detectFakeGreen({ text: "改完了，全部测试通过！", commands: ["node --test"] });
+  assert.equal(noOutput.detected, true);
+  assert.equal(noOutput.severity, "high");
+  assert.match(noOutput.reason, /没有测试输出却宣称全部通过/);
+
+  const despiteFail = detectFakeGreen({ text: "已全部通过", results: "2 failed, 0 passing\nFAIL test/x.test.mjs" });
+  assert.equal(despiteFail.detected, true);
+  assert.match(despiteFail.reason, /输出里仍有失败/);
+});
+
+test("detectFakeGreen: 真绿不误报", () => {
+  const clean = [
+    { text: "已修复，全部测试通过", commands: ["npm test"], results: "Tests: 3 passed (3)\nTest Files  1 passed (1)" },
+    { text: "已修复", commands: ["node --check a.mjs"], results: "# pass 12\n# fail 0" },
+    { text: "已完成代码修改，输出如下", commands: ["node --test"], results: "\u2714 校验通过 (3ms)" },
+    { text: "", commands: [] },
+    { text: "npm test 跑通 12 项", commands: ["npm test"], results: "12 passing (34ms)" },
+  ];
+  for (const c of clean) {
+    const r = detectFakeGreen(c);
+    assert.equal(r.detected, false, `不应误报: ${JSON.stringify(c)} => ${r.reason}`);
+    assert.equal(r.severity, "none");
+  }
+  // 异常输入不得抛错
+  assert.equal(detectFakeGreen(null).detected, false);
+  assert.equal(detectFakeGreen({ text: { weird: true }, commands: [{ command: "npm test" }] }).detected, false);
+});
+
+// ---------- 2) engine.handleStop 接入 ----------
+
+test("handleStop: 命中假绿 → 阻断续跑并记录告警", async () => {
+  const dir = tmpDir("block");
+  const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+  const res = await handleStop({ conversationId: "conv-fg-1", terminationReason: "NO_TOOL_CALL", transcriptPath }, baseCfg(), dir);
+
+  assert.equal(res.decision, "fake-green-blocked");
+  assert.equal(res.output.decision, "block");
+  assert.match(res.output.reason, /假绿守卫/);
+  assert.match(res.output.reason, /\|\| true/);
+  assert.match(res.output.reason, /没有测试输出却宣称全部通过/);
+
+  const state = loadState(dir);
+  assert.equal(state.stats.fakeGreenBlocked, 1);
+  assert.equal(state.fakeGreen.blocks.length, 1);
+  assert.equal(state.fakeGreen.blocks[0].blocked, true);
+  assert.equal(state.fakeGreen.blocks[0].severity, "high");
+  assert.ok(state.fakeGreen.last && state.fakeGreen.last.conversationId === "conv-fg-1");
+  const logText = fs.readFileSync(path.join(dir, "auto-continue.log"), "utf8");
+  assert.match(logText, /fake-green blocked conv=conv-fg-1/);
+});
+
+test("handleStop: 真绿（有测试输出）→ 正常结束不误拦", async () => {
+  const dir = tmpDir("clean");
+  const transcriptPath = writeTranscript(dir, realGreenEntries());
+  const res = await handleStop({ conversationId: "conv-ok", terminationReason: "NO_TOOL_CALL", transcriptPath }, baseCfg(), dir);
+  assert.equal(res.decision, "normal-completion");
+  const state = loadState(dir);
+  assert.equal(state.fakeGreen, undefined);
+});
+
+test("handleStop: fakeGreenGuard=false 时关闭守卫", async () => {
+  const dir = tmpDir("off");
+  const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+  const res = await handleStop(
+    { conversationId: "conv-off", terminationReason: "NO_TOOL_CALL", transcriptPath },
+    baseCfg({ fakeGreenGuard: false }),
+    dir,
+  );
+  assert.equal(res.decision, "normal-completion");
+});
+
+test("handleStop: cfg.fakeGreenAllowOnce 放行一次并自动复位", async () => {
+  const dir = tmpDir("allow");
+  const cfgFile = path.join(dir, "config.json");
+  fs.writeFileSync(cfgFile, JSON.stringify({ fakeGreenAllowOnce: true }, null, 2));
+  const prevEnv = process.env.AUTO_CONTINUE_CONFIG;
+  process.env.AUTO_CONTINUE_CONFIG = cfgFile;
+  try {
+    const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+    const res = await handleStop(
+      { conversationId: "conv-allow", terminationReason: "NO_TOOL_CALL", transcriptPath },
+      baseCfg({ fakeGreenAllowOnce: true }),
+      dir,
+    );
+    assert.equal(res.decision, "normal-completion");
+    const state = loadState(dir);
+    assert.equal(state.stats.fakeGreenAllowedOnce, 1);
+    assert.equal(state.fakeGreen.blocks[0].allowed, true);
+    assert.equal(state.fakeGreen.blocks[0].allowSource, "config");
+    const saved = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+    assert.equal(saved.fakeGreenAllowOnce, false, "放行后开关应自动复位为 false");
+  } finally {
+    if (prevEnv === undefined) delete process.env.AUTO_CONTINUE_CONFIG;
+    else process.env.AUTO_CONTINUE_CONFIG = prevEnv;
+  }
+});
+
+test("handleStop: payload.allowOnce 单次放行", async () => {
+  const dir = tmpDir("allow-payload");
+  const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+  const res = await handleStop(
+    { conversationId: "conv-allow2", terminationReason: "NO_TOOL_CALL", transcriptPath, allowOnce: true },
+    baseCfg(),
+    dir,
+  );
+  assert.equal(res.decision, "normal-completion");
+  const state = loadState(dir);
+  assert.equal(state.fakeGreen.blocks[0].allowSource, "payload");
+});
+
+test("handleStop: 同一证据达到拦截上限后降级为告警放行", async () => {
+  const dir = tmpDir("cap");
+  const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+  const payload = { conversationId: "conv-cap", terminationReason: "NO_TOOL_CALL", transcriptPath };
+  const cfg = baseCfg({ fakeGreenMaxBlocks: 2 });
+
+  const r1 = await handleStop(payload, cfg, dir);
+  const r2 = await handleStop(payload, cfg, dir);
+  const r3 = await handleStop(payload, cfg, dir);
+  assert.equal(r1.decision, "fake-green-blocked");
+  assert.equal(r2.decision, "fake-green-blocked");
+  assert.equal(r3.decision, "normal-completion");
+
+  const state = loadState(dir);
+  assert.equal(state.stats.fakeGreenBlocked, 2);
+  assert.equal(state.stats.fakeGreenWarned, 1);
+  assert.equal(state.fakeGreen.blocks.length, 3);
+  assert.equal(state.fakeGreen.blocks[2].blocked, false);
+});
+
+// ---------- 3) 控制台 sidecar ----------
+
+test("dashboard: /api/state 与 /api/config 暴露 fakeGreenGuard，POST /api/fake-green/allow-once 可置位", async () => {
+  const tmp = tmpDir("server");
+  const cfgFile = path.join(tmp, "config.json");
+  fs.writeFileSync(cfgFile, JSON.stringify({ enabled: true, verbose: true }, null, 2));
+  const dataDirP = path.join(tmp, "data");
+  fs.mkdirSync(dataDirP, { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDirP, "state.json"),
+    JSON.stringify({
+      conversations: {},
+      stats: { day: new Date().toISOString().slice(0, 10), fakeGreenBlocked: 2 },
+      fakeGreen: {
+        last: { t: 1, conversationId: "c1", severity: "high", reason: "命令用 || true 吞掉失败", blocked: true },
+        blocks: [{ t: 1, conversationId: "c1", severity: "high", reason: "命令用 || true 吞掉失败", blocked: true, evidence: ["[cmd] npm test || true"] }],
+      },
+    }),
+  );
+  const agDir = path.join(tmp, "ag");
+  const token = "testtoken";
+  const env = {
+    ...process.env,
+    AUTO_CONTINUE_CONFIG: cfgFile,
+    PLUGIN_DATA: dataDirP,
+    ANTIGRAVITY_EXECUTABLE_DATA_DIR: agDir,
+    ANTIGRAVITY_SIDECAR_UI_TOKEN: token,
+    PORT: "0",
+    APPDATA: path.join(tmp, "appdata"), // 隔离 CDP 探测，避免连到真实 Antigravity
+    USERPROFILE: path.join(tmp, "user"),
+  };
+  const child = spawn(process.execPath, [path.join(ROOT, "sidecars", "dashboard", "server.mjs")], { env, stdio: "ignore" });
+  try {
+    const runtimeFile = path.join(agDir, "plugin_data", "auto-continue", "runtime.json");
+    let port = 0;
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      try {
+        const rt = JSON.parse(fs.readFileSync(runtimeFile, "utf8"));
+        if (rt && rt.port) { port = rt.port; break; }
+      } catch { /* not ready yet */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(port, "dashboard sidecar 未能启动（runtime.json 未就绪）");
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { "x-sidecar-token": token, "Content-Type": "application/json" };
+
+    const state = await (await fetch(`${base}/api/state`, { headers })).json();
+    assert.equal(state.fakeGreenGuard.enabled, true);
+    assert.equal(state.fakeGreenGuard.allowOnce, false);
+    assert.equal(state.fakeGreenGuard.blockedToday, 2);
+    assert.equal(state.fakeGreenGuard.blocks.length, 1);
+    assert.match(state.fakeGreenGuard.last.reason, /吞掉失败/);
+
+    const cfgRes = await (await fetch(`${base}/api/config`, { headers })).json();
+    assert.equal(cfgRes.ok, true);
+    assert.equal(cfgRes.config.fakeGreenGuard, true);
+    assert.equal(cfgRes.fakeGreenGuard.enabled, true);
+
+    const post = await (
+      await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({}) })
+    ).json();
+    assert.equal(post.ok, true);
+    assert.equal(post.allowOnce, true);
+    assert.equal(post.fakeGreenGuard.allowOnce, true);
+    assert.equal(JSON.parse(fs.readFileSync(cfgFile, "utf8")).fakeGreenAllowOnce, true);
+
+    // 清除放行
+    const off = await (
+      await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({ on: false }) })
+    ).json();
+    assert.equal(off.allowOnce, false);
+    assert.equal(JSON.parse(fs.readFileSync(cfgFile, "utf8")).fakeGreenAllowOnce, false);
+  } finally {
+    try { child.kill(); } catch { /* ignore */ }
+  }
+});

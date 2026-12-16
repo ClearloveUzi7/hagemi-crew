@@ -9,7 +9,7 @@
 // - 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌￠崼銏犳珢缂佽鲸鐟╁鎹愮疀濮樿京顔掔紓浣割儏椤戝懘骞嗘惔銊ョ?闂佺绻戞繛濠偽涢幘顔芥櫖?// - 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷絽螖閻樿尙鐒烽柣锕€顦甸弫宥夊锤椤棛 + workspaceId 婵炲瓨鍤庨崐鏇烆嚕閸洖鍐€闁跨喓濮峰畷锝夋煥?// - 婵炴垶鎸哥粔瀛樼?token 闂備焦娼欓悺銊ヮ焽閸儲鏅柛顐犲劜濞?127.0.0.1 + 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌?+ 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷綁鏌涜箛鏃傜煀缂併劍濞婇弫?
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { resolve, join, extname, sep, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -359,6 +359,127 @@ export function createSpaProxy(options = {}) {
   }
 
   // 4 闂佹椿浜為崰鎰暜閹绢喖鐭楅柨婵嗙箳缁愭鏌?bus 闂佹椿浜為崰搴ㄦ偪閸曨垱鍋愰柤鍝ヮ暯閸嬫挻绗熸繝鍕槱婵烇絽娴傞崰鏍敆濠靛棛鏆嗘繛鎴濈－缁愭鈽夐幘宕囆㈤柛鐔插亾闁哄鏅滈弻銊ッ洪弽顓炵倞闁告繂瀚弳?JSON 闂佸憡顨堟慨宕囩礊閸涘瓨鏅?
+  // ── 模块 C：主会话上下文进度 HUD（GET /api/system/context-hud）────────────────────
+  // 扫描 ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl
+  // 取最近修改的会话，仅读文件尾部解析最新一条含 token 统计的记录；按 mtime+size + 5 秒 TTL 内存缓存。
+  const CONTEXT_HUD_DEFAULT_LIMIT = 512000;
+  const CONTEXT_HUD_CACHE_TTL_MS = 5000;
+  const CONTEXT_HUD_TAIL_BYTES = 512 * 1024;
+  const CONTEXT_HUD_WARN_PERCENT = 70;
+  const CONTEXT_HUD_CRITICAL_PERCENT = 90;
+  let contextHudCache = null; // { ts, file, conversationId, mtimeMs, size, stats }
+
+  function findLatestTranscriptFile() {
+    const brainDir = join(homedir(), '.gemini', 'antigravity', 'brain');
+    if (!existsSync(brainDir)) return null;
+    let entries = [];
+    try { entries = readdirSync(brainDir, { withFileTypes: true }); } catch { return null; }
+    let best = null;
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const file = join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
+      try {
+        const st = statSync(file);
+        if (!st.isFile() || st.size <= 0) continue;
+        if (!best || st.mtimeMs > best.mtimeMs) {
+          best = { file, conversationId: ent.name, mtimeMs: st.mtimeMs, size: st.size };
+        }
+      } catch { /* 该会话无 transcript 或不可读，跳过 */ }
+    }
+    return best;
+  }
+
+  // 只读文件尾部 maxBytes 字节（避免 40MB+ transcript 全量读入内存）
+  function readFileTail(filePath, maxBytes) {
+    let fd = -1;
+    try {
+      fd = openSync(filePath, 'r');
+      const size = fstatSync(fd).size;
+      const len = Math.min(size, maxBytes);
+      if (len <= 0) return '';
+      const start = size - len;
+      const buf = Buffer.allocUnsafe(len);
+      let readTotal = 0;
+      while (readTotal < len) {
+        const n = readSync(fd, buf, readTotal, len - readTotal, start + readTotal);
+        if (n <= 0) break;
+        readTotal += n;
+      }
+      return buf.subarray(0, readTotal).toString('utf8');
+    } catch {
+      return '';
+    } finally {
+      if (fd >= 0) { try { closeSync(fd); } catch { /* ignore */ } }
+    }
+  }
+
+  // 逆序查找最新一条带 token 计数的记录；找不到时按末尾记录字节数粗估（约 4 字节/token）
+  function extractContextHudStats(tailText) {
+    const lines = String(tailText || '').split(/\r?\n/);
+    let lastLineBytes = 0;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      if (!lastLineBytes) lastLineBytes = Buffer.byteLength(line, 'utf8');
+      if (!line.includes('_tokens')) continue;
+      let rec = null;
+      try { rec = JSON.parse(line); } catch { continue; /* 尾部截断的半行跳过 */ }
+      if (!rec || typeof rec !== 'object') continue;
+      const inputTokens = Number(rec.input_tokens) || 0;
+      const cacheReadTokens = Number(rec.cache_read_tokens) || 0;
+      const outputTokens = Number(rec.output_tokens) || 0;
+      // 口径与 PreInvocation 上下文监工一致：input + cache_read（不含本轮输出）
+      const usedTokens = inputTokens + cacheReadTokens;
+      if (usedTokens <= 0) continue;
+      return {
+        usedTokens,
+        cachedRate: Math.round((cacheReadTokens / usedTokens) * 10000) / 10000,
+        outputTokens,
+        updatedAt: rec.created_at || new Date().toISOString(),
+        estimated: false,
+      };
+    }
+    if (lastLineBytes > 0) {
+      return { usedTokens: Math.round(lastLineBytes / 4), cachedRate: 0, outputTokens: 0, updatedAt: new Date().toISOString(), estimated: true };
+    }
+    return null;
+  }
+
+  function getContextHud(limitOverride) {
+    const maxTokens = (Number.isFinite(limitOverride) && limitOverride > 0) ? Math.round(limitOverride) : CONTEXT_HUD_DEFAULT_LIMIT;
+    const unavailable = { ok: true, available: false, conversationId: null, usedTokens: 0, maxTokens, percent: 0, level: 'safe', cachedRate: 0, updatedAt: null };
+    const latest = findLatestTranscriptFile();
+    if (!latest) return unavailable;
+    const now = Date.now();
+    let cache = contextHudCache;
+    const cacheHit = cache
+      && cache.file === latest.file
+      && cache.mtimeMs === latest.mtimeMs
+      && cache.size === latest.size
+      && (now - cache.ts) < CONTEXT_HUD_CACHE_TTL_MS;
+    if (!cacheHit) {
+      const stats = extractContextHudStats(readFileTail(latest.file, CONTEXT_HUD_TAIL_BYTES));
+      if (!stats) return { ...unavailable, conversationId: latest.conversationId };
+      cache = { ts: now, file: latest.file, conversationId: latest.conversationId, mtimeMs: latest.mtimeMs, size: latest.size, stats };
+      contextHudCache = cache;
+    }
+    const usedTokens = cache.stats.usedTokens;
+    const percent = Math.round((usedTokens / maxTokens) * 1000) / 10;
+    const level = percent >= CONTEXT_HUD_CRITICAL_PERCENT ? 'critical' : (percent >= CONTEXT_HUD_WARN_PERCENT ? 'warn' : 'safe');
+    return {
+      ok: true,
+      available: true,
+      conversationId: cache.conversationId,
+      usedTokens,
+      maxTokens,
+      percent,
+      level,
+      cachedRate: cache.stats.cachedRate,
+      updatedAt: cache.stats.updatedAt,
+      estimated: !!cache.stats.estimated,
+    };
+  }
+
 async function handleApi(req, res, url) {
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
@@ -1822,6 +1943,14 @@ ${rawPrompt}`;
         }
       }
       // GET /api/system/update/check — 检查 GitHub 仓库更新
+      // GET /api/system/context-hud?limit=512000 — 主会话上下文进度 HUD（读最近会话 transcript 尾部的 token 统计）
+      if (path === '/api/system/context-hud') {
+        if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
+        const sp = new URL('http://localhost' + url).searchParams;
+        const limitRaw = Number(sp.get('limit'));
+        const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 0;
+        return send(200, getContextHud(limit));
+      }
       if (path === '/api/system/update/check') {
         if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
         const runGit = (args, timeoutMs = 12000) => new Promise((resolveGit) => {

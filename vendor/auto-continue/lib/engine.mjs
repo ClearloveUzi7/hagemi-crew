@@ -7,6 +7,7 @@ import dns from "node:dns";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { detectFakeGreen } from "./fake-green.mjs";
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -37,6 +38,12 @@ export const DEFAULT_CONFIG = {
   loopToolRepeat: 5,
   loopRepeatText: 4,
   loopGuardRewarnAfter: 5,
+  // 假绿守卫（模块 B）：命中「命令掩盖 / stub 占位 / 无测试输出却宣称通过」时拦住盲目续跑
+  fakeGreenGuard: true,            // 总开关
+  fakeGreenAllowOnce: false,       // 置 true：下一次命中只放行一次，用后自动复位（控制台可一键设置）
+  fakeGreenMaxBlocks: 2,           // 同一会话同一证据连续拦截上限，超过后降级为告警放行（0 = 不限）
+  fakeGreenBlockText:
+    "[auto-continue · Fake-green 假绿守卫] 检测到疑似「假绿」：{reason}\n证据：\n{evidence}\n不要用 || true / ErrorAction SilentlyContinue / TODO 占位掩盖失败，也不要在没有测试输出时宣称全部通过。请先真实运行验证并贴出测试输出再结束；确属误报可在控制台点「本次放行」。",
   // 继续文本（支持 {code} {message} {status} {tool} {result} {errorCount} {elapsed}）
   continueText:
     "[auto-continue] 上一回合因错误中断({code}{status}: {message}，第 {errorCount} 次)。请从中断处直接继续，不要向用户确认是否继续。",
@@ -256,6 +263,76 @@ function bump(st, key) {
   st.stats = st.stats && st.stats.day === today ? st.stats : { day: today };
   st.stats[key] = (st.stats[key] || 0) + 1;
 }
+
+// ---------- 假绿守卫（模块 B）辅助 ----------
+
+/** 一次性放行开关用后复位：把 config.json 里的 fakeGreenAllowOnce 改回 false（best-effort） */
+export function consumeFakeGreenAllowOnce(env = process.env) {
+  const file = env.AUTO_CONTINUE_CONFIG || path.join(PLUGIN_ROOT, "config.json");
+  try {
+    if (!fs.existsSync(file)) return false;
+    const cur = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!cur || cur.fakeGreenAllowOnce !== true) return false;
+    cur.fakeGreenAllowOnce = false;
+    const tmp = file + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(cur, null, 2) + "\n");
+    fs.renameSync(tmp, file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 记一条假绿拦截/放行记录（state.fakeGreen，供控制台读取最近拦截记录） */
+function pushFakeGreenRecord(state, entry) {
+  const rec = { t: Date.now(), ...entry };
+  if (!state.fakeGreen || typeof state.fakeGreen !== "object") state.fakeGreen = { blocks: [], last: null };
+  if (!Array.isArray(state.fakeGreen.blocks)) state.fakeGreen.blocks = [];
+  state.fakeGreen.blocks.push(rec);
+  if (state.fakeGreen.blocks.length > 20) state.fakeGreen.blocks.splice(0, state.fakeGreen.blocks.length - 20);
+  state.fakeGreen.last = rec;
+  return rec;
+}
+
+/**
+ * 汇总假绿检测的输入：
+ * - text    : 最近一条模型可见输出（+ 停止钩子带回的最后一条消息）
+ * - commands: 自上次用户输入以来调用过的命令
+ * - results : 工具输出尾部（只用于判断「有没有真实测试输出 / 有没有失败」）
+ */
+export function collectFakeGreenInput(entries, tail, payload = {}) {
+  let lastUserIndex = -1;
+  for (let i = 0; i < entries.length; i++) if (entries[i].type === "USER_INPUT") lastUserIndex = i;
+  const commands = [];
+  const results = [];
+  for (let i = lastUserIndex + 1; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.type === "PLANNER_RESPONSE") {
+      for (const c of e.tool_calls || []) {
+        const a = c && typeof c.args === "object" && c.args ? c.args : {};
+        const cmd = a.command ?? a.cmd ?? a.script ?? a.CommandLine ?? a.commandLine ?? "";
+        if (typeof cmd === "string" && cmd.trim()) commands.push(cmd.trim().slice(0, 2000));
+      }
+    } else if (e.type === "GENERIC") {
+      const t = textOf(e.content).trim();
+      if (t) results.push(t.slice(0, 2000));
+    }
+  }
+  const text = [String(tail?.lastPlannerText || ""), String(payload.last_assistant_message || payload.assistant_message || payload.output || "")]
+    .filter((s) => s.trim())
+    .join("\n");
+  return { text: text.slice(-20000), commands: commands.slice(-20), results: results.slice(-10) };
+}
+
+function fillFakeGreenText(cfg, fg) {
+  const template =
+    typeof cfg.fakeGreenBlockText === "string" && cfg.fakeGreenBlockText.trim()
+      ? cfg.fakeGreenBlockText
+      : DEFAULT_CONFIG.fakeGreenBlockText;
+  const evidence = (fg.evidence || []).slice(0, 5).map((e, i) => `${i + 1}. ${e}`).join("\n");
+  return fill(template, { reason: fg.reason, evidence, severity: fg.severity });
+}
+
 
 function record(st, event, detail) {
   st.history = st.history || [];
@@ -522,6 +599,60 @@ export async function handleStop(payload, cfg, dir, deps = {}) {
   const userKey = tail.lastUserIndex >= 0 ? `${tail.lastUserIndex}:${hash(textOf(entries[tail.lastUserIndex].content))}` : "";
   if (userKey && userKey !== st.lastUserKey) {
     st.count = 0; st.loopCount = 0; st.lastUserKey = userKey; st.lastLoopWarnAt = 0;
+    st.fakeGreenKey = ""; st.fakeGreenBlocks = 0;
+  }
+
+  // ---- 模块 B：Fake-green 假绿守卫 ----
+  // 在「是否续跑 / 是否算正常结束」落盘之前先扫一遍：
+  // 命中假绿 → 不续跑、不记正常完成，而是阻断并把清晰告警写进状态与日志，要求先真实验证。
+  if (cfg.fakeGreenGuard !== false && reason === "NO_TOOL_CALL") {
+    const fg = detectFakeGreen(collectFakeGreenInput(entries, tail, payload));
+    if (fg.detected) {
+      const fromPayload = payload.allowOnce === true;
+      const allowOnce = fromPayload || cfg.fakeGreenAllowOnce === true;
+      if (allowOnce) {
+        // 一次性放行：放行即消费，避免开关长期打开把守卫变成摆设
+        if (!fromPayload) consumeFakeGreenAllowOnce();
+        cfg.fakeGreenAllowOnce = false;
+        bump(state, "fakeGreenAllowedOnce");
+        record(st, "fake-green-allow-once", `${fg.severity} ${fg.reason}`);
+        pushFakeGreenRecord(state, {
+          conversationId: conv, severity: fg.severity, reason: fg.reason,
+          evidence: fg.evidence.slice(0, 5), blocked: false, allowed: true,
+          allowSource: fromPayload ? "payload" : "config",
+        });
+        log(dir, cfg, `fake-green allow-once conv=${conv} source=${fromPayload ? "payload" : "config"} severity=${fg.severity} reason=${fg.reason}`);
+        saveState(dir, state);
+      } else {
+        const key = `${userKey}|${fg.severity}|${fg.reason}`;
+        const blocks = st.fakeGreenKey === key ? (Number(st.fakeGreenBlocks) || 0) + 1 : 1;
+        const cap = Number(cfg.fakeGreenMaxBlocks);
+        const overCap = cap > 0 && blocks > cap;
+        st.fakeGreenKey = key;
+        st.fakeGreenBlocks = blocks;
+        st.lastFakeGreenAt = Date.now();
+        pushFakeGreenRecord(state, {
+          conversationId: conv, severity: fg.severity, reason: fg.reason,
+          evidence: fg.evidence.slice(0, 5), blocked: !overCap, count: blocks,
+        });
+        if (!overCap) {
+          bump(state, "fakeGreenBlocked");
+          record(st, "fake-green-blocked", `${fg.severity} ${fg.reason}`);
+          log(dir, cfg, `fake-green blocked conv=${conv} severity=${fg.severity} blocks=${blocks} reason=${fg.reason} | ${fg.evidence.slice(0, 3).join(" ; ")}`);
+          saveState(dir, state);
+          return {
+            output: { decision: "block", reason: fillFakeGreenText(cfg, fg) },
+            decision: "fake-green-blocked",
+            detail: fg.reason,
+          };
+        }
+        // 同一证据反复命中（疑似误报）→ 降级为告警放行，避免把会话锁死
+        bump(state, "fakeGreenWarned");
+        record(st, "fake-green-warn", `${fg.severity} ${fg.reason}`);
+        log(dir, cfg, `fake-green warn(over-cap=${cap}) conv=${conv} severity=${fg.severity} reason=${fg.reason}`);
+        saveState(dir, state);
+      }
+    }
   }
 
   const budget = Math.max(0, Number(cfg.hookBudgetMs) || 0);
