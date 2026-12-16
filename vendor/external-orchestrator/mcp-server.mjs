@@ -10,6 +10,11 @@ import {
   RUN_CARD_URI,
   buildInlineRunCardHtml
 } from "./lib/progress-ui.mjs";
+import { BackgroundRunManager } from "./lib/background-runs.mjs";
+import {
+  dispatchWorkerTaskBackground,
+  dispatchGenerateBackground
+} from "./lib/executor.mjs";
 import {
   getSidebarToolDefinition,
   getSidebarResourceDefinition,
@@ -29,6 +34,7 @@ function readPluginVersion() {
 }
 const PLUGIN_VERSION = readPluginVersion();
 const store = new OrchestratorStore();
+const bgRuns = new BackgroundRunManager();
 
 const TOOLS = [
   {
@@ -109,6 +115,52 @@ const TOOLS = [
     }
   },
   {
+    name: "worker_cancel",
+    description: "主动中止后台派单，或清理已完成但不再需要收取的提醒。",
+    inputSchema: {
+      type: "object",
+      required: ["runIds"],
+      properties: {
+        runIds: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description: "需要中止或清理的后台任务 runId 列表（可传 1 个或多个）"
+        },
+        reason: { type: "string", description: "可选：中止原因说明" }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "worker_wait",
+    description: "等待并回收一个或多个后台派发任务（background: true）的执行结果。支持 mode='any'（任一完成即返回先验收）或 mode='all'（全部完成返回）；超时不报错，直接返回已完成结果与仍在跑任务的实时步数与进度。",
+    inputSchema: {
+      type: "object",
+      required: ["runIds"],
+      properties: {
+        runIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "需要等待或查询的后台任务 runId 列表（可传 1 个或多个）"
+        },
+        mode: {
+          type: "string",
+          enum: ["all", "any"],
+          description: "等待策略：all=等全部结束或超时（默认）；any=任意一个完成即刻返回，便于流式验收"
+        },
+        timeoutSec: {
+          type: "number",
+          description: "本次最多等待秒数（默认 30，范围 0~120，0 表示立即返回当前快照不阻塞）；超时不报错"
+        },
+        includeTrace: {
+          type: "boolean",
+          description: "可选：是否在结果中包含完整工具调用轨迹 trace（默认 false 以节省上下文）"
+        }
+      }
+    }
+  },
+  {
     name: "worker_progress_api",
     description: "苍蓝协奏实时进度 UI 内部接口（仅对 MCP App 可见）。",
     inputSchema: {
@@ -157,9 +209,19 @@ async function dispatchTool(name, args = {}) {
       };
     }
     case "worker_execute":
+      if (args.background === true) {
+        return dispatchWorkerTaskBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false });
+      }
       return await executeWorkerTask(store, { ...args, ignoreMasterSwitch: false });
     case "worker_generate":
+      if (args.background === true) {
+        return dispatchGenerateBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false });
+      }
       return await generateOnce(store, { ...args, ignoreMasterSwitch: false });
+    case "worker_cancel":
+      return bgRuns.cancel(store, args);
+    case "worker_wait":
+      return await bgRuns.wait(store, args);
     case "worker_test_provider":
       return await testProvider(store, args.provider, args.model);
     case "worker_history":

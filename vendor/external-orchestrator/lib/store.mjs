@@ -4,6 +4,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { writeJsonAtomic, readJsonSafe, withFileLock } from "./fs-atomic.mjs";
 import { normalizeStabilityTier, normalizeComplianceTag } from "./response-guard.mjs";
+import { normalizeReasoningEffort, normalizeModelReasoningEffortMap } from "./reasoning-effort.mjs";
 
 export const PROVIDER_PRESETS = [
   {
@@ -438,9 +439,7 @@ export class OrchestratorStore {
         fallbacks: Array.isArray(v.fallbacks)
           ? v.fallbacks.map((x) => String(x || "").trim()).filter(Boolean)
           : (Array.isArray(b.fallbacks) ? [...b.fallbacks] : []),
-        reasoningEffort: ["none", "minimal", "low", "medium", "high", "xhigh"].includes(String(v.reasoningEffort || "").trim())
-          ? String(v.reasoningEffort).trim()
-          : (b.reasoningEffort || ""),
+        reasoningEffort: normalizeReasoningEffort(v.reasoningEffort !== undefined ? v.reasoningEffort : b.reasoningEffort),
         builtin: BUILTIN_PROFILE_KEYS.includes(k)
       };
     }
@@ -452,6 +451,8 @@ export class OrchestratorStore {
       if (!p || typeof p !== "object") return p;
       return {
         ...p,
+        defaultReasoningEffort: normalizeReasoningEffort(p.defaultReasoningEffort),
+        modelReasoningEffort: normalizeModelReasoningEffortMap(p.modelReasoningEffort, p.models),
         stabilityTier: normalizeStabilityTier(p.stabilityTier, "standard"),
         complianceTag: normalizeComplianceTag(p.complianceTag, "balanced")
       };
@@ -588,6 +589,13 @@ export class OrchestratorStore {
       enabled: input.enabled !== undefined ? Boolean(input.enabled) : (existing ? existing.enabled : true),
       models,
       defaultModel,
+      defaultReasoningEffort: input.defaultReasoningEffort !== undefined
+        ? normalizeReasoningEffort(input.defaultReasoningEffort)
+        : normalizeReasoningEffort(existing?.defaultReasoningEffort),
+      modelReasoningEffort: normalizeModelReasoningEffortMap(
+        input.modelReasoningEffort !== undefined ? input.modelReasoningEffort : existing?.modelReasoningEffort,
+        models
+      ),
       timeoutMs,
       headers,
       pricing: normalizePricing(input.pricing, existing?.pricing),
@@ -664,8 +672,8 @@ export class OrchestratorStore {
               ? v.fallbacks.map((x) => String(x || "").trim()).filter(Boolean)
               : (Array.isArray(prev.fallbacks) ? prev.fallbacks : []),
             reasoningEffort: v.reasoningEffort !== undefined
-              ? (["none", "minimal", "low", "medium", "high", "xhigh"].includes(String(v.reasoningEffort).trim()) ? String(v.reasoningEffort).trim() : "")
-              : (prev.reasoningEffort || ""),
+              ? normalizeReasoningEffort(v.reasoningEffort)
+              : normalizeReasoningEffort(prev.reasoningEffort),
             builtin: BUILTIN_PROFILE_KEYS.includes(k)
           };
         }
@@ -781,8 +789,8 @@ export class OrchestratorStore {
 
     const validEfforts = new Set(["", "none", "minimal", "low", "medium", "high", "xhigh"]);
     const reasoningEffort = payload.reasoningEffort !== undefined
-      ? (validEfforts.has(String(payload.reasoningEffort).trim()) ? String(payload.reasoningEffort).trim() : (prev.reasoningEffort || ""))
-      : (prev.reasoningEffort || "");
+      ? normalizeReasoningEffort(payload.reasoningEffort)
+      : normalizeReasoningEffort(prev.reasoningEffort);
 
     cfg.routing.profiles[rawKey] = {
       label,

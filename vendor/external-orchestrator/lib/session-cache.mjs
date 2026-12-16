@@ -56,6 +56,7 @@ export function saveRunSession(dataDir, session) {
       allowedPaths: normalizeAllowedPaths(session.allowedPaths),
       lastProviderId: String(session.lastProviderId || ""),
       lastModel: String(session.lastModel || ""),
+      reasoningEffort: String(session.reasoningEffort || ""),
       messages: Array.isArray(session.messages) ? session.messages : [],
       fileFingerprints: session.fileFingerprints && typeof session.fileFingerprints === "object"
         ? session.fileFingerprints

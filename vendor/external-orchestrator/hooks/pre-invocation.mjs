@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { OrchestratorStore } from "../lib/store.mjs";
+import { readUncollectedRuns } from "../lib/background-runs.mjs";
 import { isExternalModel } from "../lib/external-model-guard.mjs";
 
 const DATA_DIR = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR
@@ -57,23 +58,39 @@ async function main() {
 
     const store = new OrchestratorStore();
     const cfg = store.getPublicConfig();
+
+    // 未收割后台任务提醒：仅当存在已完成未收取的派单时注入，且仅面向原生模型会话
+    const pending = readUncollectedRuns(path.join(DATA_DIR, "bg-uncollected.json"));
+    const injectSteps = [];
+    const inject = (systemMessage) => injectSteps.push({ systemMessage: { systemMessage } });
+    const emit = () => process.stdout.write(JSON.stringify(injectSteps.length ? { injectSteps } : {}) + "\n");
+
+    if (pending.length) {
+      const labels = pending.map((r) => `${r.runId} (${r.status})`).join(", ");
+      const ids = JSON.stringify(pending.map((r) => r.runId));
+      inject(
+        `[苍蓝协奏台 · 待收割后台任务] 有 ${pending.length} 条后台派单已完成尚未回收：${labels}。` +
+        `请尽快调用 worker_wait(runIds: ${ids}) 收取结果，或调用 worker_cancel 清理不再需要的记录。`
+      );
+    }
+
     if (cfg.worker?.enabled === false) {
       process.stdout.write("{}\n");
       return;
     }
 
+    if (!isExternalModel(input)) return emit();
+
     const mode = ["off", "smart", "always", "dual", "invincible", "supreme"].includes(cfg.worker?.reinforceMode)
       ? cfg.worker.reinforceMode
       : (cfg.worker?.perTurnReinforce === false ? "off" : "smart");
     if (mode === "off") {
-      process.stdout.write("{}\n");
-      return;
+      return emit();
     }
 
     const userText = String(input.lastUserInput || input.prompt || "").trim();
     if (/^\s*\/(compact|learn|auto-continue|plan|grill-me|swarm|bro)\b/i.test(userText)) {
-      process.stdout.write("{}\n");
-      return;
+      return emit();
     }
 
     if (mode === "smart") {
@@ -81,22 +98,19 @@ async function main() {
         || /^(ok|好|好的|行|收到|谢谢|thanks|thank you|继续|continue|1|2|3|a|b|c|yes|no|是|否)$/i.test(userText)
         || (userText.length < 12 && !/(改|修|查|测|写|删|加|搜|分析|重构|审计|部署|fix|edit|add|test|audit|check|build)/i.test(userText));
       const hasComplexIntent = userText.length >= 28
-        || /(实现|重构|排查|调试|审计|修复|优化|改造|批量|对比|验证|测试|写入|脚本|接口|页面|模块|协作|哈基米|refactor|debug|audit|fix|implement|verify|test|build|search|script)/i.test(userText);
+        || (userText.length > 0 && /(实现|重构|排查|调试|审计|修复|优化|改造|批量|对比|验证|测试|写入|脚本|接口|页面|模块|协作|哈基米|refactor|debug|audit|fix|implement|verify|test|build|search|script)/i.test(userText));
       if (isTrivial || !hasComplexIntent) {
-        process.stdout.write("{}\n");
-        return;
+        return emit();
       }
     }
 
     const enabledProviders = (cfg.providers || []).filter((p) => p && p.enabled !== false);
     if (!enabledProviders.length) {
-      process.stdout.write("{}\n");
-      return;
+      return emit();
     }
 
     if (shouldSkipSameTurn(input)) {
-      process.stdout.write("{}\n");
-      return;
+      return emit();
     }
 
     const names = enabledProviders
@@ -129,17 +143,7 @@ async function main() {
         `涉及多文件修改、代码重构、日志排查、安全/质量审计或长文本生成时，优先调用 so_worker_execute / so_worker_generate 派发外接模型或 so_agency_summon_expert 协同，再由主会话抽查验收。`;
     }
 
-    process.stdout.write(
-      JSON.stringify({
-        injectSteps: [
-          {
-            systemMessage: {
-              systemMessage: msg
-            }
-          }
-        ]
-      }) + "\n"
-    );
+    process.stdout.write(JSON.stringify({ injectSteps }) + "\n");
   } catch {
     process.stdout.write("{}\n");
   }

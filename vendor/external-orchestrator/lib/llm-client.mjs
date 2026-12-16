@@ -1,6 +1,13 @@
 import { sanitizeMessagesForProvider, isReasoningModel } from "./session-cache.mjs";
 import { classifyResponseAnomaly } from "./response-guard.mjs";
 import { applyModelAdapterToMessages } from "./model-adapter.mjs";
+import {
+  resolveEffectiveReasoningEffort,
+  applyOpenAIReasoningEffort,
+  applyAnthropicReasoningEffort,
+  isUnsupportedReasoningParamError,
+  isUnsupportedTemperatureWithReasoningError
+} from "./reasoning-effort.mjs";
 
 function isLocalUrl(baseUrl) {
   try {
@@ -225,7 +232,7 @@ function parseOpenAINonStreamData(data) {
   };
 }
 
-export async function callOpenAI({ provider, model, messages, tools, temperature, maxTokens, signal }) {
+export async function callOpenAI({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
   const endpoint = normalizeOpenAIEndpoint(provider.baseUrl, "/chat/completions");
   const headers = {
     "Content-Type": "application/json",
@@ -256,7 +263,46 @@ export async function callOpenAI({ provider, model, messages, tools, temperature
     body.tool_choice = "auto";
   }
 
-  const result = await executeOpenAIRequest({ endpoint, headers, body, signal });
+  const effortState = applyOpenAIReasoningEffort(body, { provider, effort: reasoningEffort });
+  let reasoningEffortDropped = false;
+
+  let result;
+  try {
+    result = await executeOpenAIRequest({ endpoint, headers, body, signal });
+  } catch (err) {
+    if (
+      effortState.applied &&
+      effortState.effort !== "none" &&
+      body.temperature !== undefined &&
+      isUnsupportedTemperatureWithReasoningError(err?.message)
+    ) {
+      delete body.temperature;
+      try {
+        result = await executeOpenAIRequest({ endpoint, headers, body, signal });
+      } catch (err2) {
+        if (isUnsupportedReasoningParamError(err2?.message)) {
+          delete body[effortState.field];
+          if (temperature !== undefined && temperature !== null && !isReasoner) {
+            body.temperature = temperature;
+          }
+          effortState.applied = false;
+          effortState.effort = "";
+          reasoningEffortDropped = true;
+          result = await executeOpenAIRequest({ endpoint, headers, body, signal });
+        } else {
+          throw err2;
+        }
+      }
+    } else if (effortState.applied && isUnsupportedReasoningParamError(err?.message)) {
+      delete body[effortState.field];
+      effortState.applied = false;
+      effortState.effort = "";
+      reasoningEffortDropped = true;
+      result = await executeOpenAIRequest({ endpoint, headers, body, signal });
+    } else {
+      throw err;
+    }
+  }
 
   // 某些聚合网关（如 workbuddy/glm-5.4）在 stream:false 下会丢失 tool_calls（仅留 finish_reason:"tool_calls" 或空内容）
   // 检测到此现象时自动改用 stream:true 补拉一次并记住该模型，后续步骤零额外开销直走流式
@@ -275,11 +321,19 @@ export async function callOpenAI({ provider, model, messages, tools, temperature
     });
     if (streamed.toolCalls.length > 0 || String(streamed.content || "").trim()) {
       STREAM_TOOL_MODELS.add(streamCacheKey);
-      return streamed;
+      return {
+        ...streamed,
+        reasoningEffort: effortState.applied ? effortState.effort : "",
+        ...(reasoningEffortDropped ? { reasoningEffortDropped: true } : {})
+      };
     }
   }
 
-  return result;
+  return {
+    ...result,
+    reasoningEffort: effortState.applied ? effortState.effort : "",
+    ...(reasoningEffortDropped ? { reasoningEffortDropped: true } : {})
+  };
 }
 
 export function toAnthropicMessages(messages) {
@@ -346,7 +400,7 @@ export function toAnthropicMessages(messages) {
   };
 }
 
-export async function callAnthropic({ provider, model, messages, tools, temperature, maxTokens, signal }) {
+export async function callAnthropic({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
   const endpoint = normalizeAnthropicEndpoint(provider.baseUrl, "/messages");
   const headers = {
     "Content-Type": "application/json",
@@ -358,9 +412,10 @@ export async function callAnthropic({ provider, model, messages, tools, temperat
   }
 
   const converted = toAnthropicMessages(messages);
+  const explicitMaxTokens = maxTokens !== undefined && maxTokens !== null;
   const body = {
     model,
-    max_tokens: maxTokens || 4096,
+    max_tokens: explicitMaxTokens ? maxTokens : 4096,
     messages: converted.messages
   };
   if (converted.system) {
@@ -377,14 +432,41 @@ export async function callAnthropic({ provider, model, messages, tools, temperat
     }));
   }
 
-  const res = await fetch(endpoint, {
+  const effortState = applyAnthropicReasoningEffort(body, {
+    effort: reasoningEffort,
+    explicitMaxTokens
+  });
+  let reasoningEffortDropped = false;
+
+  let res = await fetch(endpoint, {
     method: "POST",
     headers,
     body: JSON.stringify(body),
     signal
   });
   if (!res.ok) {
-    throw new Error(await readHttpError(res));
+    const errMsg = await readHttpError(res);
+    if (effortState.applied && isUnsupportedReasoningParamError(errMsg)) {
+      delete body.thinking;
+      if (!explicitMaxTokens) body.max_tokens = 4096;
+      if (temperature !== undefined && temperature !== null) {
+        body.temperature = temperature;
+      }
+      effortState.applied = false;
+      effortState.effort = "";
+      reasoningEffortDropped = true;
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal
+      });
+      if (!res.ok) {
+        throw new Error(await readHttpError(res));
+      }
+    } else {
+      throw new Error(errMsg);
+    }
   }
   const data = await res.json();
   const blocks = Array.isArray(data.content) ? data.content : [];
@@ -418,6 +500,8 @@ export async function callAnthropic({ provider, model, messages, tools, temperat
     reasoningContent: thinkingParts.join("\n"),
     toolCalls,
     finishReason: data.stop_reason || "",
+    reasoningEffort: effortState.applied ? effortState.effort : "",
+    ...(reasoningEffortDropped ? { reasoningEffortDropped: true } : {}),
     usage: {
       promptTokens,
       completionTokens,
@@ -427,11 +511,11 @@ export async function callAnthropic({ provider, model, messages, tools, temperat
   };
 }
 
-export async function callSingleProvider({ provider, model, messages, tools, temperature, maxTokens, signal }) {
+export async function callSingleProvider({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
   if (provider.protocol === "anthropic") {
-    return callAnthropic({ provider, model, messages, tools, temperature, maxTokens, signal });
+    return callAnthropic({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
   }
-  return callOpenAI({ provider, model, messages, tools, temperature, maxTokens, signal });
+  return callOpenAI({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
 }
 
 export async function fetchProviderModels(provider) {
@@ -537,7 +621,47 @@ export async function testProvider(store, providerId, modelOverride) {
   }
 }
 
-export async function callWithFallback({ store, candidates, messages, tools, temperature, maxTokens, lastProviderId = "", lastModel = "", autoFallbackOnAnomaly } = {}) {
+function checkCancelled(signal) {
+  if (signal?.aborted) {
+    throw Object.assign(new Error("用户手动终止任务"), { code: "RUN_ABORTED", abortedByUser: true });
+  }
+}
+
+async function requestWithTimeout(options, signal) {
+  const timeout = AbortSignal.timeout(options.provider.timeoutMs || 120000);
+  if (!signal) return callSingleProvider({ ...options, signal: timeout });
+  if (typeof AbortSignal.any === "function") {
+    return callSingleProvider({ ...options, signal: AbortSignal.any([timeout, signal]) });
+  }
+  const controller = new AbortController();
+  const forward = ({ target }) => controller.abort(target.reason);
+  timeout.addEventListener("abort", forward);
+  signal.addEventListener("abort", forward);
+  try {
+    checkCancelled(signal);
+    return await callSingleProvider({ ...options, signal: controller.signal });
+  } finally {
+    timeout.removeEventListener("abort", forward);
+    signal.removeEventListener("abort", forward);
+  }
+}
+
+export async function callWithFallback({
+  signal,
+  store,
+  candidates,
+  messages,
+  tools,
+  temperature,
+  maxTokens,
+  reasoningEffort,
+  profileReasoningEffort,
+  disableReasoningEffort = false,
+  lastProviderId = "",
+  lastModel = "",
+  autoFallbackOnAnomaly
+} = {}) {
+  checkCancelled(signal);
   if (!Array.isArray(candidates) || candidates.length === 0) {
     throw new Error("未配置任何可用的候选模型，请先在控制台中启用渠道并绑定模型");
   }
@@ -618,8 +742,17 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
   });
 
   for (let i = 0; i < validCandidates.length; i++) {
+    checkCancelled(signal);
     const { provider, model, halfOpenProbe } = validCandidates[i];
     const started = Date.now();
+    const effectiveEffort = disableReasoningEffort
+      ? ""
+      : resolveEffectiveReasoningEffort({
+          overrideEffort: reasoningEffort,
+          profileEffort: profileReasoningEffort,
+          provider,
+          model
+        });
     try {
       const preparedMessages = applyModelAdapterToMessages(
         sanitizeMessagesForProvider(
@@ -634,15 +767,16 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
         ),
         model
       );
-      const result = await callSingleProvider({
+      const result = await requestWithTimeout({
         provider,
         model,
         messages: preparedMessages,
         tools,
         temperature,
         maxTokens,
-        signal: AbortSignal.timeout(provider.timeoutMs || 120000)
-      });
+        reasoningEffort: effectiveEffort
+      }, signal);
+      checkCancelled(signal);
 
       const anomaly = shouldGuardAnomaly ? classifyResponseAnomaly(result) : { anomalous: false };
       if (anomaly.anomalous) {
@@ -653,6 +787,8 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
             providerId: provider.id,
             providerName: provider.name,
             model,
+            ...(result.reasoningEffort ? { reasoningEffort: result.reasoningEffort } : {}),
+            ...(result.reasoningEffortDropped ? { reasoningEffortDropped: true } : {}),
             status: "anomaly_fallback",
             anomalyCode: anomaly.code,
             halfOpenProbe: Boolean(halfOpenProbe),
@@ -676,6 +812,8 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
           providerId: provider.id,
           providerName: provider.name,
           model,
+          ...(result.reasoningEffort ? { reasoningEffort: result.reasoningEffort } : {}),
+          ...(result.reasoningEffortDropped ? { reasoningEffortDropped: true } : {}),
           status: "ok",
           anomalyCode: anomaly.code,
           halfOpenProbe: Boolean(halfOpenProbe),
@@ -709,6 +847,8 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
         providerId: provider.id,
         providerName: provider.name,
         model,
+        ...(result.reasoningEffort ? { reasoningEffort: result.reasoningEffort } : {}),
+        ...(result.reasoningEffortDropped ? { reasoningEffortDropped: true } : {}),
         status: "ok",
         halfOpenProbe: Boolean(halfOpenProbe),
         latencyMs: Date.now() - started
@@ -724,12 +864,14 @@ export async function callWithFallback({ store, candidates, messages, tools, tem
         fallbackUsed: attempts.some((a) => a.status === "failed" || a.status === "circuit_open" || a.status === "anomaly_fallback")
       };
     } catch (err) {
+      checkCancelled(signal);
       const msg = err?.message || String(err);
       store.recordFailure(provider.id, msg);
       attempts.push({
         providerId: provider.id,
         providerName: provider.name,
         model,
+        ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
         status: "failed",
         latencyMs: Date.now() - started,
         reason: msg

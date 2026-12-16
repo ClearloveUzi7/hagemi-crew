@@ -16,6 +16,7 @@ import {
 import { redactSecrets, isSensitiveFilePath, isEnvStyleFile, redactEnvContent } from "./redact.mjs";
 import { loadProjectConfig } from "./project-config.mjs";
 import { compareProviderReliability } from "./response-guard.mjs";
+import { normalizeReasoningEffort } from "./reasoning-effort.mjs";
 
 function parseCandidateSpec(spec) {
   const s = String(spec || "").trim();
@@ -196,8 +197,15 @@ function safeProgress(store, fn) {
 }
 
 function createProgressWriter(store, base) {
-  const pushRun = (extra = {}) =>
-    safeProgress(store, () => store.upsertActiveRun({ ...base, ...extra }));
+  const pushRun = (extra = {}) => safeProgress(store, () => {
+    const patch = { ...base, ...extra };
+    const written = store.upsertActiveRun(patch);
+    // 旧版活动面板将未知状态归为 running，避免已终止任务重新显示为运行中。
+    if (extra.status === "aborted" && written?.status === "running") {
+      return store.upsertActiveRun({ ...patch, status: "error" });
+    }
+    return written;
+  });
   const pushStep = (entry) =>
     safeProgress(store, () => store.appendActiveRunStep(base.runId, entry));
   return { pushRun, pushStep };
@@ -275,11 +283,11 @@ function buildPausedResult(kind = "execute") {
   };
 }
 
-export async function executeWorkerTask(store, opts = {}) {
+export function prepareWorkerTask(store, opts = {}) {
   const cfg = store.readRawConfig();
   const workerCfg = cfg.worker || {};
   if (workerCfg.enabled === false && opts.ignoreMasterSwitch !== true) {
-    return buildPausedResult("execute");
+    return { paused: true, pausedResult: buildPausedResult("execute") };
   }
 
   const task = String(opts.task || "").trim();
@@ -311,6 +319,12 @@ export async function executeWorkerTask(store, opts = {}) {
   const profileName = String(opts.profile || resumedSession?.profile || cfg.routing?.defaultProfile || "default").trim();
   const route = cfg.routing?.profiles?.[profileName] || cfg.routing?.profiles?.[cfg.routing?.defaultProfile] || null;
   const profileLabel = store.getProfileLabel ? store.getProfileLabel(profileName, cfg) : (route?.label || profileName);
+  const hasExplicitEffort = opts.reasoningEffort !== undefined && opts.reasoningEffort !== null;
+  const overrideReasoningEffort = hasExplicitEffort
+    ? normalizeReasoningEffort(opts.reasoningEffort)
+    : normalizeReasoningEffort(resumedSession?.reasoningEffort);
+  const useProfileEffort = !opts.provider || Boolean(opts.profile || resumedSession?.profile);
+  const profileReasoningEffort = useProfileEffort ? normalizeReasoningEffort(route?.reasoningEffort) : "";
   const mode = resumedSession
     ? (validModes.has(opts.mode) ? opts.mode : resumedSession.mode)
     : (validModes.has(opts.mode)
@@ -360,7 +374,146 @@ export async function executeWorkerTask(store, opts = {}) {
     }
   }
 
+  return {
+    paused: false,
+    cfg,
+    workerCfg,
+    task,
+    resumeRunId,
+    resumedSession,
+    driftedFiles,
+    cwd,
+    profileName,
+    route,
+    profileLabel,
+    overrideReasoningEffort,
+    profileReasoningEffort,
+    mode,
+    allowedPaths,
+    projectConfig,
+    readonlyPaths,
+    verifyCommand,
+    verifySource,
+    maxFixRounds,
+    resumeTtlSec,
+    loopThreshold,
+    maxTokensPerRun,
+    maxWallSec,
+    maxSteps,
+    candidates
+  };
+}
+
+export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
+  const prep = prepareWorkerTask(store, opts);
+  if (prep.paused) return prep.pausedResult;
+  if (bgManager.getActiveCount() >= bgManager.maxConcurrent) {
+    throw new Error(
+      `后台并发任务已达上限 (${bgManager.maxConcurrent})，请先调用 worker_wait 回收已完成任务后再继续派发。`
+    );
+  }
   const run = store.createRun({
+    kind: "execute",
+    task: prep.task,
+    cwd: prep.cwd,
+    mode: prep.mode,
+    profile: prep.profileName,
+    profileLabel: prep.profileLabel,
+    resumedFrom: prep.resumeRunId || "",
+    allowedPaths: prep.allowedPaths,
+    verifyCommand: prep.verifyCommand
+  });
+  const progress = createProgressWriter(store, {
+    runId: run.id,
+    kind: "execute",
+    status: "running",
+    profile: prep.profileName,
+    profileLabel: prep.profileLabel,
+    cwd: prep.cwd,
+    mode: prep.mode,
+    taskPreview: prep.resumeRunId ? `[续聊] ${prep.task}` : prep.task,
+    step: 0,
+    maxSteps: prep.maxSteps,
+    currentAction: "后台异步任务已派发，等待调度执行",
+    startedAt: run.startedAt
+  });
+  progress.pushRun();
+
+  try {
+    bgManager.register({
+      runId: run.id,
+      kind: "execute",
+      meta: {
+        profile: prep.profileName,
+        profileLabel: prep.profileLabel,
+        mode: prep.mode,
+        cwd: prep.cwd,
+        maxSteps: prep.maxSteps,
+        startedAt: run.startedAt
+      },
+      runner: ({ signal }) => executeWorkerTask(store, { ...opts, signal, _prepared: prep, _preCreatedRun: run })
+    });
+  } catch (err) {
+    const finishedAt = Date.now();
+    const errMsg = err?.message || String(err);
+    store.updateRun(run.id, { status: "failed", error: errMsg, finishedAt });
+    progress.pushRun({ status: "error", currentAction: "后台派发失败", error: errMsg, finishedAt });
+    throw err;
+  }
+
+  return {
+    runId: run.id,
+    status: "running",
+    background: true,
+    profile: prep.profileName,
+    profileLabel: prep.profileLabel,
+    mode: prep.mode,
+    cwd: prep.cwd,
+    maxSteps: prep.maxSteps,
+    ...(prep.resumeRunId ? { resumedFrom: prep.resumeRunId } : {}),
+    startedAt: run.startedAt,
+    activeBackgroundCount: bgManager.getActiveCount(),
+    message: `外部执行手已在后台启动 (${run.id})，主脑可立即继续推进其他任务或并发派发更多子代理；稍后调用 worker_wait(runIds: ["${run.id}"]) 获取结果。`
+  };
+}
+
+function runAborted(store, run, signal, err) {
+  return signal?.aborted || err?.abortedByUser || err?.code === "RUN_ABORTED" || store.isRunAborted?.(run.id);
+}
+
+export async function executeWorkerTask(store, opts = {}) {
+  const prep = opts._prepared || prepareWorkerTask(store, opts);
+  if (prep.paused) {
+    return prep.pausedResult;
+  }
+  const {
+    workerCfg,
+    task,
+    resumeRunId,
+    resumedSession,
+    driftedFiles,
+    cwd,
+    profileName,
+    route,
+    profileLabel,
+    overrideReasoningEffort,
+    profileReasoningEffort,
+    mode,
+    allowedPaths,
+    projectConfig,
+    readonlyPaths,
+    verifyCommand,
+    verifySource,
+    maxFixRounds,
+    resumeTtlSec,
+    loopThreshold,
+    maxTokensPerRun,
+    maxWallSec,
+    maxSteps,
+    candidates
+  } = prep;
+
+  const run = opts._preCreatedRun || store.createRun({
     kind: "execute",
     task,
     cwd,
@@ -457,7 +610,6 @@ export async function executeWorkerTask(store, opts = {}) {
   let loopNudged = false;
   let stopReason = "";
   let stopKind = "";
-  let abortedByUser = false;
   const softAnomalyCounts = new Map();
   let releaseWriteLock = null;
 
@@ -469,6 +621,7 @@ export async function executeWorkerTask(store, opts = {}) {
       profileLabel,
       cwd,
       mode,
+      reasoningEffort: overrideReasoningEffort,
       allowedPaths,
       lastProviderId: lastMeta.providerId,
       lastModel: lastMeta.model,
@@ -479,7 +632,30 @@ export async function executeWorkerTask(store, opts = {}) {
     return snapshotAvailable;
   };
 
+  const isAborted = err => runAborted(store, run, opts.signal, err);
+  const finishAborted = () => {
+    const finishedAt = Date.now();
+    const result = {
+      ...lastMeta,
+      status: "aborted",
+      steps: trace.length,
+      usage: totalUsage,
+      createdFiles: tracker.createdFiles,
+      modifiedFiles: tracker.modifiedFiles,
+      blockedWrites: tracker.blockedWrites,
+      snapshotAvailable: finalizeAndPersistSession(),
+      summary: "用户手动终止任务",
+      trace,
+      finishedAt
+    };
+    store.updateRun(run.id, { ...result, attempts: allAttempts.slice(-20) });
+    progress.pushRun({ status: "aborted", currentAction: result.summary, finishedAt });
+    store.clearRunAbortFlag?.(run.id);
+    return { runId: run.id, aborted: true, resumableTtlSec: resumeTtlSec, ...result };
+  };
+
   try {
+    if (isAborted()) return finishAborted();
     // 并发写域锁：同工作区写域重叠的 edit/full 派单串行排队，finally 中保证释放
     if (mode === "edit" || mode === "full") {
       releaseWriteLock = await globalWriteLocks.acquire(cwd, run.id, allowedPaths, {
@@ -492,12 +668,7 @@ export async function executeWorkerTask(store, opts = {}) {
 
     for (let step = 1; step <= maxSteps; step++) {
       // 手动终止信号检查（防止控制台点终止后下一步把状态覆盖回 running）
-      if (store.isRunAborted?.(run.id)) {
-        abortedByUser = true;
-        stopKind = "aborted";
-        stopReason = "用户手动终止任务";
-        break;
-      }
+      if (isAborted()) return finishAborted();
       // 预算熔断检查（仅在用户配置了上限时生效）
       if (maxTokensPerRun > 0 && totalUsage.totalTokens >= maxTokensPerRun) {
         stopKind = "budget";
@@ -511,10 +682,13 @@ export async function executeWorkerTask(store, opts = {}) {
       }
 
       const res = await callWithFallback({
+        signal: opts.signal,
         store,
         candidates,
         messages: countMessageChars(messages) > compactThresholdChars ? (messages = compactOldToolResults(messages)) : messages,
         tools: toolSchemas,
+        reasoningEffort: overrideReasoningEffort,
+        profileReasoningEffort,
         lastProviderId: lastMeta.providerId,
         lastModel: lastMeta.model
       });
@@ -523,6 +697,7 @@ export async function executeWorkerTask(store, opts = {}) {
         providerId: res.providerId,
         providerName: res.providerName,
         model: res.model,
+        reasoningEffort: res.reasoningEffort || "",
         fallbackUsed: lastMeta.fallbackUsed || Boolean(res.fallbackUsed)
       };
       allAttempts.push(...res.attempts);
@@ -535,12 +710,7 @@ export async function executeWorkerTask(store, opts = {}) {
       }
 
       // 模型请求返回后再次检查手动终止信号（已先累计本轮真实消耗，不蒸发账本）
-      if (store.isRunAborted?.(run.id)) {
-        abortedByUser = true;
-        stopKind = "aborted";
-        stopReason = "用户手动终止任务";
-        break;
-      }
+      if (isAborted()) return finishAborted();
 
       // 单次 Run 粘性降权：同一候选连续触发软异常 ≥ 2 次时移到队尾，避免后续步数重复踩坑
       for (const att of res.attempts || []) {
@@ -596,6 +766,7 @@ export async function executeWorkerTask(store, opts = {}) {
           } catch (vErr) {
             vRes = { exitCode: -1, timedOut: false, stdout: "", stderr: vErr?.message || String(vErr) };
           }
+          if (isAborted()) return finishAborted();
           const vOk = vRes.exitCode === 0 && !vRes.timedOut;
           vRes = { ...vRes, stdout: redactSecrets(String(vRes.stdout || "")), stderr: redactSecrets(String(vRes.stderr || "")) };
           verifyResult = {
@@ -662,6 +833,7 @@ export async function executeWorkerTask(store, opts = {}) {
           providerId: lastMeta.providerId,
           providerName: lastMeta.providerName,
           model: lastMeta.model,
+          ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
           fallbackUsed: lastMeta.fallbackUsed,
           attempts: allAttempts.slice(-20),
           steps: step,
@@ -710,6 +882,7 @@ export async function executeWorkerTask(store, opts = {}) {
           providerId: lastMeta.providerId,
           providerName: lastMeta.providerName,
           model: lastMeta.model,
+          ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
           fallbackUsed: lastMeta.fallbackUsed,
           steps: step,
           usage: totalUsage,
@@ -730,12 +903,7 @@ export async function executeWorkerTask(store, opts = {}) {
       let repeatedLoopTriggered = false;
       let oscillation = null;
       for (const tc of res.toolCalls) {
-        if (store.isRunAborted?.(run.id)) {
-          abortedByUser = true;
-          stopKind = "aborted";
-          stopReason = "用户手动终止任务";
-          break;
-        }
+        if (isAborted()) return finishAborted();
         const fnName = tc.function?.name || "";
         const rawArgsForLog = tc.function?.arguments;
         const parsed = safeParseToolArgs(rawArgsForLog);
@@ -771,6 +939,7 @@ export async function executeWorkerTask(store, opts = {}) {
           }
         }
 
+        if (isAborted()) return finishAborted();
         const sig = computeToolSignature(fnName, parsed.ok ? parsed.value : tc.function?.arguments);
         const prevCount = sigRepeatCounts.get(sig) || 0;
         const nextCount = ok ? (fnName === "read_file" ? prevCount + 1 : 0) : prevCount + 1;
@@ -812,7 +981,6 @@ export async function executeWorkerTask(store, opts = {}) {
         });
       }
 
-      if (abortedByUser) break;
 
       const allFailedThisStep = stepToolLogs.length > 0 && stepToolLogs.every((t) => !t.ok);
       consecutiveAllErrorSteps = allFailedThisStep ? consecutiveAllErrorSteps + 1 : 0;
@@ -881,6 +1049,7 @@ export async function executeWorkerTask(store, opts = {}) {
         providerId: lastMeta.providerId,
         providerName: lastMeta.providerName,
         model: lastMeta.model,
+        ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
         fallbackUsed: lastMeta.fallbackUsed,
         steps: step,
         usage: totalUsage,
@@ -891,46 +1060,7 @@ export async function executeWorkerTask(store, opts = {}) {
       });
     }
 
-    if (abortedByUser) {
-      store.clearRunAbortFlag?.(run.id);
-      const finishedAt = Date.now();
-      const snapshotAvailable = finalizeAndPersistSession();
-      store.updateRun(run.id, {
-        status: "error",
-        providerId: lastMeta.providerId,
-        providerName: lastMeta.providerName,
-        model: lastMeta.model,
-        fallbackUsed: lastMeta.fallbackUsed,
-        attempts: allAttempts.slice(-20),
-        steps: trace.length,
-        usage: totalUsage,
-        createdFiles: tracker.createdFiles,
-        modifiedFiles: tracker.modifiedFiles,
-        blockedWrites: tracker.blockedWrites,
-        snapshotAvailable,
-        trace,
-        finishedAt
-      });
-      return {
-        runId: run.id,
-        resumableTtlSec: resumeTtlSec,
-        status: "error",
-        error: stopReason || "用户手动终止任务",
-        providerId: lastMeta.providerId,
-        providerName: lastMeta.providerName,
-        model: lastMeta.model,
-        fallbackUsed: lastMeta.fallbackUsed,
-        steps: trace.length,
-        usage: totalUsage,
-        createdFiles: tracker.createdFiles,
-        modifiedFiles: tracker.modifiedFiles,
-        blockedWrites: tracker.blockedWrites,
-        snapshotAvailable,
-        summary: stopReason || "用户手动终止任务",
-        trace
-      };
-    }
-
+    if (isAborted()) return finishAborted();
     // Reached maxSteps or triggered early stop (loop / budget): request a concise wrap-up without tools (skip extra call on budget stop)
     let wrapSummary = "";
     if (stopKind !== "budget") {
@@ -942,11 +1072,13 @@ export async function executeWorkerTask(store, opts = {}) {
             : "已达到最大执行步数上限，请立即停止进一步操作并简要汇总目前已完成的工作、修改的文件以及剩余待办。"
         });
         const wrapRes = await callWithFallback({
+          signal: opts.signal,
           store,
           candidates,
           messages,
           tools: [],
           maxTokens: 512,
+          disableReasoningEffort: true,
           lastProviderId: lastMeta.providerId,
           lastModel: lastMeta.model
         });
@@ -958,8 +1090,11 @@ export async function executeWorkerTask(store, opts = {}) {
         totalUsage.totalTokens += wrapRes.usage?.totalTokens || 0;
         totalUsage.cachedTokens += wrapRes.usage?.cachedTokens || 0;
         wrapSummary = String(wrapRes.content || "").trim();
-      } catch {}
+      } catch (err) {
+        if (isAborted(err)) return finishAborted();
+      }
     }
+    if (isAborted()) return finishAborted();
 
     const finishedAt = Date.now();
     const endStatus = stopKind === "budget"
@@ -976,6 +1111,7 @@ export async function executeWorkerTask(store, opts = {}) {
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,
       model: lastMeta.model,
+      ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
       fallbackUsed: lastMeta.fallbackUsed,
       attempts: allAttempts.slice(-20),
       steps: stepsExecuted,
@@ -1023,6 +1159,7 @@ export async function executeWorkerTask(store, opts = {}) {
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,
       model: lastMeta.model,
+      ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
       fallbackUsed: lastMeta.fallbackUsed,
       steps: stepsExecuted,
       usage: totalUsage,
@@ -1036,6 +1173,7 @@ export async function executeWorkerTask(store, opts = {}) {
       trace
     };
   } catch (err) {
+    if (isAborted(err)) return finishAborted();
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
     const snapshotAvailable = snapshotManager.finalize();
@@ -1044,6 +1182,7 @@ export async function executeWorkerTask(store, opts = {}) {
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,
       model: lastMeta.model,
+      ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
       fallbackUsed: lastMeta.fallbackUsed,
       attempts: allAttempts.slice(-20),
       usage: totalUsage,
@@ -1081,6 +1220,74 @@ export async function executeWorkerTask(store, opts = {}) {
   }
 }
 
+export function dispatchGenerateBackground(store, bgManager, opts = {}) {
+  const cfg = store.readRawConfig();
+  if (cfg.worker?.enabled === false && opts.ignoreMasterSwitch !== true) {
+    return buildPausedResult("generate");
+  }
+  const prompt = String(opts.prompt || "").trim();
+  if (!prompt) throw new Error("缺少 prompt 参数");
+  if (bgManager.getActiveCount() >= bgManager.maxConcurrent) {
+    throw new Error(
+      `后台并发任务已达上限 (${bgManager.maxConcurrent})，请先调用 worker_wait 回收已完成任务后再继续派发。`
+    );
+  }
+
+  const profileName = String(opts.profile || cfg.routing?.defaultProfile || "default").trim();
+  const route = cfg.routing?.profiles?.[profileName] || cfg.routing?.profiles?.[cfg.routing?.defaultProfile] || null;
+  const profileLabel = store.getProfileLabel ? store.getProfileLabel(profileName, cfg) : (route?.label || profileName);
+  const run = store.createRun({
+    kind: "generate",
+    task: prompt.slice(0, 500),
+    profile: profileName,
+    profileLabel
+  });
+  const progress = createProgressWriter(store, {
+    runId: run.id,
+    kind: "generate",
+    status: "running",
+    profile: profileName,
+    profileLabel,
+    taskPreview: prompt.slice(0, 500),
+    step: 0,
+    maxSteps: 1,
+    currentAction: "后台异步生成已派发",
+    startedAt: run.startedAt
+  });
+  progress.pushRun();
+
+  try {
+    bgManager.register({
+      runId: run.id,
+      kind: "generate",
+      meta: {
+        profile: profileName,
+        profileLabel,
+        maxSteps: 1,
+        startedAt: run.startedAt
+      },
+      runner: ({ signal }) => generateOnce(store, { ...opts, signal, _preCreatedRun: run })
+    });
+  } catch (err) {
+    const finishedAt = Date.now();
+    const errMsg = err?.message || String(err);
+    store.updateRun(run.id, { status: "failed", error: errMsg, finishedAt });
+    progress.pushRun({ status: "error", currentAction: "后台派发失败", error: errMsg, finishedAt });
+    throw err;
+  }
+
+  return {
+    runId: run.id,
+    status: "running",
+    background: true,
+    profile: profileName,
+    profileLabel,
+    startedAt: run.startedAt,
+    activeBackgroundCount: bgManager.getActiveCount(),
+    message: `单轮生成任务已在后台启动 (${run.id})，主脑可立即继续推进其他任务；稍后调用 worker_wait(runIds: ["${run.id}"]) 获取结果。`
+  };
+}
+
 export async function generateOnce(store, opts = {}) {
   const cfg = store.readRawConfig();
   if (cfg.worker?.enabled === false && opts.ignoreMasterSwitch !== true) {
@@ -1099,7 +1306,7 @@ export async function generateOnce(store, opts = {}) {
     model: opts.model
   });
 
-  const run = store.createRun({
+  const run = opts._preCreatedRun || store.createRun({
     kind: "generate",
     task: prompt.slice(0, 500),
     profile: profileName,
@@ -1135,15 +1342,32 @@ export async function generateOnce(store, opts = {}) {
   messages.push({ role: "user", content: prompt });
 
   const started = Date.now();
+  const overrideReasoningEffort = normalizeReasoningEffort(opts.reasoningEffort);
+  const useProfileEffort = !opts.provider || Boolean(opts.profile);
+  const profileReasoningEffort = useProfileEffort ? normalizeReasoningEffort(route?.reasoningEffort) : "";
+  const isAborted = err => runAborted(store, run, opts.signal, err);
+  const finishAborted = () => {
+    const finishedAt = Date.now();
+    const result = { status: "aborted", finishedAt, durationMs: finishedAt - started };
+    store.updateRun(run.id, result);
+    progress.pushRun({ status: "aborted", currentAction: "用户手动终止任务", finishedAt });
+    store.clearRunAbortFlag?.(run.id);
+    return { runId: run.id, aborted: true, ...result };
+  };
   try {
+    if (isAborted()) return finishAborted();
     const res = await callWithFallback({
+      signal: opts.signal,
       store,
       candidates,
       messages,
       tools: [],
       temperature: opts.temperature,
-      maxTokens: opts.maxTokens
+      maxTokens: opts.maxTokens,
+      reasoningEffort: overrideReasoningEffort,
+      profileReasoningEffort
     });
+    if (isAborted()) return finishAborted();
     const finishedAt = Date.now();
     const latencyMs = finishedAt - started;
 
@@ -1152,6 +1376,7 @@ export async function generateOnce(store, opts = {}) {
       providerId: res.providerId,
       providerName: res.providerName,
       model: res.model,
+      ...(res.reasoningEffort ? { reasoningEffort: res.reasoningEffort } : {}),
       fallbackUsed: res.fallbackUsed,
       attempts: res.attempts,
       steps: 1,
@@ -1190,12 +1415,14 @@ export async function generateOnce(store, opts = {}) {
       providerId: res.providerId,
       providerName: res.providerName,
       model: res.model,
+      reasoningEffort: res.reasoningEffort || "",
       fallbackUsed: res.fallbackUsed,
       attempts: res.attempts,
       usage: res.usage,
       latencyMs
     };
   } catch (err) {
+    if (isAborted(err)) return finishAborted();
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
     store.updateRun(run.id, {
