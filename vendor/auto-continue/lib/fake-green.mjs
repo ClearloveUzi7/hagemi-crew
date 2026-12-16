@@ -78,6 +78,56 @@ const FAILURE_PATTERNS = [
   /[✘✖✗×]/,
 ];
 
+// 剥离 Markdown 中的说明性示例，避免「介绍功能时写了反引号示例」被误拦：
+//   1) 整段代码块（``` 或 ~~~ 围栏，含围栏行本身）
+//   2) 行内反引号 `...` 的内容
+// 返回剥离后的文本（示例位置以空白占位，保持行号稳定）。
+function stripMarkdownSamples(text) {
+  try {
+    let out = "";
+    const lines = String(text).split(/(?<=\n)/); // 保留换行，逐行处理
+    let fence = null; // 当前围栏标记（``` 或 ~~~）
+    for (const line of lines) {
+      const fenceM = /^\s*(```+|~~~+)\s*[^\n]*$/.exec(line);
+      if (fence && fenceM && line.trim().startsWith(fence[0])) {
+        fence = null;
+        out += " ".repeat(line.length);
+        continue;
+      }
+      if (!fence && fenceM) {
+        fence = fenceM[1][0].repeat(3);
+        out += " ".repeat(line.length);
+        continue;
+      }
+      if (fence) {
+        out += " ".repeat(line.length);
+        continue;
+      }
+      // 行内代码：`code`（含多反引号 `` ` `` 变体，取最短配对）
+      out += line.replace(/(`+)[\s\S]*?\1/g, (m) => " ".repeat(m.length));
+    }
+    return out;
+  } catch {
+    return String(text);
+  }
+}
+
+// 进程/临时文件清理类命令（搭 SilentlyContinue 是常规防御写法，不是吞测试失败）
+const CLEANUP_CMD_PATTERNS = [
+  /\b(?:Stop-Process|Kill)\b/i,
+  /\b(?:Remove-Item|ri|rm|rmdir|del|erase|taskkill|unlink)\b/i,
+  /\$env:TEMP\b|\bTemp\b|\.tmp\b|\.log\b|\.pid\b/i,
+];
+function isCleanupCommand(line) {
+  try {
+    const s = String(line);
+    if (!/-ErrorAction\s+(?:SilentlyContinue|Ignore)/i.test(s)) return false;
+    return CLEANUP_CMD_PATTERNS.some((re) => re.test(s));
+  } catch {
+    return false;
+  }
+}
+
 function rank(sev) {
   return SEVERITY_RANK[sev] || 0;
 }
@@ -153,9 +203,16 @@ export function detectFakeGreen(input = {}) {
     const lines = collectLines({ text, commands: opts.commands });
     const hits = [];
     for (const { source, line } of lines) {
+      // 抗误报：text 里的反引号/代码块示例是「介绍」，不是真实执行的命令
+      const scanTarget =
+        source === "text" ? stripMarkdownSamples(line) : line;
       for (const rule of FAKE_GREEN_RULES) {
         rule.re.lastIndex = 0;
-        if (rule.re.test(line)) {
+        if (rule.re.test(scanTarget)) {
+          // 抗误报：进程/临时文件清理命令搭 SilentlyContinue 属常规防御写法
+          if (source === "command" && /^ma\{\{sk-\}\}ps-(silentlycontinue|ea0)$/.test(rule.id) && isCleanupCommand(line)) {
+            continue;
+          }
           hits.push({ rule: rule.id, severity: rule.severity, label: rule.label, snippet: clip(line), source });
         }
       }
