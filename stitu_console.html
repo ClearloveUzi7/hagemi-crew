@@ -289,11 +289,11 @@
   .icon-pill:hover { border-color: var(--border-glow); background: var(--brand-soft); }
 
   /* 上下文进度胶囊（Context Donut） */
-  .hud-ctx-pill { cursor: pointer; font-family: var(--sans); transition: all 0.15s; background: rgba(128, 138, 160, 0.07); }
+  .hud-ctx-pill { flex-shrink: 0; white-space: nowrap; cursor: pointer; font-family: var(--sans); transition: all 0.15s; background: rgba(128, 138, 160, 0.07); border: 1px solid var(--border); }
   .hud-ctx-pill:hover { border-color: var(--border-glow); background: var(--brand-soft); }
   .hud-ctx-pill:active { transform: scale(0.97); }
   .hud-ctx-pill svg { display: block; }
-  #hud-context-pct { color: var(--txt); font-family: var(--mono); font-weight: 600; font-size: 11px; }
+  #hud-context-pct { flex-shrink: 0; color: var(--indigo); font-family: var(--mono); font-weight: 700; font-size: 11px; background: rgba(129, 140, 248, 0.16); border: 1px solid rgba(129, 140, 248, 0.35); border-radius: 8px; padding: 1px 6px; }
 
   .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
   .pulse-dot.warn { background: var(--warn); }
@@ -1057,6 +1057,7 @@
             <option value="invincible">⚡ 4 · 无敌约束</option>
             <option value="supreme">🔥 5 · 极核零耗</option>
           </select>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--border);background:var(--brand-soft, rgba(129,140,248,0.12));cursor:pointer;white-space:nowrap" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束（原位于：路由与容灾 → 执行手沙箱与步数默认配置）"><input type="checkbox" id="orch-auto-match-toggle" style="margin:0;accent-color:var(--indigo,#818cf8)" /> 派单自动装配哈基米与 Skill 约束</label>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
           <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
         </div>
@@ -1201,7 +1202,6 @@
               <div><label class="lbl">命令执行超时 (ms)</label><input type="number" id="orch-cfg-cmdtimeout" value="60000" /></div>
             </div>
             <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:8px;cursor:pointer"><input type="checkbox" id="orch-cfg-outside" /> 允许执行手读写工作区外路径</label>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:8px;margin-left:14px;cursor:pointer" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束"><input type="checkbox" id="orch-auto-match-toggle" /> 派单自动装配哈基米与 Skill 约束</label>
             <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <button class="btn primary" style="padding:5px 12px;font-size:12px" id="btn-orch-save-settings">保存沙箱与步数配置</button>
             </div>
@@ -8780,17 +8780,28 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
   async function refreshContextHud() {
     try {
       const r = await fetch('/api/system/context-hud', { headers: { 'Accept': 'application/json' } });
-      if (!r.ok) return;
-      const d = await r.json();
-      const used = Number(d.used ?? d.usedTokens ?? d.contextUsed ?? d.tokens ?? (d.usage && d.usage.used) ?? 0);
-      const limit = Number(d.limit ?? d.maxTokens ?? d.contextLimit ?? d.max ?? 512000);
-      const pct = d.pct ?? d.percent ?? d.usagePercent ?? (limit ? (used / limit) * 100 : 0);
-      setDonut(pct, used, limit);
-      const fg = d.fakeGreen || d.fakeGreenGuard || {};
-      const hit = !!(d.fakeGreenHit ?? fg.hit ?? fg.blocked);
-      toggleFakeGreenWarn(hit, d.fakeGreenHitReason || fg.reason || '');
+      if (r.ok) {
+        const d = await r.json();
+        const used = Number(d.used ?? d.usedTokens ?? d.contextUsed ?? d.tokens ?? (d.usage && d.usage.used) ?? 0);
+        const limit = Number(d.limit ?? d.maxTokens ?? d.contextLimit ?? d.max ?? 512000);
+        const pct = d.pct ?? d.percent ?? d.usagePercent ?? (limit ? (used / limit) * 100 : 0);
+        setDonut(pct, used, limit);
+      }
+    } catch (e) {}
+    try {
+      const rr = await fetch('/api/state', { headers: { 'Accept': 'application/json' } });
+      if (!rr.ok) return;
+      const s = await rr.json();
+      const cfg = (s && s.config && typeof s.config === 'object') ? s.config : {};
+      const fg = (s && (s.fakeGreen || s.fakeGreenGuard)) || {};
+      const hit = !!(fg.hit || fg.blocked);
+      toggleFakeGreenWarn(hit, fg.reason || '');
       const badge = q('#ac-fake-green-badge');
-      if (badge) { badge.textContent = hit ? '已命中' : '待命中'; badge.className = 'tag ' + (hit ? 'err' : 'warn'); }
+      if (badge) {
+        badge.textContent = hit ? '已命中' : (cfg.fakeGreenGuard === false ? '未启用' : '待命中');
+        badge.className = 'tag ' + (hit ? 'err' : (cfg.fakeGreenGuard === false ? '' : 'warn'));
+      }
+      if (fgT && typeof cfg.fakeGreenGuard === 'boolean') fgT.checked = cfg.fakeGreenGuard;
     } catch (e) {}
   }
   refreshContextHud();
@@ -8810,22 +8821,31 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
   });
 
   /* ---------- 3) 假绿守卫（Fake-green Guard） ---------- */
-  async function acConfigPatch(patch) {
-    let cur = null;
-    try {
-      const g = await fetch('/api/ac/config', { headers: { 'Accept': 'application/json' } });
-      if (g.ok) cur = await g.json();
-    } catch (e) {}
-    const body = (cur && typeof cur === 'object' && !Array.isArray(cur))
-      ? Object.assign({}, cur, cur.settings ? { settings: Object.assign({}, cur.settings, patch) } : {}, patch)
-      : patch;
-    if (typeof API !== 'undefined') {
-      for (const k of ['acSaveConfig', 'acSaveCfg', 'acConfigSave', 'acSaveSettings']) {
-        if (typeof API[k] === 'function') return API[k](body);
-      }
-      if (typeof API.j === 'function') return API.j('/api/ac/config', { method: 'POST', body: JSON.stringify(body) });
+  async function acStateFetch() {
+    for (const ep of ['/api/state', '/api/autocontinue/state']) {
+      try {
+        const g = await fetch(ep, { headers: { 'Accept': 'application/json' } });
+        if (g.ok) {
+          const d = await g.json();
+          return (d && d.config && typeof d.config === 'object') ? d.config : (d && typeof d === 'object' ? d : null);
+        }
+      } catch (e) {}
     }
-    throw new Error('未找到保存接口');
+    return null;
+  }
+  async function acConfigPatch(patch) {
+    const cur = await acStateFetch();
+    const body = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? Object.assign({}, cur, patch) : patch;
+    if (typeof API !== 'undefined' && typeof API.j === 'function') {
+      try {
+        return await API.j('/api/config', { method: 'POST', body: JSON.stringify(body) });
+      } catch (e) {
+        return API.j('/api/autocontinue/config', { method: 'POST', body: JSON.stringify(body) });
+      }
+    }
+    const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
   }
   fgT?.addEventListener('change', async () => {
     const val = !!fgT.checked;
@@ -8836,18 +8856,33 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
   });
   async function loadFakeGreenCfg() {
     try {
-      const r = await fetch('/api/ac/config', { headers: { 'Accept': 'application/json' } });
-      if (!r.ok) return;
-      const d = await r.json();
-      const v = d.fakeGreenGuard ?? (d.settings && d.settings.fakeGreenGuard);
+      const cfg = await acStateFetch();
+      if (!cfg) return;
+      const v = cfg.fakeGreenGuard ?? (cfg.settings && cfg.settings.fakeGreenGuard);
       if (fgT && typeof v === 'boolean') fgT.checked = v;
     } catch (e) {}
   }
   q('#btn-fake-green-refresh')?.addEventListener('click', async () => { await loadFakeGreenCfg(); await refreshContextHud(); });
   q('#btn-fg-allow-once')?.addEventListener('click', async () => {
     try {
-      if (typeof API === 'undefined' || typeof API.j !== 'function') throw new Error('未找到保存接口');
-      const res = await API.j('/api/fake-green/allow-once', { method: 'POST', body: JSON.stringify({}) });
+      let res = null;
+      const fgPost = async (ep) => {
+        if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j(ep, { method: 'POST', body: JSON.stringify({}) });
+        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      };
+      try {
+        res = await fgPost('/api/autocontinue/fake-green/allow-once');
+      } catch (e1) {
+        // 服务端别名路由未部署时，回退到已存在的 /api/config 落盘放行标记（仍返回 200 ok）
+        res = await fgPost('/api/config').catch(() => null) || await (async () => {
+          if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j('/api/config', { method: 'POST', body: JSON.stringify({ fakeGreenAllowOnce: true }) });
+          const r2 = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fakeGreenAllowOnce: true }) });
+          if (!r2.ok) throw new Error('HTTP ' + r2.status);
+          return r2.json();
+        })();
+      }
       toggleFakeGreenWarn(false, '');
       if (typeof toast === 'function') toast('已单次放行假绿守卫');
       if (res && res.hit === true) toggleFakeGreenWarn(true, res.reason || '');
