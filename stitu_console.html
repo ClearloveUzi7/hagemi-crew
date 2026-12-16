@@ -1166,26 +1166,10 @@
         <div class="panel-hdr">
           <div class="panel-title">执行手预设与容灾策略（全部角色矩阵 + 新建角色 + 沙箱与步数设置）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn ghost" id="btn-orch-new-role" title="新建一个自定义执行手调度角色">+ 新建执行手角色</button>
             <button class="btn primary" id="btn-orch-auto-assign-roles" title="根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链">⚡ 一键智能分配模型</button>
             <button class="btn ghost" id="btn-orch-reset-all-breakers">重置全部熔断</button>
             <button class="btn ghost" id="btn-refresh-routing">刷新</button>
-          </div>
-        </div>
-        <div style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);margin-bottom:10px">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <span class="dim" style="font-size:12px">修改 / 新建调度角色：</span>
-            <input type="text" id="orch-role-name" list="orch-role-datalist" placeholder="角色 ID（如 coder / reviewer）" style="width:140px;padding:5px 8px;font-size:12px" />
-            <datalist id="orch-role-datalist"><option value="default"><option value="coder"><option value="fast"><option value="reasoner"><option value="bulk-edit"><option value="bulk-scan"><option value="doc-write"><option value="reviewer"><option value="tester"><option value="triager"></datalist>
-            <input type="text" id="orch-role-label" placeholder="中文别名" style="width:120px;padding:5px 8px;font-size:12px" />
-            <input type="text" id="orch-role-provider" placeholder="主渠道 ID（如 local-gateway）" style="width:145px;padding:5px 8px;font-size:12px" />
-            <input type="text" id="orch-role-model" placeholder="主模型 ID（如 cn/deepseek-v4.1-flash）" style="flex:1;min-width:170px;padding:5px 8px;font-size:12px" />
-            <select class="inp" id="orch-role-mode" style="width:155px;padding:4px 6px;font-size:12px"><option value="">继承默认权限</option><option value="readonly">只读分析 (readonly)</option><option value="edit">读写文件 (edit)</option><option value="full">全权限含终端 (full)</option></select>
-            <select class="inp" id="orch-role-effort" style="width:128px;padding:4px 6px;font-size:12px"><option value="">默认思考档位</option><option value="none">关闭思考 (none)</option><option value="minimal">极简思考 (minimal)</option><option value="low">低档思考 (low)</option><option value="medium">中档思考 (medium)</option><option value="high">高档思考 (high)</option><option value="xhigh">超高思考 (xhigh)</option></select>
-            <button class="btn primary" style="padding:5px 12px;font-size:12px" id="btn-orch-save-role">保存角色路由</button>
-          </div>
-          <div class="grid-2" style="gap:8px;margin-top:8px">
-            <input type="text" id="orch-role-sysprompt" placeholder="角色系统提示词（System Prompt，可选）" style="font-size:12px" />
-            <input type="text" id="orch-role-avoid" placeholder="避坑/禁止事项（分号 ; 分隔，可选）" style="font-size:12px" />
           </div>
         </div>
         <div class="grid-3" id="orch-roles-cards-grid" style="margin-bottom:14px"></div>
@@ -2125,6 +2109,31 @@
   </div>
 </div>
 
+<!-- ===== 执行手角色设定居中弹窗 ===== -->
+<div class="drawer-backdrop" id="orch-role-modal">
+  <div class="drawer-panel" style="max-width:680px">
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:10px;gap:8px">
+      <b style="font-size:15.5px" id="orch-role-modal-title">执行手角色设定</b>
+      <button class="btn ghost" id="btn-close-orch-role-modal">✕</button>
+    </div>
+    <div class="grid-2" style="gap:10px;margin-top:12px">
+      <div><label class="lbl">角色 ID（如 coder / reviewer）</label><input type="text" class="inp" id="orch-role-name" list="orch-role-datalist" placeholder="角色 ID（如 coder / reviewer）" /></div>
+      <div><label class="lbl">中文别名</label><input type="text" class="inp" id="orch-role-label" placeholder="中文别名" /></div>
+      <div><label class="lbl">主渠道 ID</label><input type="text" class="inp" id="orch-role-provider" placeholder="主渠道 ID（如 local-gateway）" /></div>
+      <div><label class="lbl">主模型 ID</label><input type="text" class="inp" id="orch-role-model" placeholder="主模型 ID（如 cn/deepseek-v4.1-flash）" /></div>
+      <div><label class="lbl">沙箱权限模式</label><select class="inp" id="orch-role-mode"><option value="">继承默认权限</option><option value="readonly">只读分析 (readonly)</option><option value="edit">读写文件 (edit)</option><option value="full">全权限含终端 (full)</option></select></div>
+      <div><label class="lbl">思考档位 (Reasoning Effort)</label><select class="inp" id="orch-role-effort"><option value="">默认思考档位</option><option value="none">关闭思考 (none)</option><option value="minimal">极简思考 (minimal)</option><option value="low">低档思考 (low)</option><option value="medium">中档思考 (medium)</option><option value="high">高档思考 (high)</option><option value="xhigh">超高思考 (xhigh)</option></select></div>
+    </div>
+    <datalist id="orch-role-datalist"><option value="default"><option value="coder"><option value="fast"><option value="reasoner"><option value="bulk-edit"><option value="bulk-scan"><option value="doc-write"><option value="reviewer"><option value="tester"><option value="triager"></datalist>
+    <div style="margin-top:10px"><label class="lbl">角色系统提示词（System Prompt，可选）</label><textarea class="inp" id="orch-role-sysprompt" rows="3" placeholder="角色系统提示词（System Prompt，可选）"></textarea></div>
+    <div style="margin-top:10px"><label class="lbl">避坑/禁止事项（分号 ; 分隔，可选）</label><input type="text" class="inp" id="orch-role-avoid" placeholder="避坑/禁止事项（分号 ; 分隔，可选）" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--border)">
+      <button class="btn ghost" id="btn-cancel-orch-role-modal">取消</button>
+      <button class="btn primary" id="btn-orch-save-role">保存角色路由</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== Skill 详情居中弹窗（完整中英简介 + 模型精译 + SKILL.md 原文 + 收藏/装卸） ===== -->
 <div class="drawer-backdrop" id="skill-detail-modal">
   <div class="drawer-panel">
@@ -2773,6 +2782,11 @@ const PHRASE_EN_MAP = {
     ["多源聚合", "Multi-Source"],
     ["搜索技能", "Search Skills"],
     ["提示词优化", "Prompt Optimization"],
+    ["+ 新建执行手角色", "+ New Role"],
+    ["执行手角色设定", "Executor Role Settings"],
+    ["新建执行手角色", "New Executor Role"],
+    ["执行手设定 ·", "Role Settings ·"],
+    ["取消", "Cancel"],
     ["对比试跑沙盒 & 哈基米联动补强", "A/B Test Sandbox & HaGemi Boost"],
     ["保存为避坑规则", "Save as Guardrail Rule"],
     ["保障与回放中心", "Safeguards & Replay Hub"],
@@ -4239,6 +4253,7 @@ async function refreshModelsHub() {
             pId = rv.primary.slice(0, idx);
             mId = rv.primary.slice(idx + 1);
           }
+          if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = `执行手设定 · ${rk}`;
           if ($('#orch-role-name')) $('#orch-role-name').value = rk;
           if ($('#orch-role-label')) $('#orch-role-label').value = rv.label || '';
           if ($('#orch-role-provider')) $('#orch-role-provider').value = pId;
@@ -4247,8 +4262,7 @@ async function refreshModelsHub() {
           if ($('#orch-role-effort')) $('#orch-role-effort').value = rv.reasoningEffort || '';
           if ($('#orch-role-sysprompt')) $('#orch-role-sysprompt').value = rv.systemPrompt || '';
           if ($('#orch-role-avoid')) $('#orch-role-avoid').value = Array.isArray(rv.avoidConditions) ? rv.avoidConditions.join('; ') : '';
-          $('#orch-role-name')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          toast(`已将角色 [${rk}] 填入上方设定栏，可修改专属指令或避坑事项`);
+          $('#orch-role-modal')?.classList.add('open');
         }));
         const saveRoleFallbacks = async (rk, nextFbs) => {
           const rv = profiles[rk] || {};
@@ -5530,6 +5544,16 @@ $('#btn-orch-save-provider')?.addEventListener('click', async () => {
   toast(`已保存渠道 [${id}]`);
   refreshModelsHub();
 });
+$('#btn-orch-new-role')?.addEventListener('click', () => {
+  if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = '新建执行手角色';
+  ['#orch-role-name', '#orch-role-label', '#orch-role-provider', '#orch-role-model', '#orch-role-mode', '#orch-role-effort', '#orch-role-sysprompt', '#orch-role-avoid'].forEach(sel => {
+    if ($(sel)) $(sel).value = '';
+  });
+  $('#orch-role-modal')?.classList.add('open');
+});
+$('#btn-close-orch-role-modal')?.addEventListener('click', () => $('#orch-role-modal')?.classList.remove('open'));
+$('#btn-cancel-orch-role-modal')?.addEventListener('click', () => $('#orch-role-modal')?.classList.remove('open'));
+$('#orch-role-modal')?.addEventListener('click', (e) => { if (e.target === $('#orch-role-modal')) $('#orch-role-modal')?.classList.remove('open'); });
 $('#btn-orch-save-role')?.addEventListener('click', async () => {
   const role = $('#orch-role-name')?.value || 'default';
   const provider = ($('#orch-role-provider')?.value || '').trim();
@@ -5542,6 +5566,7 @@ $('#btn-orch-save-role')?.addEventListener('click', async () => {
   const avoidConditions = avoidRaw ? avoidRaw.split(';').map(s => s.trim()).filter(Boolean) : [];
   if (!provider || !model) { toast('请填写主渠道 ID 与主模型 ID', 'err'); return; }
   await API.orchSaveRole({ role, provider, model, reasoningEffort, ...(label ? { label } : {}), ...(mode ? { mode } : {}), ...(systemPrompt ? { systemPrompt } : {}), ...(avoidConditions.length ? { avoidConditions } : {}) });
+  $('#orch-role-modal')?.classList.remove('open');
   toast(`已更新角色 [${role}] 路由与策略`);
   refreshModelsHub();
 });
