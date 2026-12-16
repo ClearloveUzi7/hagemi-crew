@@ -1373,7 +1373,7 @@ ${rawPrompt}`;
             return send(200, { ok: true, config: cfg });
           }
           if (sub === '/reinforce' && req.method === 'POST') {
-            const validModes = new Set(['off', 'smart', 'always', 'dual', 'invincible']);
+            const validModes = new Set(['off', 'smart', 'always', 'dual', 'invincible', 'supreme']);
             const mode = validModes.has(body.mode)
               ? body.mode
               : (body.enabled === false ? 'off' : 'smart');

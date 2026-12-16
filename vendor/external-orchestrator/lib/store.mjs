@@ -716,7 +716,7 @@ export class OrchestratorStore {
         perTurnReinforce: w.reinforceMode !== undefined
           ? w.reinforceMode !== "off"
           : (w.perTurnReinforce !== undefined ? Boolean(w.perTurnReinforce) : cfg.worker.perTurnReinforce !== false),
-        reinforceMode: ["off", "smart", "always", "dual", "invincible"].includes(w.reinforceMode)
+        reinforceMode: ["off", "smart", "always", "dual", "invincible", "supreme"].includes(w.reinforceMode)
           ? w.reinforceMode
           : (w.perTurnReinforce === false ? "off" : (cfg.worker.reinforceMode || "smart")),
         resumeTtlSec: Number.isFinite(Number(w.resumeTtlSec))

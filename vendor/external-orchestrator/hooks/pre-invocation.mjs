@@ -62,7 +62,7 @@ async function main() {
       return;
     }
 
-    const mode = ["off", "smart", "always", "dual", "invincible"].includes(cfg.worker?.reinforceMode)
+    const mode = ["off", "smart", "always", "dual", "invincible", "supreme"].includes(cfg.worker?.reinforceMode)
       ? cfg.worker.reinforceMode
       : (cfg.worker?.perTurnReinforce === false ? "off" : "smart");
     if (mode === "off") {
@@ -106,7 +106,12 @@ async function main() {
     const extra = enabledProviders.length > 4 ? ` 等 ${enabledProviders.length} 个` : "";
 
     let msg = "";
-    if (mode === "invincible") {
+    if (mode === "supreme") {
+      msg =
+        `[哈基米工程队 · 极核零耗（主脑只统筹验收）] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
+        `最高零耗铁律：主会话只负责统筹拆解、任务分配与最终验收决断！严禁主模型直接调用 edit_file/write_file 或内置耗额子代理（纯 browser 交互除外），严禁自己通读多文件；` +
+        `所有检索（>1文件）、编码、文档与修复（哪怕只改 1 行）必须先由哈基米定方案、全部通过 so_worker_execute / so_worker_generate 分片派发外接渠道执行，并先派异构外部模型/哈基米完成交叉初审后，再呈报摘要与测试结果由主脑拍板验收。`;
+    } else if (mode === "invincible") {
       msg =
         `[哈基米工程队 · 无敌约束（主脑只调度）] 本机已启用外部高性价比协作渠道（${names}${extra}）。` +
         `除纯确认/问答外，禁止主模型直接大段写代码或包办分析！必须先由哈基米定方案，再将编码、检索、文档与脚本生成全部通过 so_worker_execute / so_worker_generate 派发给外接渠道执行，主会话只负责调度协调与最终抽查验收。`;

@@ -1033,12 +1033,13 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn ghost" id="btn-orch-master-toggle" title="一键开启或暂停外部模型调度总开关">调度总开关：检测中…</button>
-          <select class="inp" id="sel-orch-reinforce-mode" style="width:auto;min-width:170px;font-weight:600" title="选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束">
+          <select class="inp" id="sel-orch-reinforce-mode" style="width:auto;min-width:170px;font-weight:600" title="选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束 / 5 极核零耗">
             <option value="off">○ 0 · 协作关闭</option>
             <option value="smart">● 1 · 智能按需</option>
             <option value="always">● 2 · 每轮强制</option>
             <option value="dual">● 3 · 双轨交叉</option>
             <option value="invincible">⚡ 4 · 无敌约束</option>
+            <option value="supreme">🔥 5 · 极核零耗</option>
           </select>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
           <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
@@ -2014,8 +2015,8 @@
           </div>
 
           <div class="guide-card" style="grid-column: 1 / -1;">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">五档协作强度：从智能按需到无敌约束</b></div>
-            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）。</div>
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">六档协作强度：从智能按需到极核零耗</b></div>
+            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）→ <b>5 · 极核零耗</b>（禁止主脑直接改文件与通读多文件，先外派异构初审再由主脑统筹拍板）。</div>
             <div><button class="btn ghost" onclick="switchPerspective('models')">前往切换协作强度 →</button></div>
           </div>
         </div>
@@ -2677,25 +2678,28 @@ const PHRASE_EN_MAP = {
     ["● 协作提醒：每轮强制", "● Collab Hint: Always"],
     ["○ 协作提醒：已关闭", "○ Collab Hint: OFF"],
     ["点击切换协作提醒策略：智能按需（复杂任务触发）→ 每轮强制 → 已关闭", "Cycle collaboration reminder mode: Smart (complex tasks) -> Always -> OFF"],
-    ["选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束", "Select collaboration reminder intensity: 0 OFF / 1 Smart / 2 Always / 3 Dual-Track / 4 Invincible"],
+    ["选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束 / 5 极核零耗", "Select collaboration reminder intensity: 0 OFF / 1 Smart / 2 Always / 3 Dual-Track / 4 Invincible / 5 Zero-Burn"],
     ["○ 0 · 协作关闭", "○ 0 · Collab OFF"],
     ["● 1 · 智能按需", "● 1 · Smart"],
     ["● 2 · 每轮强制", "● 2 · Always"],
     ["● 3 · 双轨交叉", "● 3 · Dual-Track"],
     ["⚡ 4 · 无敌约束", "⚡ 4 · Invincible"],
-    ["五档协作强度：从智能按需到无敌约束", "5-Tier Collaboration Intensity: Smart to Invincible"],
+    ["🔥 5 · 极核零耗", "🔥 5 · Zero-Burn"],
+    ["六档协作强度：从智能按需到极核零耗", "6-Tier Collaboration Intensity: Smart to Zero-Burn"],
     ["前往切换协作强度 →", "Switch Collaboration Tier →"],
     ["在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：", "Switch PreInvocation auto-dispatch intensity in Models & Collaboration: "],
     ["（全由主脑决定）→ ", " (Main model decides) → "],
     ["（仅复杂任务提示，默认）→ ", " (Complex tasks only, default) → "],
     ["（每轮至少拆一步外派执行）→ ", " (Dispatch >=1 step per turn) → "],
     ["（外派执行后再派异构模型或哈基米交叉审计）→ ", " (Execute + cross-model/HaGemi audit) → "],
-    ["（禁止主脑包办重活，全量外派并仅由主会话验收）。", " (Main model only coordinates & verifies; all heavy work dispatched)."],
+    ["（禁止主脑包办重活，全量外派并仅由主会话验收）→ ", " (Main model only coordinates & verifies; all heavy work dispatched) → "],
+    ["（禁止主脑直接改文件与通读多文件，先外派异构初审再由主脑统筹拍板）。", " (Zero direct edits/multi-file reads by primary; external cross-review first, primary decides)."],
     ["0 · 协作关闭", "0 · Collab OFF"],
     ["1 · 智能按需", "1 · Smart"],
     ["2 · 每轮强制", "2 · Always"],
     ["3 · 双轨交叉", "3 · Dual-Track"],
     ["4 · 无敌约束", "4 · Invincible"],
+    ["5 · 极核零耗", "5 · Zero-Burn"],
     ["⚡ 一键智能分配模型", "⚡ Auto-Assign Models"],
     ["根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链", "Auto-assign primary & cross-provider fallback models per role based on enabled channels and latency"],
     ["📌 沉淀避坑规则", "📌 Distill Rule"],
@@ -4019,7 +4023,7 @@ async function refreshModelsHub() {
       }
       const rSel = $('#sel-orch-reinforce-mode');
       if (rSel) {
-        const valid = ['off', 'smart', 'always', 'dual', 'invincible'];
+        const valid = ['off', 'smart', 'always', 'dual', 'invincible', 'supreme'];
         const mode = valid.includes(ost.config?.worker?.reinforceMode)
           ? ost.config.worker.reinforceMode
           : (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
@@ -4027,6 +4031,7 @@ async function refreshModelsHub() {
         rSel.dataset.mode = mode;
         rSel.style.borderColor = mode === 'off' ? 'rgba(220,38,38,0.55)'
           : mode === 'smart' ? 'rgba(5,150,105,0.55)'
+          : mode === 'supreme' ? 'rgba(236,72,153,0.75)'
           : mode === 'invincible' ? 'rgba(139,92,246,0.65)'
           : 'rgba(245,158,11,0.55)';
       }
@@ -4864,6 +4869,7 @@ $('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
     always: '协作强度：2 · 每轮强制（每轮至少外派一步）',
     dual: '协作强度：3 · 双轨交叉（外派执行 + 异构交叉审计）',
     invincible: '协作强度：4 · 无敌约束（主脑只调度验收，重活全量外派）',
+    supreme: '协作强度：5 · 极核零耗（零主脑手写，外派初审后再由主脑统筹拍板）',
   };
   toast(msgMap[res.reinforceMode] || msgMap[next]);
   refreshModelsHub();
