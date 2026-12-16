@@ -1242,7 +1242,7 @@ ${rawPrompt}`;
             const runs = orchStore.listRuns(80, { includeArchived: false });
             const rawActive = typeof orchStore.listProgressRuns === 'function' ? orchStore.listProgressRuns(20) : [];
             const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
-            const archivedRuns = orchStore.listRuns(100, { archivedOnly: true });
+            const archivedRuns = orchStore.listRuns(100, { archived: true });
             const breakers = orchStore.getBreakerStates();
             const byModel = {};
             for (const r of [...runs, ...archivedRuns]) {

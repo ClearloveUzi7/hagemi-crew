@@ -1429,7 +1429,7 @@ export class OrchestratorStore {
   listRuns(limit = 30, options = {}) {
     const index = readJsonSafe(this.runsIndexPath, []);
     if (!Array.isArray(index)) return [];
-    const wantArchived = Boolean(options?.archived);
+    const wantArchived = Boolean(options?.archived ?? options?.archivedOnly);
     const filtered = index.filter((item) => item && Boolean(item.archived) === wantArchived);
     const n = Math.max(1, Math.min(200, Number(limit) || 30));
     return filtered.slice(0, n);

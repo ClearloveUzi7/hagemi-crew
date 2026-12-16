@@ -1051,7 +1051,7 @@
         <div class="metric-box" style="padding:10px 12px"><div class="dim">已配置外接渠道</div><div style="font-size:17px;font-weight:700" id="orch-stat-providers">-</div></div>
         <div class="metric-box" style="padding:10px 12px"><div class="dim">反重力客户端已挂载</div><div style="font-size:17px;font-weight:700" id="orch-stat-native">-</div></div>
         <div class="metric-box" style="padding:10px 12px"><div class="dim">近期指派任务（成功 / 失败）</div><div style="font-size:17px;font-weight:700" id="orch-stat-runs">-</div></div>
-        <div class="metric-box" style="padding:10px 12px"><div class="dim">历史任务清理</div><div style="margin-top:4px"><button class="btn ghost" style="padding:3px 9px;font-size:11.5px" id="btn-orch-clear-runs">全部归档</button></div></div>
+        <div class="metric-box" style="padding:10px 12px"><div class="dim">已归档任务</div><div style="font-size:17px;font-weight:700" id="orch-stat-archived">-</div></div>
       </div>
 
       <!-- 模型挂载 + 调度引擎 全功能子标签导航 -->
@@ -2790,6 +2790,7 @@ const PHRASE_EN_MAP = {
     ["执行手设定 ·", "Role Settings ·"],
     ["取消", "Cancel"],
     ["对比试跑沙盒 & 哈基米联动补强", "A/B Test Sandbox & HaGemi Boost"],
+    ["已归档任务", "Archived Tasks"],
     ["保存为避坑规则", "Save as Guardrail Rule"],
     ["保障与回放中心", "Safeguards & Replay Hub"],
     ["主会话断点续跑、压缩后续跑与安全工具自动确认，叠加全链路因果追踪、排错沉淀与底层能力直通", "Main session auto-resume, compact resume & safe-tool auto-confirm, plus causal tracing & low-level tool console"],
@@ -4086,6 +4087,7 @@ async function refreshModelsHub() {
           : `${tot} 次 (${okC} 成功 / ${failC} 失败)`;
       }
       if ($('#orch-stat-native')) $('#orch-stat-native').textContent = $('#native-models-count')?.textContent || '-';
+      if ($('#orch-stat-archived')) $('#orch-stat-archived').textContent = `${(ost.archivedRuns || []).length}`;
       const pGrid = $('#orch-providers-manage-grid');
       if (pGrid) {
         pGrid.innerHTML = provs.map(p => {
