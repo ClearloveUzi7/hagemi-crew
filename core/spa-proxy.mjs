@@ -1408,7 +1408,14 @@ ${rawPrompt}`;
           const cfgOrchDir = join(homeDir, '.gemini', 'config', 'plugins', 'external-orchestrator', 'lib');
           const orchDir = existsSync(cfgOrchDir) ? cfgOrchDir : join(spaDir, 'vendor', 'external-orchestrator', 'lib');
           const storeMod = await import(pathToFileURL(join(orchDir, 'store.mjs')).href);
-          const orchStore = new storeMod.OrchestratorStore();
+          // 模块级复用 store：同进程只实例化一次（OrchestratorStore 每次调用均从磁盘读 JSON，单例无状态副作用）
+          const orchStore = (globalThis.__soOrchStore && globalThis.__soOrchStoreDir === orchDir)
+            ? globalThis.__soOrchStore
+            : (globalThis.__soOrchStoreDir = orchDir, globalThis.__soOrchStore = new storeMod.OrchestratorStore());
+          // 动态安全加载可选新模块（尚未创建时返回 null，不抛错、不阻断既有路由）
+          const safeImport = async (relPath) => {
+            try { return await import(pathToFileURL(join(orchDir, relPath)).href); } catch { return null; }
+          };
           const body = (req.method !== 'GET' && req.method !== 'HEAD') ? await readBody(req).catch(() => ({})) : {};
 
           if (sub === '/state' && req.method === 'GET') {
@@ -1442,6 +1449,71 @@ ${rawPrompt}`;
               timeline: storeAnalytics.timeline || [],
             };
             return send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics });
+          }
+          // GET /api/orch/live-board — 实时任务看板：活跃任务 + 最近 6 条任务（每条附 buildProgressDigest(run) 与 matchedConstraint）+ 预算熔断状态
+          if (sub === '/live-board' && req.method === 'GET') {
+            const liveMod = await safeImport('progress-digest.mjs');
+            const digestFn = liveMod && typeof liveMod.buildProgressDigest === 'function' ? liveMod.buildProgressDigest : null;
+            const rawActive = typeof orchStore.listProgressRuns === 'function' ? orchStore.listProgressRuns(20) : [];
+            const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
+            const recentRuns = typeof orchStore.listRuns === 'function' ? orchStore.listRuns(6, { includeArchived: false }) : [];
+            // listRuns 只返回索引条目（无 stepsLog/trace/usage），digest 之前优先用 getRun 补全完整 run 记录
+            const hydrateRun = (entry) => {
+              const id = entry && (entry.id || entry.runId);
+              if (id && typeof orchStore.getRun === 'function') {
+                try {
+                  const full = orchStore.getRun(id);
+                  if (full) return { ...full, ...entry, runId: full.id || entry.runId || id };
+                } catch { /* 补全失败退回索引条目 */ }
+              }
+              return entry;
+            };
+            const decorate = (run) => {
+              let digest = null;
+              if (digestFn) { try { digest = digestFn(run); } catch { digest = null; } }
+              return { ...run, buildProgressDigest: digest, matchedConstraint: run.matchedConstraint ?? null };
+            };
+            const recentRunsHydrated = recentRuns.map(hydrateRun);
+            let budgetGuard = null;
+            if (typeof orchStore.checkBudgetGuard === 'function') {
+              try { budgetGuard = orchStore.checkBudgetGuard(); } catch (e) { budgetGuard = { error: e.message }; }
+            }
+            return send(200, { ok: true, activeRuns: activeRuns.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) });
+          }
+          // POST /api/orch/budget/reset — 重置预算熔断器（优先 resetBudgetGuard；旧 store 回退 resetCircuit）
+          if (sub === '/budget/reset' && req.method === 'POST') {
+            if (typeof orchStore.resetBudgetGuard === 'function') {
+              try { orchStore.resetBudgetGuard(body.providerId || body.runId || ''); } catch (e) { return send(500, { ok: false, error: e.message }); }
+              return send(200, { ok: true, budgetGuard: typeof orchStore.checkBudgetGuard === 'function' ? orchStore.checkBudgetGuard() : null });
+            }
+            if (typeof orchStore.resetCircuit === 'function') {
+              try { orchStore.resetCircuit(body.providerId || ''); } catch (e) { return send(500, { ok: false, error: e.message }); }
+              return send(200, { ok: true, fallback: 'resetCircuit', breakers: orchStore.getBreakerStates() });
+            }
+            return send(501, { ok: false, error: 'no budget/circuit reset method available on store' });
+          }
+          // POST /api/orch/verify-citations — 引用校验：verifyCitations(text || run.summary, cwd)
+          // 支持两种调用形态：{ text }（纯文本校验，不依赖 run）或 { runId }（取 run.summary）
+          if (sub === '/verify-citations' && req.method === 'POST') {
+            const inlineText = String(body.text || '').trim();
+            const runId = String(body.runId || '').trim();
+            if (!inlineText && !runId) return send(400, { ok: false, error: 'text or runId required' });
+            let run = null;
+            if (!inlineText && runId) {
+              run = typeof orchStore.getRun === 'function' ? orchStore.getRun(runId) : null;
+              if (!run) return send(404, { ok: false, error: `run not found: ${runId}` });
+            }
+            const text = inlineText || String(run?.summary || '').trim();
+            if (!text) return send(400, { ok: false, error: 'no text provided and run.summary is empty' });
+            const cwd = String(body.cwd || run.cwd || spaDir);
+            const citeMod = await safeImport('citation-verify.mjs');
+            if (!citeMod || typeof citeMod.verifyCitations !== 'function') {
+              return send(501, { ok: false, error: 'verifyCitations not available: module lib/citation-verify.mjs 加载失败（动态加载失败已兼容）' });
+            }
+            let result;
+            try { result = await citeMod.verifyCitations(text, cwd); }
+            catch (e) { result = { ok: false, error: e.message }; }
+            return send(200, { ok: true, runId, cwd, result });
           }
           if (sub === '/master-switch' && req.method === 'POST') {
             orchStore.setMasterEnabled(body.enabled !== false);

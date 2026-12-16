@@ -201,6 +201,8 @@ function defaultConfig() {
       loopDetectThreshold: 3,
       maxTokensPerRun: 0,
       maxWallSec: 0,
+      budgetMaxTokensPerHour: 0,
+      budgetMaxConsecutiveFailures: 5,
       autoFallbackOnAnomaly: true,
       autoMatchConstraints: true
     }
@@ -397,6 +399,8 @@ export class OrchestratorStore {
     this.runsIndexLockPath = path.join(this.runsDir, "index.json.lock");
     this.configLockPath = path.join(this.dataDir, "config.json.lock");
     this.breakerLockPath = path.join(this.dataDir, "breaker-state.json.lock");
+    this.budgetPath = path.join(this.dataDir, "budget-state.json");
+    this.budgetLockPath = path.join(this.dataDir, "budget-state.json.lock");
     this.activeRunsPath = path.join(this.dataDir, "active-runs.json");
     this.activeRunsLockPath = path.join(this.dataDir, "active-runs.json.lock");
     this.ensureInitialized();
@@ -748,6 +752,12 @@ export class OrchestratorStore {
         maxWallSec: Number.isFinite(Number(w.maxWallSec))
           ? Math.max(0, Math.round(Number(w.maxWallSec)))
           : (cfg.worker.maxWallSec || 0),
+        budgetMaxTokensPerHour: Number.isFinite(Number(w.budgetMaxTokensPerHour))
+          ? Math.max(0, Math.round(Number(w.budgetMaxTokensPerHour)))
+          : (cfg.worker.budgetMaxTokensPerHour || 0),
+        budgetMaxConsecutiveFailures: Number.isFinite(Number(w.budgetMaxConsecutiveFailures))
+          ? Math.max(1, Math.min(50, Math.round(Number(w.budgetMaxConsecutiveFailures))))
+          : (cfg.worker.budgetMaxConsecutiveFailures || 5),
         autoFallbackOnAnomaly: w.autoFallbackOnAnomaly !== undefined
           ? Boolean(w.autoFallbackOnAnomaly)
           : cfg.worker.autoFallbackOnAnomaly !== false,
