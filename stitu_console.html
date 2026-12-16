@@ -4582,10 +4582,13 @@ async function refreshModelsHub() {
           try {
             const d = await API.orchRunDetail(rid);
             const run = d.run || {};
-            const stepsTxt = Array.isArray(run.steps) && run.steps.length
-              ? run.steps.map((s, i) => `第 ${i+1} 步 · ${s.tool || s.action || 'step'}: ${JSON.stringify(s).slice(0, 260)}`).join('\n')
+            const traceArr = Array.isArray(run.stepsLog) && run.stepsLog.length ? run.stepsLog : (Array.isArray(run.trace) ? run.trace : (Array.isArray(run.steps) ? run.steps : []));
+            const stepsTxt = traceArr.length
+              ? traceArr.map((s, i) => `第 ${i+1} 步 · ${s.tool || s.action || (Array.isArray(s.tools) ? s.tools.map(x=>x.tool).join(',') : 'step')}: ${s.detail || s.thoughtPreview || JSON.stringify(s).slice(0, 260)}`).join('\n')
               : '（单轮无多步工具调用）';
-            out.textContent = `任务ID: ${run.id}\n模型: ${run.providerId} / ${run.model} · 耗时: ${run.durationMs || '-'}ms · Tokens: ${run.totalTokens || '-'}\n目录: ${run.cwd || '-'}\n\n[完整任务]\n${run.task || run.prompt || ''}\n\n[工具调用轨迹]\n${stepsTxt}\n\n[最终摘要]\n${run.finalSummary || run.output || run.error || ''}`;
+            const tokTotal = run.totalTokens ?? run.usage?.totalTokens ?? '-';
+            const summaryTxt = run.summary || run.finalSummary || run.output || run.error || '（无文本摘要）';
+            out.textContent = `任务ID: ${run.id}\n模型: ${run.providerId || '-'} / ${run.model || '-'} · 耗时: ${run.durationMs || '-'}ms · Tokens: ${tokTotal}\n目录: ${run.cwd || '-'}\n\n[完整任务]\n${run.task || run.taskPreview || run.prompt || ''}\n\n[工具调用轨迹]\n${stepsTxt}\n\n[最终摘要]\n${summaryTxt}`;
           } catch (e) { out.textContent = '加载轨迹失败：' + e.message; }
         }));
         $$('[data-run-arch]').forEach(b => b.addEventListener('click', async () => {
