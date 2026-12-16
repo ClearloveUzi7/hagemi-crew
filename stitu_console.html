@@ -1086,8 +1086,10 @@
             </div>
           </div>
           <div id="orbit-action-status" class="dim" style="display:none;font-size:12px;padding:7px 10px;margin-bottom:8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);word-break:break-all"></div>
-          <div style="display:flex;gap:7px;margin-bottom:10px">
-            <input type="text" id="mount-model-input" placeholder="输入模型 ID 挂载到反重力模型列表，如 claude-opus-4-6" />
+          <div style="display:flex;gap:7px;margin-bottom:10px;flex-wrap:wrap">
+            <select class="inp" id="mount-provider-select" style="width:auto;min-width:150px;font-size:12px" title="选择要挂载的模型所属渠道"></select>
+            <input type="text" id="mount-model-input" list="mount-model-datalist" placeholder="选择或输入模型 ID 挂载/卸载，如 claude-opus-4-6" style="flex:1;min-width:220px" />
+            <datalist id="mount-model-datalist"></datalist>
             <button class="btn primary" id="btn-mount-model">挂载到列表</button>
             <button class="btn ghost" id="btn-unmount-model">卸载</button>
           </div>
@@ -3835,7 +3837,7 @@ async function refreshModelsHub() {
     $('#native-models-count').textContent = `${models.length} 个已挂载`;
     $('#mon-models').textContent = `${models.length} 个挂载`;
     $('#native-models-list').innerHTML = models.length
-      ? models.slice(0, 60).map(m => {
+      ? models.map(m => {
           const id = typeof m === 'string' ? m : (m.id || m.name || m.model || JSON.stringify(m));
           const disp = (typeof m === 'object' && m.displayName) ? m.displayName : id;
           const enabled = typeof m === 'object' ? (m.enabled !== false) : true;
@@ -3895,9 +3897,18 @@ async function refreshModelsHub() {
     }));
     $$('[data-unmount-id]').forEach(b => b.addEventListener('click', async () => {
       const mid = b.dataset.unmountId;
-      await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
-      toast('已请求卸载模型 ' + mid);
-      refreshModelsHub();
+      b.disabled = true;
+      try {
+        const res = await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+        if (res?.isError || res?.result?.isError) throw new Error(extractText(res.result || res));
+        await API.orbitRefreshMenu().catch(() => {});
+        toast('已卸载模型：' + mid, 'ok');
+        await refreshModelsHub();
+      } catch (e) {
+        toast('卸载失败：' + e.message, 'err');
+      } finally {
+        b.disabled = false;
+      }
     }));
   } catch (e) {
     $('#native-models-list').innerHTML = `<div class="tag err" style="margin:10px">${esc(e.message)}</div>`;
@@ -4051,6 +4062,7 @@ async function refreshModelsHub() {
       }
       // 回填执行手沙箱、步数与断路器配置
       window._ORCH_LIVE_PROVIDERS = ost.config?.providers || [];
+      if (typeof syncMountBarOptions === 'function') syncMountBarOptions();
       const wk = ost.config?.worker || {};
       if ($('#orch-cfg-mode') && wk.defaultMode) $('#orch-cfg-mode').value = wk.defaultMode;
       if ($('#orch-cfg-maxsteps') && wk.defaultMaxSteps) $('#orch-cfg-maxsteps').value = wk.defaultMaxSteps;
@@ -5874,20 +5886,67 @@ $('#btn-check-patch')?.addEventListener('click', async () => {
     toast(msg, 'err');
   } finally { btn.disabled = false; btn.textContent = old; }
 });
+function syncMountBarOptions() {
+  const pSel = $('#mount-provider-select'), dl = $('#mount-model-datalist');
+  const provs = (window._ORCH_LIVE_PROVIDERS || []).filter(p => p && p.enabled !== false);
+  const allProvs = provs.length ? provs : (window._ORCH_LIVE_PROVIDERS || []);
+  if (pSel) {
+    const prev = pSel.value;
+    pSel.innerHTML = allProvs.length
+      ? allProvs.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)} (${esc(p.id)})</option>`).join('')
+      : '<option value="local-gateway">local-gateway</option>';
+    if (prev && [...pSel.options].some(o => o.value === prev)) pSel.value = prev;
+  }
+  if (dl) {
+    const pid = pSel?.value || '';
+    const prov = allProvs.find(p => p.id === pid) || allProvs[0];
+    const provModels = prov ? [...(prov.selectedModels || []), ...(prov.models || []), prov.defaultModel].filter(Boolean) : [];
+    const nativeIds = (window._ORBIT_NATIVE_MODELS || []).map(m => typeof m === 'string' ? m : (m.externalModelName || m.name || m.id || m.model)).filter(Boolean);
+    const merged = [...new Set([...provModels, ...nativeIds])];
+    dl.innerHTML = merged.map(m => `<option value="${esc(m)}"></option>`).join('');
+  }
+}
+$('#mount-provider-select')?.addEventListener('change', syncMountBarOptions);
 $('#btn-mount-model').addEventListener('click', async () => {
   const m = $('#mount-model-input').value.trim();
-  if (!m) return;
-  const pid = $('#flow-provider')?.value || 'local-gateway';
-  await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [m] });
-  toast('已挂载模型: ' + m);
-  refreshModelsHub();
+  if (!m) { toast('请先在左侧输入或选择要挂载的模型 ID', 'err'); $('#mount-model-input')?.focus(); return; }
+  const pid = $('#mount-provider-select')?.value || (window._ORCH_LIVE_PROVIDERS || []).find(p => p && p.enabled !== false)?.id || $('#flow-provider')?.value || 'local-gateway';
+  const btn = $('#btn-mount-model');
+  btn.disabled = true;
+  try {
+    const res = await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [m] });
+    const txt = extractText(res?.result);
+    if (res?.isError || res?.result?.isError) throw new Error(txt || '挂载失败');
+    await API.orbitRefreshMenu().catch(() => {});
+    toast(`已挂载 [${m}] 到反重力模型列表并同步菜单`, 'ok');
+    await refreshModelsHub();
+  } catch (e) {
+    toast('挂载失败：' + (e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
 });
 $('#btn-unmount-model').addEventListener('click', async () => {
   const m = $('#mount-model-input').value.trim();
-  if (!m) return;
-  await API.callTool('so_orbit_unmount_model', { name: m, model: m, modelId: m });
-  toast('已卸载模型: ' + m);
-  refreshModelsHub();
+  if (!m) { toast('请先在左侧输入或选择要卸载的模型 ID', 'err'); $('#mount-model-input')?.focus(); return; }
+  const btn = $('#btn-unmount-model');
+  btn.disabled = true;
+  try {
+    const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm =>
+      nm && (nm.name === m || nm.id === m || nm.model === m || nm.externalModelName === m || nm.displayName === m)
+    );
+    const mid = matched?.name || matched?.id || matched?.model || m;
+    const res = await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+    const txt = extractText(res?.result);
+    if (res?.isError || res?.result?.isError) throw new Error(txt || '卸载失败');
+    await API.orbitRefreshMenu().catch(() => {});
+    toast(`已从列表卸载模型：${m}`, 'ok');
+    await refreshModelsHub();
+  } catch (e) {
+    toast('卸载失败：' + (e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
 });
 $('#btn-test-provider').addEventListener('click', async () => {
   const p = ($('#test-provider-id').value || '').trim();
