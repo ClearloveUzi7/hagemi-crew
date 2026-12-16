@@ -2688,6 +2688,11 @@ const PHRASE_EN_MAP = {
     ["本地 ", "Local "],
     [" / 服务端 ", " / Server "],
     [" 次", " runs"],
+    [" 成功", " success"],
+    [" 失败", " failed"],
+    [" 达上限", " step-limited"],
+    [" 进行中", " running"],
+    [" 已终止", " terminated"],
     ["⚙ 设置 ▾", "⚙ Settings ▾"],
     ["6 项高阶工作流", "6 Advanced Workflows"],
     ["0 次", "0 runs"],
@@ -4115,10 +4120,15 @@ async function refreshModelsHub() {
         const tot = Number(ost.analytics.totalRuns || 0);
         const okC = Number(ost.analytics.okRuns || 0);
         const failC = Number(ost.analytics.failRuns || 0);
-        const otherC = Math.max(0, tot - okC - failC);
-        $('#orch-stat-runs').textContent = otherC > 0
-          ? `${tot} 次 (${okC} 成功 / ${failC} 失败 / ${otherC} 达上限或进行中)`
-          : `${tot} 次 (${okC} 成功 / ${failC} 失败)`;
+        // 精确统计：达上限 / 进行中 / 其余（cancelled 等已终止），数据取自 runs + archivedRuns + activeRuns 的 status
+        const statusPool = [...(ost.runs || []), ...(ost.archivedRuns || [])];
+        const maxStepsCount = statusPool.filter(r => r && r.status === 'max_steps_reached').length;
+        const runningCount = [...(ost.activeRuns || []), ...statusPool].filter(r => r && r.status === 'running').length;
+        const otherCount = Math.max(0, tot - okC - failC - maxStepsCount - runningCount);
+        const segs = [`${okC} 成功`, `${failC} 失败`, `${maxStepsCount} 达上限`];
+        if (runningCount > 0) segs.push(`${runningCount} 进行中`);
+        if (otherCount > 0) segs.push(`${otherCount} 已终止`);
+        $('#orch-stat-runs').textContent = `${tot} 次 (${segs.join(' / ')})`;
       }
       if ($('#orch-stat-native')) $('#orch-stat-native').textContent = $('#native-models-count')?.textContent || '-';
       if ($('#orch-stat-archived')) $('#orch-stat-archived').textContent = `${(ost.archivedRuns || []).length}`;
