@@ -2119,8 +2119,8 @@
     <div class="grid-2" style="gap:10px;margin-top:12px">
       <div><label class="lbl">角色 ID（如 coder / reviewer）</label><input type="text" class="inp" id="orch-role-name" list="orch-role-datalist" placeholder="角色 ID（如 coder / reviewer）" /></div>
       <div><label class="lbl">中文别名</label><input type="text" class="inp" id="orch-role-label" placeholder="中文别名" /></div>
-      <div><label class="lbl">主渠道 ID</label><input type="text" class="inp" id="orch-role-provider" placeholder="主渠道 ID（如 local-gateway）" /></div>
-      <div><label class="lbl">主模型 ID</label><input type="text" class="inp" id="orch-role-model" placeholder="主模型 ID（如 cn/deepseek-v4.1-flash）" /></div>
+      <div><label class="lbl">主渠道</label><select class="inp" id="orch-role-provider"></select></div>
+      <div><label class="lbl">主模型</label><select class="inp" id="orch-role-model"></select><input type="text" class="inp" id="orch-role-model-custom" placeholder="手动输入模型 ID" style="display:none;margin-top:6px" /></div>
       <div><label class="lbl">沙箱权限模式</label><select class="inp" id="orch-role-mode"><option value="">继承默认权限</option><option value="readonly">只读分析 (readonly)</option><option value="edit">读写文件 (edit)</option><option value="full">全权限含终端 (full)</option></select></div>
       <div><label class="lbl">思考档位 (Reasoning Effort)</label><select class="inp" id="orch-role-effort"><option value="">默认思考档位</option><option value="none">关闭思考 (none)</option><option value="minimal">极简思考 (minimal)</option><option value="low">低档思考 (low)</option><option value="medium">中档思考 (medium)</option><option value="high">高档思考 (high)</option><option value="xhigh">超高思考 (xhigh)</option></select></div>
     </div>
@@ -4050,6 +4050,7 @@ async function refreshModelsHub() {
           : 'rgba(245,158,11,0.55)';
       }
       // 回填执行手沙箱、步数与断路器配置
+      window._ORCH_LIVE_PROVIDERS = ost.config?.providers || [];
       const wk = ost.config?.worker || {};
       if ($('#orch-cfg-mode') && wk.defaultMode) $('#orch-cfg-mode').value = wk.defaultMode;
       if ($('#orch-cfg-maxsteps') && wk.defaultMaxSteps) $('#orch-cfg-maxsteps').value = wk.defaultMaxSteps;
@@ -4256,8 +4257,7 @@ async function refreshModelsHub() {
           if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = `执行手设定 · ${rk}`;
           if ($('#orch-role-name')) $('#orch-role-name').value = rk;
           if ($('#orch-role-label')) $('#orch-role-label').value = rv.label || '';
-          if ($('#orch-role-provider')) $('#orch-role-provider').value = pId;
-          if ($('#orch-role-model')) $('#orch-role-model').value = mId;
+          if (typeof populateRoleModalSelects === 'function') populateRoleModalSelects(pId, mId);
           if ($('#orch-role-mode')) $('#orch-role-mode').value = rv.mode || rv.defaultMode || '';
           if ($('#orch-role-effort')) $('#orch-role-effort').value = rv.reasoningEffort || '';
           if ($('#orch-role-sysprompt')) $('#orch-role-sysprompt').value = rv.systemPrompt || '';
@@ -5544,11 +5544,57 @@ $('#btn-orch-save-provider')?.addEventListener('click', async () => {
   toast(`已保存渠道 [${id}]`);
   refreshModelsHub();
 });
+function populateRoleModalSelects(preferProv = '', preferModel = '') {
+  const pSel = $('#orch-role-provider'), mSel = $('#orch-role-model'), cInp = $('#orch-role-model-custom');
+  if (!pSel || !mSel) return;
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  const liveProvs = Array.isArray(window._ORCH_LIVE_PROVIDERS) && window._ORCH_LIVE_PROVIDERS.length
+    ? window._ORCH_LIVE_PROVIDERS
+    : (Array.isArray(PROVIDER_CATALOG) ? PROVIDER_CATALOG : []);
+  const enabledProvs = liveProvs.filter(p => p && p.enabled !== false);
+  const list = enabledProvs.length ? enabledProvs : liveProvs;
+  const opts = [`<option value="">${isEn ? '-- Select Channel --' : '-- 请选择渠道 --'}</option>`]
+    .concat(list.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)} (${esc(p.id)})</option>`));
+  if (preferProv && !list.some(p => p.id === preferProv)) {
+    opts.push(`<option value="${esc(preferProv)}">${esc(preferProv)}</option>`);
+  }
+  pSel.innerHTML = opts.join('');
+  pSel.value = preferProv || (list[0]?.id || '');
+
+  const fillModels = (pid, mPrefer) => {
+    const prov = liveProvs.find(p => p.id === pid);
+    const rawModels = prov
+      ? [...new Set([...(Array.isArray(prov.selectedModels) ? prov.selectedModels : []), ...(Array.isArray(prov.models) ? prov.models : []), prov.defaultModel].filter(Boolean))]
+      : [];
+    const mOpts = [`<option value="">${isEn ? '-- Select Model --' : '-- 请选择模型 --'}</option>`]
+      .concat(rawModels.map(m => `<option value="${esc(m)}">${esc(m)}</option>`));
+    mOpts.push(`<option value="__custom__">${isEn ? '✏️ Enter model ID manually…' : '✏️ 手动输入其他模型…'}</option>`);
+    mSel.innerHTML = mOpts.join('');
+    if (mPrefer && rawModels.includes(mPrefer)) {
+      mSel.value = mPrefer;
+      if (cInp) { cInp.style.display = 'none'; cInp.value = ''; }
+    } else if (mPrefer) {
+      mSel.value = '__custom__';
+      if (cInp) { cInp.style.display = 'block'; cInp.value = mPrefer; }
+    } else {
+      mSel.value = rawModels[0] || '';
+      if (cInp) { cInp.style.display = 'none'; cInp.value = ''; }
+    }
+  };
+  fillModels(pSel.value, preferModel);
+  pSel.onchange = () => fillModels(pSel.value, '');
+  mSel.onchange = () => {
+    if (!cInp) return;
+    cInp.style.display = mSel.value === '__custom__' ? 'block' : 'none';
+    if (mSel.value === '__custom__') cInp.focus();
+  };
+}
 $('#btn-orch-new-role')?.addEventListener('click', () => {
   if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = '新建执行手角色';
-  ['#orch-role-name', '#orch-role-label', '#orch-role-provider', '#orch-role-model', '#orch-role-mode', '#orch-role-effort', '#orch-role-sysprompt', '#orch-role-avoid'].forEach(sel => {
+  ['#orch-role-name', '#orch-role-label', '#orch-role-mode', '#orch-role-effort', '#orch-role-sysprompt', '#orch-role-avoid', '#orch-role-model-custom'].forEach(sel => {
     if ($(sel)) $(sel).value = '';
   });
+  populateRoleModalSelects('', '');
   $('#orch-role-modal')?.classList.add('open');
 });
 $('#btn-close-orch-role-modal')?.addEventListener('click', () => $('#orch-role-modal')?.classList.remove('open'));
@@ -5557,7 +5603,8 @@ $('#orch-role-modal')?.addEventListener('click', (e) => { if (e.target === $('#o
 $('#btn-orch-save-role')?.addEventListener('click', async () => {
   const role = $('#orch-role-name')?.value || 'default';
   const provider = ($('#orch-role-provider')?.value || '').trim();
-  const model = ($('#orch-role-model')?.value || '').trim();
+  const selModel = ($('#orch-role-model')?.value || '').trim();
+  const model = selModel === '__custom__' ? ($('#orch-role-model-custom')?.value || '').trim() : selModel;
   const label = ($('#orch-role-label')?.value || '').trim();
   const mode = $('#orch-role-mode')?.value || '';
   const reasoningEffort = ($('#orch-role-effort')?.value || '').trim();
