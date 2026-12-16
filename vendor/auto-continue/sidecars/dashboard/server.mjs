@@ -73,6 +73,14 @@ function saveConfig(patch) {
   try { cur = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); } catch { /* 新建 */ }
   const before = JSON.stringify(cur);
   const next = { ...cur, ...sanitizeConfig(patch) };
+  if (patch && typeof patch.resumeAfterCompact === "object" && patch.resumeAfterCompact) {
+    next.resumeAfterCompact = {
+      enabled: !!patch.resumeAfterCompact.enabled,
+      dryRun: patch.resumeAfterCompact.dryRun !== false,
+      mode: String(patch.resumeAfterCompact.mode || "notify"),
+      scope: String(patch.resumeAfterCompact.scope || "loop-only"),
+    };
+  }
   if (JSON.stringify(next) === before) return { changed: false };
   const bak = CONFIG_FILE + ".bak";
   try { if (fs.existsSync(CONFIG_FILE)) fs.copyFileSync(CONFIG_FILE, bak); } catch { /* ignore */ }
@@ -212,9 +220,14 @@ async function listSessions(dir, state) {
 async function statePayload() {
   const dir = dataDir();
   const state = loadState(dir);
+  const cfg = loadConfig();
+  let rawCfg = {};
+  try { rawCfg = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); } catch {}
+  const racCfg = rawCfg.resumeAfterCompact || { enabled: false, dryRun: true, mode: "notify", scope: "loop-only" };
   return {
-    config: loadConfig(), defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
+    config: cfg, defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
     stats: state.stats || {}, sessions: await listSessions(dir, state),
+    resumeAfterCompact: { config: racCfg, status: racCfg.enabled ? "active" : "idle", records: [] },
     log: readLog(dir),
   };
 }
@@ -314,6 +327,20 @@ const server = http.createServer(async (req, res) => {
         const cfg = loadConfig(); saveConfig({ enabled: !cfg.enabled });
         log(dir, { verbose: true }, `enabled toggled via UI → ${!cfg.enabled}`);
         return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/resume-after-compact") {
+        let rawCfg = {};
+        try { rawCfg = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); } catch {}
+        const prev = rawCfg.resumeAfterCompact || { enabled: false, dryRun: true, mode: "notify", scope: "loop-only" };
+        const nextRac = {
+          enabled: typeof body.enabled === "boolean" ? body.enabled : prev.enabled,
+          dryRun: typeof body.dryRun === "boolean" ? body.dryRun : prev.dryRun,
+          mode: body.mode ? String(body.mode) : prev.mode,
+          scope: body.scope ? String(body.scope) : prev.scope,
+        };
+        saveConfig({ resumeAfterCompact: nextRac });
+        log(dir, { verbose: true }, `resumeAfterCompact updated via UI → enabled=${nextRac.enabled} mode=${nextRac.mode}`);
+        return sendJson(res, 200, { ok: true, resumeAfterCompact: { config: nextRac }, state: await statePayload() });
       }
       return sendJson(res, 404, { error: "unknown api" });
     }

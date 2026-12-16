@@ -7754,9 +7754,14 @@ $('#btn-ac-toggle').addEventListener('click', async () => {
   await refreshHealth();
 });
 $('#btn-ac-rac-toggle').addEventListener('click', async () => {
-  await API.acRacToggle(!AC_RAC_CUR);
-  toast('已切换压缩后续跑策略');
-  await loadAutocontinue();
+  try {
+    const res = await API.acRacToggle(!AC_RAC_CUR);
+    if (res && res.ok === false) throw new Error(res.error || '切换失败');
+    toast('已切换压缩后续跑策略', 'ok');
+    await loadAutocontinue();
+  } catch (e) {
+    toast('切换压缩后续跑失败：' + (e.message || e), 'err');
+  }
 });
 
 /* ===== 底层 20 项原子能力直通台 ===== */

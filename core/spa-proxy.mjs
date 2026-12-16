@@ -1174,6 +1174,28 @@ ${rawPrompt}`;
           const r = await fetch(AC_BASE + targetPath + qs, init);
           const text = await r.text();
           let data; try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+          // 兜底：若运行中的旧版 18797 尚未支持 /api/resume-after-compact（返回 404）或 /api/state 缺该字段，由 spa-proxy 持久化到 ~/.gemini/stitu-o-studio/rac-config.json
+          const racFile = join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'stitu-o-studio', 'rac-config.json');
+          const readRac = () => {
+            try { return JSON.parse(readFileSync(racFile, 'utf8')); } catch { return { enabled: false, dryRun: true, mode: 'notify', scope: 'loop-only' }; }
+          };
+          if (sub === '/resume-after-compact' && r.status === 404) {
+            const prev = readRac();
+            const b = JSON.parse(init.body || '{}');
+            const nextRac = {
+              enabled: typeof b.enabled === 'boolean' ? b.enabled : prev.enabled,
+              dryRun: typeof b.dryRun === 'boolean' ? b.dryRun : prev.dryRun,
+              mode: b.mode ? String(b.mode) : prev.mode,
+              scope: b.scope ? String(b.scope) : prev.scope,
+            };
+            mkdirSync(dirname(racFile), { recursive: true });
+            writeFileSync(racFile, JSON.stringify(nextRac, null, 2), 'utf8');
+            return send(200, { ok: true, fallback: true, resumeAfterCompact: { config: nextRac } });
+          }
+          if (sub === '/state' && r.ok && data && typeof data === 'object' && !data.resumeAfterCompact) {
+            const racCfg = readRac();
+            data.resumeAfterCompact = { config: racCfg, status: racCfg.enabled ? 'active' : 'idle', records: [] };
+          }
           return send(r.status, data);
         } catch (e) {
           return send(502, { error: `auto-continue engine unreachable at ${AC_BASE}: ${e.message}` });
