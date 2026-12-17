@@ -59,8 +59,8 @@ test("MODE_PRESETS：四模式齐备且字段完整", () => {
   assert.equal(MODE_PRESETS.warroom.rules.maxRounds, 10);
 });
 
-test("BUILTIN_PERSONAS：12 张双语人格卡（7 研讨 + 5 闲聊）", () => {
-  assert.equal(BUILTIN_PERSONAS.length, 12);
+test("BUILTIN_PERSONAS：13 张双语人格卡（7 研讨 + 6 闲聊含 Gemini 猫娘）", () => {
+  assert.equal(BUILTIN_PERSONAS.length, 13);
   const ids = new Set();
   for (const p of BUILTIN_PERSONAS) {
     assert.ok(p.id, "缺少 id");
@@ -302,21 +302,21 @@ test("写锁队列在不同房间之间互不阻塞（单房间串行、跨房�
 test("personas：内置 7 张自动播种，自定义可增删，内置不可删", () => {
   const dir = tmpDir();
   const store = new ChatroomStore({ dataDir: dir });
-  assert.equal(store.listPersonas().length, 12);
+  assert.equal(store.listPersonas().length, 13);
   assert.ok(store.getPersona("persona-skeptic"));
 
   const added = store.addPersona({ id: "persona-custom", name: { zh: "自定义", en: "Custom" }, tagline: { zh: "测试", en: "t" }, prompt: "x", traits: [] });
-  assert.equal(store.listPersonas().length, 13);
+  assert.equal(store.listPersonas().length, 14);
   assert.equal(added.builtin, false);
 
   // 二次打开：自定义人格持久化
   const store2 = new ChatroomStore({ dataDir: dir });
-  assert.equal(store2.listPersonas().length, 13);
+  assert.equal(store2.listPersonas().length, 14);
   assert.ok(store2.getPersona("persona-custom"));
 
   assert.throws(() => store2.removePersona("persona-skeptic"), /不可删除/);
   assert.equal(store2.removePersona("persona-custom"), true);
-  assert.equal(store2.listPersonas().length, 12);
+  assert.equal(store2.listPersonas().length, 13);
 });
 
 test("personas.json 损坏时降级重播内置人格", () => {
@@ -327,7 +327,7 @@ test("personas.json 损坏时降级重播内置人格", () => {
   }
   fs.writeFileSync(path.join(dir, "personas.json"), "{broken json");
   const s2 = new ChatroomStore({ dataDir: dir });
-  assert.equal(s2.listPersonas().length, 12, "损坏后应只剩 12 张内置");
+  assert.equal(s2.listPersonas().length, 13, "损坏后应只剩 13 张内置");
 });
 
 // ---------------------------------------------------------------------------
