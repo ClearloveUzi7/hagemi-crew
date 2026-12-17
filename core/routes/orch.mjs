@@ -1,0 +1,391 @@
+// Extracted from core/spa-proxy.mjs (Wave 2.5): /api/orch*
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function createOrchRoutes({ spaDir, orchBase }) {
+  return async function handleOrchRoutes(ctx) {
+    const { req, path, url, send, readBody } = ctx;
+    if (path !== '/api/orch' && !path.startsWith('/api/orch/')) {
+      return false;
+    }
+    const ORCH_BASE = orchBase;
+      if (path === '/api/orch' || path.startsWith('/api/orch/')) {
+        const sub = path.slice('/api/orch'.length) || '/state';
+        try {
+          const { pathToFileURL } = await import('node:url');
+          const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
+          const cfgOrchDir = join(homeDir, '.gemini', 'config', 'plugins', 'external-orchestrator', 'lib');
+          const orchDir = existsSync(cfgOrchDir) ? cfgOrchDir : join(spaDir, 'vendor', 'external-orchestrator', 'lib');
+          const storeMod = await import(pathToFileURL(join(orchDir, 'store.mjs')).href);
+          // 模块级复用 store：同进程只实例化一次（OrchestratorStore 每次调用均从磁盘读 JSON，单例无状态副作用）
+          const orchStore = (globalThis.__soOrchStore && globalThis.__soOrchStoreDir === orchDir)
+            ? globalThis.__soOrchStore
+            : (globalThis.__soOrchStoreDir = orchDir, globalThis.__soOrchStore = new storeMod.OrchestratorStore());
+          // 动态安全加载可选新模块（尚未创建时返回 null，不抛错、不阻断既有路由）
+          const safeImport = async (relPath) => {
+            try { return await import(pathToFileURL(join(orchDir, relPath)).href); } catch { return null; }
+          };
+          const body = (req.method !== 'GET' && req.method !== 'HEAD') ? await readBody(req).catch(() => ({})) : {};
+
+          if (sub === '/state' && req.method === 'GET') {
+            const cfg = orchStore.getPublicConfig();
+            const runs = orchStore.listRuns(80, { includeArchived: false });
+            const rawActive = typeof orchStore.listProgressRuns === 'function' ? orchStore.listProgressRuns(20) : [];
+            const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
+            const archivedRuns = orchStore.listRuns(100, { archived: true });
+            const breakers = orchStore.getBreakerStates();
+            const byModel = {};
+            for (const r of [...runs, ...archivedRuns]) {
+              const key = `${r.providerId || r.provider || 'unknown'} / ${r.model || 'default'}`;
+              if (!byModel[key]) byModel[key] = { key, count: 0, ok: 0, totalMs: 0, tokens: 0 };
+              byModel[key].count++;
+              if (r.ok || r.status === 'completed' || r.status === 'success') byModel[key].ok++;
+              byModel[key].totalMs += Number(r.durationMs || 0);
+              byModel[key].tokens += Number(r.totalTokens || r.tokens || 0);
+            }
+            const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
+            const analytics = {
+              totalRuns: runs.length,
+              okRuns: runs.filter(r => r.ok || r.status === 'completed' || r.status === 'success').length,
+              failRuns: runs.filter(r => r.ok === false || r.status === 'failed' || r.status === 'error').length,
+              archivedCount: archivedRuns.length,
+              byModel: Object.values(byModel).sort((a, b) => b.count - a.count),
+              totals: storeAnalytics.totals || {},
+              channels: storeAnalytics.channels || [],
+              byProject: storeAnalytics.byProject || [],
+              bySession: storeAnalytics.bySession || [],
+              insights: storeAnalytics.insights || [],
+              timeline: storeAnalytics.timeline || [],
+            };
+            { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics }); return true; }
+          }
+          // GET /api/orch/live-board — 实时任务看板：活跃任务 + 最近 6 条任务（每条附 buildProgressDigest(run) 与 matchedConstraint）+ 预算熔断状态
+          if (sub === '/live-board' && req.method === 'GET') {
+            const liveMod = await safeImport('progress-digest.mjs');
+            const digestFn = liveMod && typeof liveMod.buildProgressDigest === 'function' ? liveMod.buildProgressDigest : null;
+            const rawActive = typeof orchStore.listProgressRuns === 'function' ? orchStore.listProgressRuns(20) : [];
+            const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
+            const recentRuns = typeof orchStore.listRuns === 'function' ? orchStore.listRuns(6, { includeArchived: false }) : [];
+            // listRuns 只返回索引条目（无 stepsLog/trace/usage），digest 之前优先用 getRun 补全完整 run 记录
+            const hydrateRun = (entry) => {
+              const id = entry && (entry.id || entry.runId);
+              if (id && typeof orchStore.getRun === 'function') {
+                try {
+                  const full = orchStore.getRun(id);
+                  if (full) return { ...full, ...entry, runId: full.id || entry.runId || id };
+                } catch { /* 补全失败退回索引条目 */ }
+              }
+              return entry;
+            };
+            const decorate = (run) => {
+              let digest = null;
+              if (digestFn) { try { digest = digestFn(run); } catch { digest = null; } }
+              return { ...run, buildProgressDigest: digest, matchedConstraint: run.matchedConstraint ?? null };
+            };
+            const recentRunsHydrated = recentRuns.map(hydrateRun);
+            let budgetGuard = null;
+            if (typeof orchStore.checkBudgetGuard === 'function') {
+              try { budgetGuard = orchStore.checkBudgetGuard(); } catch (e) { budgetGuard = { error: e.message }; }
+            }
+            { send(200, { ok: true, activeRuns: activeRuns.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
+          }
+          // POST /api/orch/budget/reset — 重置预算熔断器（优先 resetBudgetGuard；旧 store 回退 resetCircuit）
+          if (sub === '/budget/reset' && req.method === 'POST') {
+            if (typeof orchStore.resetBudgetGuard === 'function') {
+              try { orchStore.resetBudgetGuard(body.providerId || body.runId || ''); } catch (e) { { send(500, { ok: false, error: e.message }); return true; } }
+              { send(200, { ok: true, budgetGuard: typeof orchStore.checkBudgetGuard === 'function' ? orchStore.checkBudgetGuard() : null }); return true; }
+            }
+            if (typeof orchStore.resetCircuit === 'function') {
+              try { orchStore.resetCircuit(body.providerId || ''); } catch (e) { { send(500, { ok: false, error: e.message }); return true; } }
+              { send(200, { ok: true, fallback: 'resetCircuit', breakers: orchStore.getBreakerStates() }); return true; }
+            }
+            { send(501, { ok: false, error: 'no budget/circuit reset method available on store' }); return true; }
+          }
+          // POST /api/orch/verify-citations — 引用校验：verifyCitations(text || run.summary, cwd)
+          // 支持两种调用形态：{ text }（纯文本校验，不依赖 run）或 { runId }（取 run.summary）
+          if (sub === '/verify-citations' && req.method === 'POST') {
+            const inlineText = String(body.text || '').trim();
+            const runId = String(body.runId || '').trim();
+            if (!inlineText && !runId) { send(400, { ok: false, error: 'text or runId required' }); return true; }
+            let run = null;
+            if (!inlineText && runId) {
+              run = typeof orchStore.getRun === 'function' ? orchStore.getRun(runId) : null;
+              if (!run) { send(404, { ok: false, error: `run not found: ${runId}` }); return true; }
+            }
+            const text = inlineText || String(run?.summary || '').trim();
+            if (!text) { send(400, { ok: false, error: 'no text provided and run.summary is empty' }); return true; }
+            const cwd = String(body.cwd || run.cwd || spaDir);
+            const citeMod = await safeImport('citation-verify.mjs');
+            if (!citeMod || typeof citeMod.verifyCitations !== 'function') {
+              { send(501, { ok: false, error: 'verifyCitations not available: module lib/citation-verify.mjs 加载失败（动态加载失败已兼容）' }); return true; }
+            }
+            let result;
+            try { result = await citeMod.verifyCitations(text, cwd); }
+            catch (e) { result = { ok: false, error: e.message }; }
+            { send(200, { ok: true, runId, cwd, result }); return true; }
+          }
+          // /api/orch/findings/* — 对抗捉虫防重登记板、文件软锁与交叉修验
+          if (sub.startsWith('/findings/')) {
+            const fbMod = await safeImport('findings-board.mjs');
+            if (!fbMod || typeof fbMod.FindingsBoard !== 'function') {
+              { send(501, { ok: false, error: 'findings-board.mjs not available' }); return true; }
+            }
+            const fb = new fbMod.FindingsBoard();
+            if (sub === '/findings/board' && req.method === 'GET') {
+              const boardId = urlObj.searchParams.get('boardId') || 'default';
+              { send(200, { ok: true, ...fb.getBoard({ boardId }) }); return true; }
+            }
+            if (sub === '/findings/register' && req.method === 'POST') {
+              const r = fb.registerFinding(body || {});
+              { send(r.accepted ? 200 : (r.duplicate ? 409 : 400), { ok: !!r.accepted, ...r }); return true; }
+            }
+            if (sub === '/findings/claim' && req.method === 'POST') {
+              const r = fb.claimFiles(body || {});
+              { send(r.ok ? 200 : 409, r); return true; }
+            }
+            if (sub === '/findings/release' && req.method === 'POST') {
+              { send(200, fb.releaseFiles(body || {})); return true; }
+            }
+            if (sub === '/findings/fix' && req.method === 'POST') {
+              const r = fb.markFixed(body || {});
+              { send(r.ok ? 200 : 400, r); return true; }
+            }
+            if (sub === '/findings/verify' && req.method === 'POST') {
+              const r = fb.verifyFix(body || {});
+              { send(r.ok ? 200 : 400, r); return true; }
+            }
+            if (sub === '/findings/reset' && req.method === 'POST') {
+              { send(200, fb.resetBoard(body || {})); return true; }
+            }
+          }
+          if (sub === '/master-switch' && req.method === 'POST') {
+            orchStore.setMasterEnabled(body.enabled !== false);
+            { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled() }); return true; }
+          }
+          if (sub === '/provider' && req.method === 'POST') {
+            const p = orchStore.upsertProvider(body);
+            { send(200, { ok: true, provider: orchStore.getSanitizedProvider(p) }); return true; }
+          }
+          if (sub === '/provider/toggle' && req.method === 'POST') {
+            const p = orchStore.toggleProvider(body.id || body.providerId, body.enabled !== false);
+            { send(200, { ok: true, provider: p ? orchStore.getSanitizedProvider(p) : null }); return true; }
+          }
+          if (sub === '/provider/delete' && req.method === 'POST') {
+            const pid = body.id || body.providerId;
+            const removed = orchStore.deleteProvider(pid);
+            let unmountedNative = 0;
+            if (pid && body.alsoUnmountNative !== false) {
+              try {
+                const cfgOrbitLib = join(homeDir, '.gemini', 'config', 'plugins', 'azure-orbit', 'lib');
+                const orbitLibDir = existsSync(cfgOrbitLib) ? cfgOrbitLib : join(spaDir, 'vendor', 'azure-orbit', 'lib');
+                const orbitMod = await import(pathToFileURL(join(orbitLibDir, 'orbit-store.mjs')).href);
+                const oStore = new orbitMod.OrbitStore();
+                const raw = oStore.readCustomModelsRaw();
+                const arr = Array.isArray(raw?.models) ? raw.models : [];
+                const kept = arr.filter(m => String(m?._orbitProviderId || '') !== String(pid));
+                unmountedNative = arr.length - kept.length;
+                if (unmountedNative > 0) {
+                  writeFileSync(oStore.customModelsPath, JSON.stringify({ ...raw, models: kept }, null, 2), 'utf8');
+                  await oStore.refreshAntigravityModels().catch(() => {});
+                }
+                try { oStore.deleteProvider(pid); } catch {}
+              } catch {}
+            }
+            { send(200, { ok: true, removed, unmountedNative }); return true; }
+          }
+          if (sub === '/provider/models' && req.method === 'POST') {
+            const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
+            const fullProv = orchStore.getProviderWithSecret(body.id || body.providerId);
+            if (!fullProv) { send(404, { error: 'Provider not found' }); return true; }
+            const models = await llmMod.fetchProviderModels(fullProv);
+            if (Array.isArray(models) && models.length) {
+              orchStore.upsertProvider({ ...fullProv, models });
+            }
+            { send(200, { ok: true, models: models || [] }); return true; }
+          }
+          if (sub === '/provider/test' && req.method === 'POST') {
+            if (!router) { send(503, { error: 'router not injected' }); return true; }
+            const r = await router.callTool('so_worker_test_provider', { provider: body.provider || body.id, ...(body.model ? { model: body.model } : {}) });
+            const raw = r?.result?.content?.[0]?.text || '';
+            let parsed = raw; try { parsed = JSON.parse(raw); } catch {}
+            { send(200, { ok: true, result: parsed }); return true; }
+          }
+          if (sub === '/provider/test-models' && req.method === 'POST') {
+            if (!router) { send(503, { error: 'router not injected' }); return true; }
+            const pid = String(body.provider || body.id || body.providerId || '').trim();
+            const fullProv = orchStore.getProviderWithSecret(pid);
+            if (!fullProv) { send(404, { error: 'Provider not found: ' + pid }); return true; }
+            const models = Array.isArray(fullProv.models) && fullProv.models.length
+              ? fullProv.models.map(m => typeof m === 'string' ? m : (m.id || m.model || m.name)).filter(Boolean)
+              : (fullProv.defaultModel ? [fullProv.defaultModel] : []);
+            const results = new Array(models.length);
+            let cursor = 0;
+            const concurrency = Math.min(4, Math.max(1, models.length));
+            await Promise.all(Array.from({ length: concurrency }, async () => {
+              while (cursor < models.length) {
+                const idx = cursor++;
+                const mid = models[idx];
+                const t0 = Date.now();
+                try {
+                  const r = await Promise.race([
+                    router.callTool('so_worker_test_provider', { provider: pid, model: mid }),
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('测试超时 (>9s)')), 9000))
+                  ]);
+                  const raw = r?.result?.content?.[0]?.text || '';
+                  let parsed = {};
+                  try { parsed = JSON.parse(raw); } catch {}
+                  const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
+                  results[idx] = {
+                    model: mid,
+                    ok,
+                    latencyMs: parsed?.latencyMs || (Date.now() - t0),
+                    error: ok ? '' : (parsed?.error || r?.error || raw || '连通失败')
+                  };
+                } catch (e) {
+                  results[idx] = { model: mid, ok: false, latencyMs: Date.now() - t0, error: e?.message || '测试异常' };
+                }
+              }
+            }));
+            const passed = results.filter(x => x && x.ok).length;
+            { send(200, { ok: passed > 0, providerId: pid, total: results.length, passed, failed: results.length - passed, results }); return true; }
+          }
+          if (sub === '/routing/profile' && req.method === 'POST') {
+            const cfg = orchStore.upsertRoutingProfile(body);
+            { send(200, { ok: true, profiles: cfg.routing?.profiles || {} }); return true; }
+          }
+          if (sub === '/routing/profile/delete' && req.method === 'POST') {
+            const cfg = orchStore.deleteRoutingProfile(body.role || body.key);
+            { send(200, { ok: true, profiles: cfg.routing?.profiles || {} }); return true; }
+          }
+          if (sub === '/settings' && req.method === 'POST') {
+            const cfg = orchStore.updateRoutingAndSettings(body);
+            { send(200, { ok: true, config: cfg }); return true; }
+          }
+          if (sub === '/reinforce' && req.method === 'POST') {
+            const validModes = new Set(['off', 'smart', 'always', 'dual', 'invincible', 'supreme']);
+            const mode = validModes.has(body.mode)
+              ? body.mode
+              : (body.enabled === false ? 'off' : 'smart');
+            const cfg = orchStore.updateRoutingAndSettings({
+              worker: { perTurnReinforce: mode !== 'off', reinforceMode: mode },
+            });
+            { send(200, {
+              ok: true,
+              perTurnReinforce: Boolean(cfg.worker?.perTurnReinforce),
+              reinforceMode: cfg.worker?.reinforceMode || (cfg.worker?.perTurnReinforce === false ? 'off' : 'smart'),
+            }); return true; }
+          }
+          if (sub === '/run/abort' && req.method === 'POST') {
+            const runId = String(body.runId || body.id || '').trim();
+            if (!runId) { send(400, { error: 'runId required' }); return true; }
+            if (typeof orchStore.abortRun !== 'function') { send(501, { error: 'abortRun not supported by installed store' }); return true; }
+            const result = orchStore.abortRun(runId, { reason: body.reason });
+            { send(200, { ok: true, ...result }); return true; }
+          }
+          if (sub === '/run/rollback' && req.method === 'POST') {
+            const runId = String(body.runId || body.id || '').trim();
+            if (!runId) { send(400, { error: 'runId required' }); return true; }
+            const snapMod = await import(pathToFileURL(join(orchDir, 'guard-snapshot.mjs')).href);
+            const result = snapMod.rollbackRunSnapshot(orchStore.dataDir, runId, { force: Boolean(body.force) });
+            if (result && result.ok === false && result.code === 'ROLLBACK_CONFLICT') {
+              { send(409, { ok: false, code: result.code, error: result.error, conflicts: result.conflicts, runId }); return true; }
+            }
+            orchStore.updateRun(runId, { rolledBackAt: result.rolledBackAt });
+            { send(200, { ok: true, result }); return true; }
+          }
+          if (sub === '/routing' && req.method === 'POST') {
+            const payload = {
+              ...(body.routing && typeof body.routing === 'object' ? { routing: body.routing } : {}),
+              ...(body.circuitBreaker && typeof body.circuitBreaker === 'object' ? { circuitBreaker: body.circuitBreaker } : {}),
+              ...(body.worker && typeof body.worker === 'object' ? { worker: body.worker } : {}),
+            };
+            const cfg = orchStore.updateRoutingAndSettings(payload);
+            { send(200, { ok: true, config: cfg }); return true; }
+          }
+          if (sub === '/provider/pricing' && req.method === 'POST') {
+            const pid = body.id || body.providerId;
+            if (!pid) { send(400, { error: 'id required' }); return true; }
+            if (typeof orchStore.updateProviderPricing !== 'function') { send(501, { error: 'updateProviderPricing not supported by installed store' }); return true; }
+            const provider = orchStore.updateProviderPricing(pid, body.pricing || body);
+            { send(200, { ok: true, provider }); return true; }
+          }
+          if (sub === '/run' && req.method === 'GET') {
+            const qUrl = new URL(url, 'http://127.0.0.1');
+            const id = qUrl.searchParams.get('id') || '';
+            if (!id) { send(400, { error: 'id required' }); return true; }
+            const run = orchStore.getRun(id) || (typeof orchStore.getProgressRunDetail === 'function' ? orchStore.getProgressRunDetail(id) : null);
+            if (!run) { send(404, { error: 'Run not found' }); return true; }
+            { send(200, { ok: true, run }); return true; }
+          }
+          if (sub === '/breaker/reset' && req.method === 'POST') {
+            if (body.all) {
+              for (const pid of Object.keys(orchStore.getBreakerStates() || {})) orchStore.resetCircuit(pid);
+            } else {
+              orchStore.resetCircuit(body.id || body.providerId);
+            }
+            { send(200, { ok: true, breakers: orchStore.getBreakerStates() }); return true; }
+          }
+          if (sub === '/playground' && req.method === 'POST') {
+            const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
+            let effortMod = null;
+            try { effortMod = await import(pathToFileURL(join(orchDir, 'reasoning-effort.mjs')).href); } catch {}
+            let targetProv = body.provider || body.providerId || '';
+            let targetModel = body.model || '';
+            let profileEffort = '';
+            if (body.profile) {
+              const cfg = orchStore.getPublicConfig();
+              const prof = cfg?.routing?.profiles?.[String(body.profile).trim()];
+              if (prof) {
+                if (!targetProv && prof.provider && prof.provider !== 'auto') targetProv = prof.provider;
+                if (!targetModel && prof.model && prof.model !== 'default') targetModel = prof.model;
+                profileEffort = prof.reasoningEffort || '';
+              }
+            }
+            const fullProv = orchStore.getProviderWithSecret(targetProv || 'local-gateway');
+            if (!fullProv) { send(404, { error: 'Provider not found' }); return true; }
+            const resolvedModel = targetModel || fullProv.defaultModel;
+            const effectiveEffort = effortMod
+              ? effortMod.resolveEffectiveReasoningEffort({ overrideEffort: body.reasoningEffort, profileEffort, provider: fullProv, model: resolvedModel })
+              : (body.reasoningEffort || profileEffort || fullProv.defaultReasoningEffort || '');
+            const t0 = Date.now();
+            const messages = [];
+            if (body.system) messages.push({ role: 'system', content: String(body.system) });
+            messages.push({ role: 'user', content: String(body.prompt || body.userPrompt || '') });
+            const res = await llmMod.callSingleProvider({
+              provider: fullProv,
+              model: resolvedModel,
+              messages,
+              temperature: Number(body.temperature ?? 0.3),
+              maxTokens: Number(body.maxTokens ?? 1500),
+              reasoningEffort: effectiveEffort,
+            });
+            { send(200, { ok: true, durationMs: Date.now() - t0, effectiveReasoningEffort: res?.reasoningEffort || effectiveEffort || '', ...res }); return true; }
+          }
+          if (sub === '/runs/clear' && req.method === 'POST') {
+            orchStore.archiveAllRuns();
+            { send(200, { ok: true }); return true; }
+          }
+          if (sub === '/runs/archive' && req.method === 'POST') {
+            orchStore.archiveRuns(body.ids || []);
+            { send(200, { ok: true }); return true; }
+          }
+          if (sub === '/runs/unarchive' && req.method === 'POST') {
+            orchStore.unarchiveRuns(body.ids || []);
+            { send(200, { ok: true }); return true; }
+          }
+          if (sub === '/runs/delete' && req.method === 'POST') {
+            orchStore.deleteRuns(body.ids || []);
+            { send(200, { ok: true }); return true; }
+          }
+          if (sub === '/runs/clear-archived' && req.method === 'POST') {
+            orchStore.clearArchivedRuns();
+            { send(200, { ok: true }); return true; }
+          }
+          { send(404, { error: `unknown orch endpoint: ${sub}` }); return true; }
+        } catch (e) {
+          { send(500, { error: `orch store error: ${e.message}` }); return true; }
+        }
+      }
+    return true;
+  };
+}
