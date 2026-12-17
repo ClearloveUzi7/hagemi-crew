@@ -1,0 +1,34 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "hagemi-crew",
+  "displayName": "哈基米工程队 (HaGemi Crew)",
+  "description": "面向 Google Antigravity 的全链路多模型协作与省流工作台：六档协作强度、442 位哈基米智囊、四生态 Skills 市场、提示词优化、实况看板与断点续跑。",
+  "version": "1.9.1",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "ClearloveUzi7",
+    "url": "https://github.com/ClearloveUzi7"
+  },
+  "homepage": "https://github.com/ClearloveUzi7/hagemi-crew",
+  "repository": "https://github.com/ClearloveUzi7/hagemi-crew",
+  "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "orchestration",
+    "cost-saving",
+    "token-saver",
+    "skills-market",
+    "prompt-optimizer",
+    "auto-continue",
+    "auto-confirm",
+    "context-hud",
+    "live-board",
+    "budget-guard",
+    "antigravity"
+  ],
+  "suggestedPrompts": [
+    "打开哈基米工程队控制台",
+    "使用哈基米大队协同处理当前任务",
+    "查看省流账本与模型路由状态"
+  ]
+}

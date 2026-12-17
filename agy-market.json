@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "pluginRoot": ".",
+  "categories": [
+    "agents-reasoning",
+    "monitoring-quota",
+    "context-cache",
+    "skills-workflows",
+    "productivity",
+    "automation",
+    "security",
+    "developer-tools",
+    "ui-themes"
+  ],
+  "tags": [
+    "hagemi-crew",
+    "multi-agent",
+    "orchestration",
+    "swarm",
+    "subagent",
+    "token-saver",
+    "quota",
+    "context-hud",
+    "live-board",
+    "budget-guard",
+    "skills-market",
+    "prompt-optimizer",
+    "auto-continue",
+    "auto-confirm",
+    "fake-green-guard",
+    "citation-verify",
+    "adversarial-review",
+    "bilingual",
+    "sidecar",
+    "mcp",
+    "hooks"
+  ],
+  "screenshots": [
+    "assets/screenshots/01-cockpit.png",
+    "assets/screenshots/02-models.png",
+    "assets/screenshots/03-experts.png",
+    "assets/screenshots/04-skills.png",
+    "assets/screenshots/05-prompt.png",
+    "assets/screenshots/06-guard.png"
+  ],
+  "minAntigravityVersion": "2.0.0",
+  "platforms": [
+    "win32",
+    "darwin",
+    "linux"
+  ],
+  "releaseAsset": "hagemi-crew.tar.gz",
+  "preservePaths": [
+    "vendor/auto-continue/config.json",
+    "vendor/external-orchestrator/data/**",
+    "vendor/azure-orbit/data/**",
+    "runtime.json"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "restart_policy": "always",
+  "ui_config": {
+    "views": [
+      {
+        "title": "哈基米工程队",
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR"
+      },
+      {
+        "title": "哈基米工程队",
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
+      }
+    ],
+    "display_name": "哈基米工程队 (HaGemi Crew)"
+  },
+  "agent_permissions": {
+    "allows_user_interactions": true
+  },
+  "description": "面向 Google Antigravity 的全链路多模型协作与省流工作台",
+  "command": "node",
+  "has_web_ui": true,
+  "args": [
+    "server.mjs"
+  ],
+  "display_name": "哈基米工程队 (HaGemi Crew)"
+}
