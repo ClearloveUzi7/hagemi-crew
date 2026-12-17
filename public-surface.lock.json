@@ -150,15 +150,21 @@
       "source": "stitu-chatroom",
       "schemaHash": "cr-v2-room-summary",
       "frontmatter": "so_room_summary v2.0.0"
+    },
+    {
+      "name": "so_room_say",
+      "source": "stitu-chatroom",
+      "schemaHash": "cr-v4-room-say",
+      "frontmatter": "so_room_say v2.1.0"
     }
   ],
   "summary": {
-    "totalTools": 24,
+    "totalTools": 25,
     "azure-orbit": 5,
     "external-orchestrator": 6,
     "agy-agency-agents": 8,
     "auto-continue": 1,
-    "stitu-chatroom": 4,
-    "note": "24 工具全部锁入（含二期聊天室 4 个 so_room_* 主会话联动工具）"
+    "stitu-chatroom": 5,
+    "note": "25 工具全部锁入（含聊天室 5 个 so_room_* 主会话联动工具）"
   }
 }

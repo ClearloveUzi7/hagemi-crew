@@ -79,6 +79,26 @@ export const ROOM_MCP_TOOLS = [
     },
     source: "stitu-chatroom",
     sourceTool: "so_room_summary"
+  },
+  {
+    name: "so_room_say",
+    description: "让主会话（Antigravity Gemini）零 API Key 直接参与指定哈基米聊天室：可仅读取最近消息现场（content 留空），或以主脑自定义身份/套用人格角色往房间发送气泡发言（可选 triggerReply 唤醒哈基米继续回应）。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string", description: "目标房间 ID" },
+        content: { type: "string", description: "要发进聊天室的发言正文（留空则仅读取最近消息，不发言）" },
+        personaId: { type: "string", description: "可选：临时指定本次套用的人格卡 ID（如 persona-gemini-catgirl），缺省读取工作台设定的主脑身份" },
+        senderName: { type: "string", description: "可选：临时覆盖本次发言昵称" },
+        avatar: { type: "string", description: "可选：临时覆盖本次头像 Emoji" },
+        mentions: { type: "array", items: { type: "string" }, description: "可选 @点名 成员列表" },
+        triggerReply: { type: "boolean", description: "发完言后是否立即唤醒群内哈基米接话（默认 false）" },
+        limit: { type: "number", description: "读取最近几条消息用于同步上下文（默认 8，上限 15）" }
+      },
+      required: ["roomId"]
+    },
+    source: "stitu-chatroom",
+    sourceTool: "so_room_say"
   }
 ];
 
@@ -182,6 +202,67 @@ export async function handleRoomTool(name, args = {}) {
     }
     const mem = store.getRoomMemory(args.roomId);
     return { content: [{ type: "text", text: formatCompactSummary(room, latest, mem) }] };
+  }
+
+  if (name === "so_room_say") {
+    const room = store.getRoom(args.roomId);
+    if (!room) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: `未找到房间：${args.roomId}` }) }], isError: true };
+
+    const hostProf = typeof store.getHostProfile === "function" ? store.getHostProfile() : { name: "主脑 Gemini", avatar: "🧠", color: "#6366f1", personaId: "" };
+    const pid = String(args.personaId || hostProf.personaId || "").trim();
+    const pObj = pid ? store.getPersona(pid) : null;
+    const senderName = String(args.senderName || (args.personaId && pObj ? (pObj.name?.zh || pObj.name?.en) : hostProf.name) || "主脑 Gemini").trim();
+    const avatar = String(args.avatar || (args.personaId && pObj ? pObj.avatar : hostProf.avatar) || "🧠").trim();
+    const color = String((args.personaId && pObj ? pObj.color : hostProf.color) || "#6366f1").trim();
+    const personaName = pObj ? (pObj.name?.zh || pObj.name?.en || "") : "";
+
+    let postedMsg = null;
+    const bodyText = String(args.content || "").trim();
+    if (bodyText) {
+      postedMsg = store.appendMessage(room.id, {
+        role: "assistant",
+        senderType: "host",
+        memberId: pid ? `host_${pid}` : "host_gemini",
+        memberName: senderName,
+        senderName,
+        personaName,
+        avatar,
+        color,
+        content: bodyText,
+        mentions: Array.isArray(args.mentions) ? args.mentions : [],
+        status: "ok",
+        visibility: "public",
+        round: room.state?.round || 1,
+        model: "Antigravity Host",
+        providerId: "main-session",
+        createdAt: Date.now()
+      });
+      if (args.triggerReply === true) {
+        try {
+          await engine.runNextRound(room.id);
+        } catch {}
+      }
+    }
+
+    const lim = Math.max(1, Math.min(15, Number(args.limit) || 8));
+    const recent = store.listMessages(room.id).slice(-lim).map((m) => {
+      const who = m.senderName || m.memberName || (m.role === "user" ? "群主" : "成员");
+      return `- [${who}]: ${String(m.content || "").replace(/\s+/g, " ").slice(0, 200)}`;
+    });
+    const outLines = [
+      `[聊天室现场 | roomId=${room.id} | ${room.title} (${room.mode}) | 主脑当前身份=${avatar} ${senderName}]`,
+      ...(postedMsg ? [`✅ 已以「${avatar} ${senderName}」身份发送消息 (${postedMsg.id})`] : []),
+      `成员(${(room.members || []).length}): ${(room.members || []).map((m) => m.displayName || m.memberId).join("、")}`,
+      `最近 ${recent.length} 条消息:`,
+      ...recent
+    ];
+    const text = outLines.join("\n");
+    return {
+      content: [{
+        type: "text",
+        text: text.length > MAX_MAIN_SESSION_SUMMARY_CHARS ? text.slice(0, MAX_MAIN_SESSION_SUMMARY_CHARS - 12) + "\n…[truncated]" : text
+      }]
+    };
   }
 
   return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: `unknown room tool: ${name}` }) }], isError: true };

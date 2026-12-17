@@ -1509,6 +1509,7 @@ ${rawPrompt}`;
               personas: crStore.listPersonas(),
               modePresets: storeMod.MODE_PRESETS || {},
               userProfile: typeof crStore.getUserProfile === 'function' ? crStore.getUserProfile() : null,
+              hostProfile: typeof crStore.getHostProfile === 'function' ? crStore.getHostProfile() : null,
               modelHealth: typeof crEngine.getModelHealthSnapshot === 'function' ? crEngine.getModelHealthSnapshot() : {},
             });
           }
@@ -1519,6 +1520,14 @@ ${rawPrompt}`;
             const body = await readBody(req);
             const userProfile = crStore.saveUserProfile(body || {});
             return send(200, { ok: true, userProfile });
+          }
+          if (sub === '/host-profile' && req.method === 'GET') {
+            return send(200, { ok: true, hostProfile: crStore.getHostProfile() });
+          }
+          if (sub === '/host-profile' && (req.method === 'PUT' || req.method === 'POST')) {
+            const body = await readBody(req);
+            const hostProfile = crStore.saveHostProfile(body || {});
+            return send(200, { ok: true, hostProfile });
           }
           if (sub === '/' && req.method === 'POST') {
             const body = await readBody(req);

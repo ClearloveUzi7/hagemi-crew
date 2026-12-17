@@ -432,6 +432,7 @@ export class ChatroomStore {
   _indexFile() { return path.join(this.dataDir, "index.json"); }
   _personasFile() { return path.join(this.dataDir, "personas.json"); }
   _userProfileFile() { return path.join(this.dataDir, "user-profile.json"); }
+  _hostProfileFile() { return path.join(this.dataDir, "host-profile.json"); }
   _personaMemoryFile() { return path.join(this.dataDir, "persona-memory.json"); }
   _personaJournalFile() { return path.join(this.dataDir, "persona-journal.jsonl"); }
   _trashDir() { return path.join(this.dataDir, ".trash"); }
@@ -966,6 +967,53 @@ export class ChatroomStore {
     return next;
   }
 
+  // ---------------- 主脑（Antigravity Gemini）气泡身份与套用角色 ----------------
+
+  getHostProfile() {
+    const fallback = {
+      schemaVersion: 1,
+      name: "主脑 Gemini",
+      avatar: "🧠",
+      color: "#6366f1",
+      personaId: "",
+      updatedAt: null
+    };
+    const raw = readJsonSafe(this._hostProfileFile(), null);
+    if (!raw || typeof raw !== "object") return fallback;
+    return {
+      schemaVersion: 1,
+      name: String(raw.name || "主脑 Gemini").trim() || "主脑 Gemini",
+      avatar: String(raw.avatar || "🧠").trim() || "🧠",
+      color: String(raw.color || "#6366f1").trim() || "#6366f1",
+      personaId: String(raw.personaId || "").trim(),
+      updatedAt: raw.updatedAt || null
+    };
+  }
+
+  saveHostProfile(input = {}) {
+    const cur = this.getHostProfile();
+    const pid = input.personaId !== undefined ? String(input.personaId || "").trim() : cur.personaId;
+    const pObj = pid ? this.getPersona(pid) : null;
+    const pName = pObj ? (pObj.name?.zh || pObj.name?.en || "") : "";
+    const next = {
+      schemaVersion: 1,
+      personaId: pid,
+      name: input.name !== undefined
+        ? (String(input.name).trim() || pName || "主脑 Gemini")
+        : (pName && input.personaId !== undefined ? pName : cur.name),
+      avatar: input.avatar !== undefined
+        ? (String(input.avatar).trim() || pObj?.avatar || "🧠")
+        : (pObj?.avatar && input.personaId !== undefined ? pObj.avatar : cur.avatar),
+      color: input.color !== undefined
+        ? (String(input.color).trim() || pObj?.color || "#6366f1")
+        : (pObj?.color && input.personaId !== undefined ? pObj.color : cur.color),
+      updatedAt: Date.now()
+    };
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    writeJsonAtomic(this._hostProfileFile(), next);
+    return next;
+  }
+
   // ---------------- 跨房间角色全局记忆（随同一角色带入后续新房间） ----------------
 
   _loadPersonaMemoryMap() {
@@ -1064,6 +1112,7 @@ export class ChatroomStore {
   exportBackupBundle() {
     const customPersonas = (this._personas.personas || []).filter((p) => p && p.builtin !== true);
     const userProfile = this.getUserProfile();
+    const hostProfile = this.getHostProfile();
     const personaMemory = this._loadPersonaMemoryMap();
     const rooms = this.listRooms().map((room) => ({
       meta: room,
@@ -1076,6 +1125,7 @@ export class ChatroomStore {
       schemaVersion: 1,
       exportedAt: Date.now(),
       userProfile,
+      hostProfile,
       customPersonas,
       personaMemory,
       rooms
@@ -1090,6 +1140,9 @@ export class ChatroomStore {
 
     if (bundle.userProfile && typeof bundle.userProfile === "object") {
       this.saveUserProfile(bundle.userProfile);
+    }
+    if (bundle.hostProfile && typeof bundle.hostProfile === "object") {
+      this.saveHostProfile(bundle.hostProfile);
     }
 
     if (Array.isArray(bundle.customPersonas)) {

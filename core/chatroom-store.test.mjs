@@ -520,3 +520,23 @@ test("removePersona 进回收站保护且可从 .trash 恢复 + 星标手记 + �
   const after = store.removeSharedFact("r_hp", fid, { force: true });
   assert.equal(after.sharedFacts.length, 0);
 });
+
+test("hostProfile 支持套用人格卡与自定义气泡身份并随全量备份迁移", () => {
+  const dir = tmpDir();
+  const store = new ChatroomStore({ dataDir: dir });
+  const def = store.getHostProfile();
+  assert.equal(def.avatar, "🧠");
+
+  const saved = store.saveHostProfile({ personaId: "persona-gemini-catgirl" });
+  assert.equal(saved.personaId, "persona-gemini-catgirl");
+  assert.equal(saved.avatar, "🐱");
+  assert.ok(saved.name.includes("猫娘"));
+
+  const bundle = store.exportBackupBundle();
+  assert.equal(bundle.hostProfile.personaId, "persona-gemini-catgirl");
+
+  const dir2 = tmpDir();
+  const store2 = new ChatroomStore({ dataDir: dir2 });
+  store2.importBackupBundle(bundle);
+  assert.equal(store2.getHostProfile().personaId, "persona-gemini-catgirl");
+});

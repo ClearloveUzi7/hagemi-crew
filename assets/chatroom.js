@@ -16,6 +16,7 @@
       episodesTitle: 'L2 往期讨论回顾', evalBoard: '三层评测榜单（独立性/增量/互动）',
       expertSearchPh: '搜哈基米（如：心理 / 科幻 / 架构 / 金融）…',
       myProfile: '👤 我的身份与人设', myNamePh: '你的昵称（如：思图 / 群主）', myAvatarPh: '头像 Emoji', myBioPh: '你的个人人设（哈基米会记住并顺着聊）…',
+      hostProfile: '🧠 主脑 (Gemini) 进群身份', hostPersonaPh: '（默认：🧠 主脑 Gemini，或套用角色）', hostNamePh: '主脑显示昵称',
       placeholder: '输入话题或消息…（Enter 发送，Shift+Enter 换行，输入 @ 可点名）',
       mentionHint: '@点名：', mentionAll: '所有人',
       regen: '🔄 重说', truncate: '🗑 从此撤回',
@@ -50,6 +51,7 @@
       episodesTitle: 'L2 Past Episodes', evalBoard: '3-Layer Eval Leaderboard',
       expertSearchPh: 'Search HaGemi (e.g. architect, writer, coach)…',
       myProfile: '👤 My Identity & Persona', myNamePh: 'Your nickname', myAvatarPh: 'Emoji', myBioPh: 'Your persona/bio (HaGemi remembers this)…',
+      hostProfile: '🧠 Host (Gemini) Bubble Identity', hostPersonaPh: '(Default: 🧠 Host Gemini, or pick role)', hostNamePh: 'Host display name',
       placeholder: 'Type a message… (Enter to send, Shift+Enter for newline, type @ to mention)',
       mentionHint: '@Mention:', mentionAll: 'All',
       regen: '🔄 Retry', truncate: '🗑 Truncate',
@@ -118,6 +120,7 @@
     experts: [],
     expertPickerOpen: false,
     userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
+    hostProfile: { name: '主脑 Gemini', avatar: '🧠', color: '#6366f1', personaId: '' },
     modelHealth: {},
     pendingAttachments: [],
     memSearchQuery: '',
@@ -177,6 +180,12 @@
         const res = await api('/api/chatrooms');
         state.rooms = res.rooms || [];
         renderRoomsOnly();
+        if (state.activeRoomId) {
+          const curRoom = state.rooms.find(r => r.id === state.activeRoomId);
+          if (curRoom && Number(curRoom.messageCount || 0) > (state.messages || []).length) {
+            await refreshMessagesQuietly(state.activeRoomId);
+          }
+        }
       } catch {}
     }, 8000);
   }
@@ -343,6 +352,7 @@
     state.personas = res.personas || [];
     state.modePresets = res.modePresets || {};
     if (res.userProfile) state.userProfile = res.userProfile;
+    if (res.hostProfile) state.hostProfile = res.hostProfile;
     if (res.modelHealth) state.modelHealth = res.modelHealth;
     if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
       state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
@@ -934,6 +944,7 @@
             </div>
           </div>
         ` : '';
+        const hp = state.hostProfile || { name: '主脑 Gemini', avatar: '🧠', color: '#6366f1', personaId: '' };
         const myProfBox = `
           <div class="cr-member-card" style="margin-bottom:8px">
             <b style="font-size:12px">${esc(t('myProfile'))}</b>
@@ -943,6 +954,19 @@
             </div>
             <input id="cr-u-bio" value="${esc(state.userProfile?.bio || '')}" placeholder="${esc(t('myBioPh'))}" />
             <button class="btn ghost" id="cr-btn-save-profile" style="font-size:11px;padding:3px 8px">${esc(t('save'))}</button>
+          </div>
+          <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">${esc(t('hostProfile'))}</b>
+            <select id="cr-h-persona" style="font-size:11px">
+              <option value="">${esc(t('hostPersonaPh'))}</option>
+              ${state.personas.map(p => `<option value="${esc(p.id)}" ${hp.personaId === p.id ? 'selected' : ''}>${esc((p.avatar || '🎭') + ' ' + loc(p.name))}</option>`).join('')}
+            </select>
+            <div style="display:flex;gap:4px">
+              <input id="cr-h-avatar" value="${esc(hp.avatar || '🧠')}" style="width:48px;text-align:center" />
+              <input id="cr-h-name" value="${esc(hp.name || '主脑 Gemini')}" placeholder="${esc(t('hostNamePh'))}" />
+              <input id="cr-h-color" type="color" value="${esc(hp.color || '#6366f1')}" style="width:36px;padding:1px" />
+            </div>
+            <button class="btn ghost" id="cr-btn-save-host" style="font-size:11px;padding:3px 8px">${esc(t('save'))}</button>
           </div>
         `;
         const evalHtml = state.evalMatrix.length ? `
@@ -1208,6 +1232,37 @@
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
     root.querySelector('#cr-p-prompt')?.addEventListener('input', (e) => {
       const cnt = root.querySelector('#cr-p-count');
       if (cnt) cnt.textContent = `${(e.target.value || '').length} / 8000`;
@@ -1300,6 +1355,37 @@
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
     root.querySelectorAll('[data-cr-mention]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.crMention;
       const name = b.dataset.crMentionName || id;
@@ -1364,12 +1450,74 @@
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
     root.querySelector('#cr-btn-smart-seat')?.addEventListener('click', async () => {
       try {
         const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/smart-seat', { method: 'POST', body: '{}' });
         state.room = res.room;
         if (res.matrix?.entries) state.evalMatrix = res.matrix.entries;
         notify(isEn() ? '5-slot smart seating applied' : '已完成 5 槽位智能排座与异构模型分配');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
@@ -1388,6 +1536,37 @@
       try {
         const res = await api('/api/chatrooms/experts?q=' + encodeURIComponent(q));
         state.experts = res.experts || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
@@ -1424,12 +1603,74 @@
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
     root.querySelector('#cr-btn-fts')?.addEventListener('click', async () => {
       const q = root.querySelector('#cr-fts-inp')?.value?.trim() || '';
       state.memSearchQuery = q;
       try {
         const res = await api('/api/chatrooms/memory/search?q=' + encodeURIComponent(q) + '&roomId=' + encodeURIComponent(state.room?.id || '') + (state.room?.rules?.intimate ? '&includeIntimate=1' : ''));
         state.memSearchResults = res.hits || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
@@ -1480,6 +1721,37 @@
         const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-assign', { method: 'POST', body: '{}' });
         state.room = res.room;
         notify(isEn() ? 'Heterogeneous models assigned' : '已完成一键异构模型分配');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
@@ -1538,6 +1810,37 @@
       try {
         const res = await api('/api/chatrooms/personas/trash');
         state.trashPersonas = res.trash || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
+      const pid = e.target.value || '';
+      const pObj = state.personas.find(x => x.id === pid);
+      if (pObj) {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = pObj.avatar || '🎭';
+        if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
+        if (clEl && pObj.color) clEl.value = pObj.color;
+      } else {
+        const avEl = root.querySelector('#cr-h-avatar');
+        const nmEl = root.querySelector('#cr-h-name');
+        const clEl = root.querySelector('#cr-h-color');
+        if (avEl) avEl.value = '🧠';
+        if (nmEl) nmEl.value = '主脑 Gemini';
+        if (clEl) clEl.value = '#6366f1';
+      }
+    });
+    root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
+      const personaId = root.querySelector('#cr-h-persona')?.value || '';
+      const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
+      const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
+      try {
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        state.hostProfile = res.hostProfile;
+        notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
