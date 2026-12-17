@@ -97,6 +97,14 @@
           <span style="font-size:12px">背景动效</span>
           <button class="icon-pill" id="btn-toggle-fx" title="开启/关闭背景动态（深色星空 / 浅色雪花）">✦ 动效:开</button>
         </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span style="font-size:12px">界面缩放</span>
+          <div style="display:inline-flex;align-items:center;gap:4px">
+            <button class="icon-pill" id="btn-zoom-out" title="缩小界面与字体 (-10%)">A-</button>
+            <button class="icon-pill" id="btn-zoom-reset" title="恢复默认 100% 缩放" style="min-width:48px;font-variant-numeric:tabular-nums">100%</button>
+            <button class="icon-pill" id="btn-zoom-in" title="放大界面与字体 (+10%)">A+</button>
+          </div>
+        </div>
         <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
           <button class="btn ghost" id="btn-open-cmdk" style="width:100%;justify-content:space-between;font-size:12px" title="Ctrl+K"><span>⌘ 全局命令面板</span><span class="dim">Ctrl+K</span></button>
           <button class="btn ghost" id="btn-topbar-update" style="width:100%;justify-content:space-between;font-size:12px" title="自动获取 GitHub 最新版本并对比本地版本"><span>🔄 检查版本</span><span class="tag ice" id="topbar-update-badge" style="font-size:10.5px;padding:1px 6px">点击检测</span></button>
@@ -1130,12 +1138,10 @@
         <div class="panel-hdr">
           <div class="panel-title">断点续跑与压缩恢复保障引擎 <span class="tag ice">已内置联动</span></div>
           <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
-            <span class="tag" id="ac-enabled" title="当前断点续跑总开关状态">检测中…</span>
             <span class="tag" id="ac-today" title="今日自动续跑触发总次数">今日: -</span>
-            <span class="tag" id="ac-rac" title="上下文压缩后是否自动发送继续指令">压缩后续跑: -</span>
             <button class="btn ghost" id="btn-ac-refresh" title="从内置保障引擎重新拉取最新状态、会话列表与统计计数">刷新</button>
-            <button class="btn ghost" id="btn-ac-toggle" title="总开关：开启或暂停「模型报错中断 / 静默未回复」后的自动断点续跑">开/关续跑保障</button>
-            <button class="btn ghost" id="btn-ac-rac-toggle" title="压缩后续跑开关：开启后当主会话执行 /compact 压缩上下文时，自动唤醒并继续未完成任务">开/关压缩后续跑</button>
+            <button class="btn ghost" id="btn-ac-toggle" title="总开关：开启或暂停「模型报错中断 / 静默未回复」后的自动断点续跑">续跑保障: 检测中…</button>
+            <button class="btn ghost" id="btn-ac-rac-toggle" title="压缩后续跑开关：开启后当主会话执行 /compact 压缩上下文时，自动唤醒并继续未完成任务">压缩后续跑: —</button>
             <button class="btn ghost" id="btn-ac-reset-stats" title="将今日错误重试、MaxToken 重试等 6 项统计计数器清零">重置统计</button>
           </div>
         </div>

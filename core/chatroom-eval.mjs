@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { writeJsonAtomic, readJsonSafe } from "../vendor/external-orchestrator/lib/fs-atomic.mjs";
+import { recordExternalUsage } from "./usage-recorder.mjs";
 
 const DEFAULT_EVAL_DIR = path.join(os.homedir(), ".gemini", "stitu-o-studio", "chatrooms", "eval");
 
@@ -113,8 +114,9 @@ function inferDefaultSlot(member, idx) {
 }
 
 export class ChatroomEvalStore {
-  constructor({ dataDir } = {}) {
+  constructor({ dataDir, orchStore = null } = {}) {
     this.dataDir = dataDir || DEFAULT_EVAL_DIR;
+    this.orchStore = orchStore || null;
     fs.mkdirSync(this.dataDir, { recursive: true });
     this._matrix = readJsonSafe(this._matrixFile(), null) || { schemaVersion: 1, entries: {}, updatedAt: null };
     if (!this._matrix.entries || typeof this._matrix.entries !== "object") {
@@ -256,7 +258,7 @@ export class ChatroomEvalStore {
    * 直接生成冷启动评分写入 eval-matrix.json，驱动 5 槽智能排座。
    * 支持传单槽位 slot 或批量 slots: ["proposer", "redteam", "chair"]。
    */
-  async runModelBenchmark({ callLlm, providerId, model, slot = "redteam", slots = null } = {}) {
+  async runModelBenchmark({ callLlm, providerId, model, slot = "redteam", slots = null, orchStore = null, onUsage = null } = {}) {
     if (typeof callLlm !== "function") throw new Error("benchmark 需要 callLlm");
     const targetSlots = Array.isArray(slots) && slots.length
       ? slots.filter((s) => SLOTS.includes(s))
@@ -301,6 +303,28 @@ export class ChatroomEvalStore {
           temperature: 0.6,
           maxTokens: 512
         });
+        const latencyMs = Date.now() - t0;
+        if (res?.usage) {
+          const targetOrch = orchStore || this.orchStore || null;
+          if (targetOrch) {
+            recordExternalUsage(targetOrch, {
+              source: "benchmark",
+              role: `benchmark:${targetSlot}`,
+              providerId,
+              model,
+              usage: res.usage,
+              durationMs: latencyMs,
+              summary: `benchmark:${targetSlot}:${q.id}`,
+              cwd: "chatroom/benchmark",
+              status: "completed"
+            });
+          }
+          if (typeof onUsage === "function") {
+            try {
+              await onUsage({ slot: targetSlot, questionId: q.id, providerId, model, usage: res.usage, durationMs: latencyMs });
+            } catch {}
+          }
+        }
         const content = String(res?.content || "");
         const rec = this.recordMessageEval({
           roomId: "benchmark",

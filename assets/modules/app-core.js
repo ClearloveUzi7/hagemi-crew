@@ -73,6 +73,40 @@ $('#btn-toggle-fx').addEventListener('click', () => {
   toast(FX_ENABLED ? '已开启背景动态氛围' : '已关闭背景动态氛围');
 });
 
+const UI_SCALE_KEY = 'stitu_ui_scale';
+let CUR_UI_SCALE = (() => {
+  try {
+    const raw = Number(localStorage.getItem(UI_SCALE_KEY));
+    return Number.isFinite(raw) && raw >= 85 && raw <= 150 ? Math.round(raw) : 100;
+  } catch {
+    return 100;
+  }
+})();
+
+function applyUiScale(pct) {
+  const raw = Number(pct);
+  const clamped = Math.max(85, Math.min(150, Number.isFinite(raw) ? Math.round(raw) : 100));
+  CUR_UI_SCALE = clamped;
+  try { localStorage.setItem(UI_SCALE_KEY, String(clamped)); } catch {}
+  document.documentElement.style.zoom = (clamped / 100).toFixed(2);
+  const resetBtn = $('#btn-zoom-reset');
+  if (resetBtn) resetBtn.textContent = `${clamped}%`;
+  return clamped;
+}
+window.applyUiScale = applyUiScale;
+$('#btn-zoom-out')?.addEventListener('click', () => {
+  const next = applyUiScale(CUR_UI_SCALE - 10);
+  toast(`界面缩放：${next}%`);
+});
+$('#btn-zoom-reset')?.addEventListener('click', () => {
+  const next = applyUiScale(100);
+  toast(`界面缩放已恢复默认：${next}%`);
+});
+$('#btn-zoom-in')?.addEventListener('click', () => {
+  const next = applyUiScale(CUR_UI_SCALE + 10);
+  toast(`界面缩放：${next}%`);
+});
+
 const canvasEl = $('#ambient-canvas');
 const ctx2d = canvasEl.getContext('2d');
 let particles = [];
@@ -289,6 +323,11 @@ async function refreshHealth() {
     const todayCount = Number(st?.stats?.todayCount ?? ((Number(st?.stats?.errorRetries || 0) + Number(st?.stats?.givenUp || 0)) || st?.stats?.total || 0));
     if ($('#hud-ac')) $('#hud-ac').textContent = en ? 'ON' : 'OFF';
     if ($('#mon-ac')) $('#mon-ac').textContent = (en ? '运行中 · ' : '已暂停 · ') + todayCount + ' 次';
+    const acBtnTxt = $('#btn-ac-toggle')?.textContent || '';
+    const guardActive = !!$('#persp-guard')?.classList.contains('active');
+    if (guardActive || /离线|检测中|Offline|Checking/i.test(acBtnTxt)) {
+      if (typeof window.loadAutocontinue === 'function') window.loadAutocontinue();
+    }
   } catch {
     if ($('#hud-ac')) $('#hud-ac').textContent = '离线';
     if ($('#mon-ac')) $('#mon-ac').textContent = '离线';

@@ -911,7 +911,16 @@ const PHRASE_EN_MAP = {
   ["引用真实性校验","Citation Authenticity Verification"],
   ["一键引用校验","Verify Citations"],
   ["尚未校验","Not verified yet"],
-  ["正在校验引用…","Verifying citations..."]
+  ["正在校验引用…","Verifying citations..."],
+  ["界面缩放","UI Zoom"],
+  ["缩小界面与字体 (-10%)","Zoom Out (-10%)"],
+  ["恢复默认 100% 缩放","Reset Zoom to 100%"],
+  ["放大界面与字体 (+10%)","Zoom In (+10%)"],
+  ["界面缩放已恢复默认：","UI Zoom reset: "],
+  ["界面缩放：","UI Zoom: "],
+  ["续跑保障: 检测中…","Resume Guard: Checking…"],
+  ["续跑保障: 离线","Resume Guard: Offline"],
+  ["压缩后续跑: —","Compact Resume: —"]
 ];
 
   // 【修复 2026-12-14】原文件只在 translateTextValue / applyFullDomI18n 内引用这三个标识符，

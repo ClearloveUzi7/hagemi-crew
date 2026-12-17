@@ -1,6 +1,7 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.5): /api/orch*
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { recordExternalUsage } from '../usage-recorder.mjs';
 
 export function createOrchRoutes({ spaDir, orchBase }) {
   return async function handleOrchRoutes(ctx) {
@@ -359,7 +360,22 @@ export function createOrchRoutes({ spaDir, orchBase }) {
               maxTokens: Number(body.maxTokens ?? 1500),
               reasoningEffort: effectiveEffort,
             });
-            { send(200, { ok: true, durationMs: Date.now() - t0, effectiveReasoningEffort: res?.reasoningEffort || effectiveEffort || '', ...res }); return true; }
+            const durationMs = Date.now() - t0;
+            if (res?.usage) {
+              recordExternalUsage(orchStore, {
+                source: 'playground',
+                role: 'playground',
+                providerId: fullProv.id,
+                providerName: fullProv.name || '',
+                model: resolvedModel,
+                usage: res.usage,
+                durationMs,
+                summary: String(body.prompt || body.userPrompt || '').slice(0, 120) || 'playground',
+                cwd: 'playground',
+                status: 'completed',
+              });
+            }
+            { send(200, { ok: true, durationMs, effectiveReasoningEffort: res?.reasoningEffort || effectiveEffort || '', ...res }); return true; }
           }
           if (sub === '/runs/clear' && req.method === 'POST') {
             orchStore.archiveAllRuns();

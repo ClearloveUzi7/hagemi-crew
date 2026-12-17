@@ -20,6 +20,7 @@ const steps = [
       "core/roi-engine.test.mjs",
       "core/character-card.test.mjs",
       "core/auto-pipeline.test.mjs",
+      "core/usage-recorder.test.mjs",
       "core/spa-proxy.smoke.test.mjs"
     ]
   ]

@@ -11,6 +11,7 @@ import path from "node:path";
 import os from "node:os";
 import { callSingleProvider } from "../vendor/external-orchestrator/lib/llm-client.mjs";
 import { callProviderStreaming } from "./chatroom-stream.mjs";
+import { recordExternalUsage } from "./usage-recorder.mjs";
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -686,7 +687,9 @@ export class ChatroomEngine {
           throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
         }
         this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
-        return res;
+        return res && typeof res === "object"
+          ? { ...res, _providerId: attempt.providerId, _model: attempt.model }
+          : res;
       } catch (err) {
         if (signal.aborted && !timeoutSignal.aborted) throw err; // 房间级急停：立即终止，不再容灾
         this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
@@ -1372,8 +1375,8 @@ export class ChatroomEngine {
             }
           } catch {}
           this._emit(roomId, { type: "member_message", message: record });
-          // 按 billingMode 记录用量
-          this._recordUsage(roomId, member, res, record.status);
+          // 按 billingMode 记录用量并写入主节省账本
+          this._recordUsage(roomId, member, res, record.status, { durationMs: record.latencyMs });
           // 每满 15 条非私密消息后台轻量自动沉淀
           this._maybeAutoDigest(roomId);
           // 哈基米互相 @ 自动追麦：若回复中 @ 了另一位未静音成员且尚未排队，立即追加其接话
@@ -1483,9 +1486,10 @@ export class ChatroomEngine {
     } catch { /* 状态写入失败不阻塞主流程 */ }
   }
 
-  _recordUsage(roomId, member, res, status) {
+  _recordUsage(roomId, member, res, status, extra = {}) {
     try {
-      const billingMode = this.store.getRoom(roomId)?.billingMode || "direct";
+      const room = this.store.getRoom(roomId);
+      const billingMode = room?.billingMode || "direct";
       const usage = this._usageOf(res);
       if (typeof this.store?.updateRoomMeta === "function") {
         this.store.updateRoomMeta(roomId, (r) => ({
@@ -1497,17 +1501,33 @@ export class ChatroomEngine {
           }
         }));
       }
+      const providerId = extra.providerId || res?._providerId || member?.modelBinding?.providerId || "";
+      const model = extra.model || res?._model || member?.modelBinding?.model || "";
       this._emit(roomId, {
         type: "usage",
         billingMode,
         memberId: member?.id,
-        providerId: member?.modelBinding?.providerId || "",
-        model: member?.modelBinding?.model || "",
+        providerId,
+        model,
         status,
         usage
       });
       if (billingMode === "offload" && this.orchStore && typeof this.orchStore.recordBudgetSample === "function") {
         this.orchStore.recordBudgetSample({ tokens: usage.totalTokens, failed: status === "error" });
+      }
+      if (this.orchStore) {
+        recordExternalUsage(this.orchStore, {
+          source: "chatroom",
+          role: `chatroom:${room?.mode || "discuss"}`,
+          providerId,
+          model,
+          usage,
+          durationMs: extra.durationMs ?? res?.latencyMs ?? 0,
+          summary: extra.summary || `${room?.title || roomId || "chatroom"} · ${member?.displayName || member?.name || member?.id || "member"}`,
+          cwd: `chatroom/${room?.id || roomId || ""}`,
+          status: status === "error" ? "failed" : "completed",
+          recordBudget: false
+        });
       }
     } catch { /* 用量记录失败不阻塞 */ }
   }
@@ -1530,7 +1550,9 @@ export class ChatroomEngine {
 
     const context = messages.filter((m) => m.id !== msgId);
     const chatMessages = this._buildChatMessages(room, context, member || { id: target.memberId }, { blind: false, contextText: "" });
+    const t0 = Date.now();
     const res = await this._callProvider(room, member, attempt, chatMessages, null);
+    const durationMs = Date.now() - t0;
 
     const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
     this.store.truncateMessagesFrom(roomId, msgId);
@@ -1552,6 +1574,12 @@ export class ChatroomEngine {
       createdAt: Date.now()
     });
     this._emit(roomId, { type: "message_regenerated", message: record });
+    this._recordUsage(roomId, member, res, record.status, {
+      providerId: attempt.providerId,
+      model: attempt.model,
+      durationMs,
+      summary: `${room?.title || roomId} · regenerate`
+    });
     return record;
   }
 
@@ -1586,10 +1614,17 @@ export class ChatroomEngine {
       providerId: chair?.modelBinding?.providerId || "",
       model: chair?.modelBinding?.model || ""
     };
+    const t0 = Date.now();
     const res = await this._callProvider(room, chair, attempt, [
       { role: "system", content: system },
       { role: "user", content: `请总结以下讨论记录：\n\n${transcript}` }
     ], null);
+    this._recordUsage(roomId, chair, res, "completed", {
+      providerId: attempt.providerId,
+      model: attempt.model,
+      durationMs: Date.now() - t0,
+      summary: `${room?.title || roomId} · summarize`
+    });
 
     const summary = this._parseSummary(res.content, messages);
     const saved = this.store.appendSummary(roomId, {

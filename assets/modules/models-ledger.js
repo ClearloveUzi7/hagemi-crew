@@ -697,7 +697,7 @@ async function refreshModelsHub() {
           ? `<div style="display:grid;gap:6px">${rows.map(m => {
               const pid = String(m.key || '').split(':')[0];
               const pr = pricingByProv[pid];
-              const estCost = pr ? (((m.tokens || 0) / 1e6) * (Number(pr.input || 0) + Number(pr.output || 0)) / 2).toFixed(4) + ' ' + (pr.currency || 'CNY') : '-';
+              const estCost = pr ? (((m.tokens || 0) / 1e6) * (Number(pr.inputPer1M ?? pr.input ?? 0) + Number(pr.outputPer1M ?? pr.output ?? 0)) / 2).toFixed(4) + ' ' + (pr.currency || 'CNY') : '-';
               const savedTok = Math.round(Number(m.tokens || 0) * 0.75);
               return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
                 <span style="font-family:var(--mono);font-size:12px">${esc(m.key)}</span>
@@ -712,19 +712,20 @@ async function refreshModelsHub() {
           return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px">
             <b style="min-width:110px">${esc(p.name || p.id)}</b>
             <select class="inp" style="width:74px;padding:2px 5px" data-pr-cur="${esc(p.id)}"><option value="CNY" ${pr.currency !== 'USD' ? 'selected' : ''}>CNY</option><option value="USD" ${pr.currency === 'USD' ? 'selected' : ''}>USD</option></select>
-            <label>输入 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-in="${esc(p.id)}" value="${pr.input ?? ''}" /></label>
-            <label>输出 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-out="${esc(p.id)}" value="${pr.output ?? ''}" /></label>
-            <label>缓存 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-cached="${esc(p.id)}" value="${pr.cached ?? ''}" /></label>
+            <label>输入 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-in="${esc(p.id)}" value="${pr.inputPer1M ?? pr.input ?? ''}" /></label>
+            <label>输出 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-out="${esc(p.id)}" value="${pr.outputPer1M ?? pr.output ?? ''}" /></label>
+            <label>缓存 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-cached="${esc(p.id)}" value="${pr.cachedInputPer1M ?? pr.cached ?? ''}" /></label>
             <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-pr-save="${esc(p.id)}">保存单价</button>
           </div>`;
         }).join('');
         $$('[data-pr-save]').forEach(b => b.addEventListener('click', async () => {
           const id = b.dataset.prSave;
+          const cachedRaw = $(`[data-pr-cached="${id}"]`)?.value;
           const pricing = {
             currency: $(`[data-pr-cur="${id}"]`)?.value || 'CNY',
-            input: Number($(`[data-pr-in="${id}"]`)?.value || 0),
-            output: Number($(`[data-pr-out="${id}"]`)?.value || 0),
-            cached: Number($(`[data-pr-cached="${id}"]`)?.value || 0),
+            inputPer1M: Number($(`[data-pr-in="${id}"]`)?.value || 0),
+            outputPer1M: Number($(`[data-pr-out="${id}"]`)?.value || 0),
+            cachedInputPer1M: cachedRaw !== undefined && cachedRaw !== '' ? Number(cachedRaw) : null,
           };
           await API.orchSavePricing(id, pricing);
           toast(`已保存渠道 [${id}] 单价配置`);

@@ -20,12 +20,29 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
       appendFileSync(AC_LOG_FILE, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
     } catch { /* 日志写失败不影响功能 */ }
   }
+  function acHeaders(extra = {}) {
+    const token = (
+      process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN
+      || process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN
+      || process.env.ANTIGRAVITY_SIDECAR_WEB_TOKEN
+      || process.env.UI_TOKEN
+      || process.env.WEB_TOKEN
+      || ''
+    ).trim();
+    const headers = { Origin: AC_BASE, ...extra };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+      headers['x-codeium-sidecar-token'] = token;
+      headers['x-sidecar-token'] = token;
+    }
+    return headers;
+  }
   // 探活：单次探测超时默认 2500ms（Windows 冷启动实测 1-3s，350ms 必误判）
   async function acHealthy(timeoutMs = 2500) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), timeoutMs);
     try {
-      const r = await fetch(AC_BASE + '/healthz', { signal: ac.signal });
+      const r = await fetch(AC_BASE + '/healthz', { signal: ac.signal, headers: acHeaders() });
       return !!r.ok;
     } catch {
       return false;
@@ -240,7 +257,7 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         const sub = path.slice('/api/autocontinue'.length) || '/state';
         if (sub === '/config' && req.method === 'GET') {
           try {
-            const r = await fetch(AC_BASE + '/api/state', { headers: { Origin: AC_BASE } });
+            const r = await fetch(AC_BASE + '/api/state', { headers: acHeaders() });
             const st = await r.json();
             { send(r.status, { ok: r.ok, config: st.config || {} }); return true; }
           } catch (e) {
@@ -265,7 +282,7 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         if (!targetPath) { send(404, { error: `unknown autocontinue endpoint: ${sub}` }); return true; }
         const qs = url.includes('?') ? url.slice(url.indexOf('?')) : '';
         try {
-          const init = { method: req.method, headers: { Origin: AC_BASE } };
+          const init = { method: req.method, headers: acHeaders() };
           if (req.method === 'POST') {
             const body = await readBody(req);
             init.headers['Content-Type'] = 'application/json';

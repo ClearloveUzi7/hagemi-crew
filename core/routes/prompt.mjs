@@ -1,8 +1,35 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.3): /api/prompt/* and /api/prompt-optimizer/*
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { recordExternalUsage } from '../usage-recorder.mjs';
 
-export function createPromptRoutes({ bus, router }) {
+export function createPromptRoutes({ bus, router, spaDir = '', getChatroomBundle = null, orchStore = null }) {
+  let _cachedOrchStore = orchStore || null;
+  async function resolveOrchStore() {
+    if (_cachedOrchStore) return _cachedOrchStore;
+    if (typeof getChatroomBundle === 'function') {
+      try {
+        const bundle = await getChatroomBundle();
+        if (bundle?.orchStore) {
+          _cachedOrchStore = bundle.orchStore;
+          return _cachedOrchStore;
+        }
+      } catch {}
+    }
+    try {
+      const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
+      const cfgOrchDir = join(homeDir, '.gemini', 'config', 'plugins', 'external-orchestrator', 'lib');
+      const vendorOrchDir = spaDir ? join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib') : '';
+      const orchDir = existsSync(cfgOrchDir) ? cfgOrchDir : vendorOrchDir;
+      if (orchDir && existsSync(join(orchDir, 'store.mjs'))) {
+        const storeMod = await import(pathToFileURL(join(orchDir, 'store.mjs')).href);
+        _cachedOrchStore = new storeMod.OrchestratorStore();
+        return _cachedOrchStore;
+      }
+    } catch {}
+    return null;
+  }
   return async function handlePromptRoutes(ctx) {
     const { req, res, path, send, readBody } = ctx;
     if (!path.startsWith('/api/prompt/') && !path.startsWith('/api/prompt-optimizer')) {
@@ -151,7 +178,6 @@ ${rawPrompt}`;
           evaluation,
         }); return true; }
       }
-      if (await handleSkillsRoutes({ req, res, path, url, send, readBody })) return;
       if (path === '/api/prompt/playground') {
         if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
         if (!router) { send(503, { error: 'router not injected' }); return true; }
@@ -175,8 +201,6 @@ ${rawPrompt}`;
         ]);
         { send(200, { ok: true, originalOutput: origOut, optimizedOutput: optOut }); return true; }
       }
-      // ===== 哈基米聊天室 / 讨论室独立路由：/api/chatrooms/*（零侵入上游，独立命名空间）=====
-      if (await handleChatroomRoutes({ req, res, path, url, send, readBody, spaDir, adapter, traceId: 'cr-' + Math.random().toString(36).slice(2, 10), getChatroomBundle })) return;
       const poModelMatch = path.match(/^\/api\/prompt-optimizer(?:\/p\/([^/]+))?\/v1\/models$/);
       if (poModelMatch && req.method === 'GET') {
         try {
@@ -213,24 +237,83 @@ ${rawPrompt}`;
           const outBody = { ...body, model: reqModel || prov.defaultModel || (prov.models && prov.models[0]) || 'cn/deepseek-v4.1-flash' };
           const headers = { 'Content-Type': 'application/json', ...(prov.headers || {}) };
           if (prov.apiKey) headers['Authorization'] = `Bearer ${prov.apiKey}`;
+          const t0 = Date.now();
           const upRes = await fetch(targetUrl, {
             method: 'POST',
             headers,
             body: JSON.stringify(outBody),
             signal: AbortSignal.timeout(120000),
           });
+          const respCt = upRes.headers.get('content-type') || (outBody.stream ? 'text/event-stream' : 'application/json');
+          const isSse = Boolean(outBody.stream) || String(respCt).toLowerCase().includes('text/event-stream');
           res.writeHead(upRes.status, {
-            'Content-Type': upRes.headers.get('content-type') || (outBody.stream ? 'text/event-stream' : 'application/json'),
+            'Content-Type': respCt,
             'Cache-Control': 'no-cache',
             'Access-Control-Allow-Origin': '*',
           });
+          let capturedUsage = null;
+          let sseBuf = '';
+          const sseDecoder = isSse ? new TextDecoder('utf-8') : null;
+          const jsonChunks = [];
+          let jsonBytes = 0;
+          const MAX_COLLECT_BYTES = 2 * 1024 * 1024;
+          const consumeSseLine = (rawLine) => {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:') || !line.includes('"usage"')) return;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') return;
+            try {
+              const parsed = JSON.parse(payload);
+              if (parsed?.usage && typeof parsed.usage === 'object') {
+                capturedUsage = { ...(capturedUsage || {}), ...parsed.usage };
+              }
+            } catch {}
+          };
           if (upRes.body) {
             for await (const chunk of upRes.body) {
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              if (isSse) {
+                sseBuf += sseDecoder.decode(buf, { stream: true });
+                let nlIdx;
+                while ((nlIdx = sseBuf.indexOf('\n')) >= 0) {
+                  consumeSseLine(sseBuf.slice(0, nlIdx));
+                  sseBuf = sseBuf.slice(nlIdx + 1);
+                }
+              } else if (jsonBytes + buf.length <= MAX_COLLECT_BYTES) {
+                jsonChunks.push(buf);
+                jsonBytes += buf.length;
+              }
               if (res.destroyed || res.writableEnded) break;
               res.write(chunk);
             }
           }
-          res.end();
+          if (isSse) {
+            sseBuf += sseDecoder.decode();
+            if (sseBuf) consumeSseLine(sseBuf);
+          } else if (jsonChunks.length > 0) {
+            try {
+              const parsed = JSON.parse(Buffer.concat(jsonChunks).toString('utf8'));
+              if (parsed?.usage && typeof parsed.usage === 'object') {
+                capturedUsage = parsed.usage;
+              }
+            } catch {}
+          }
+          if (capturedUsage) {
+            const store = await resolveOrchStore();
+            recordExternalUsage(store, {
+              source: 'prompt-optimizer',
+              role: 'prompt-optimizer',
+              providerId: prov.id,
+              providerName: prov.name || '',
+              model: outBody.model,
+              usage: capturedUsage,
+              durationMs: Date.now() - t0,
+              summary: `prompt-optimizer:${outBody.model}`,
+              cwd: 'prompt-optimizer',
+              status: upRes.ok ? 'completed' : 'failed',
+            });
+          }
+          if (!res.destroyed && !res.writableEnded) res.end();
           return true;
         } catch (e) {
           { send(502, { error: { message: e.message } }); return true; }

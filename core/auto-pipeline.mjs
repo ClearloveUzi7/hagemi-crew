@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { writeJsonAtomic, readJsonSafe } from '../vendor/external-orchestrator/lib/fs-atomic.mjs';
 import { callSingleProvider } from '../vendor/external-orchestrator/lib/llm-client.mjs';
+import { recordExternalUsage } from './usage-recorder.mjs';
 
 const DEFAULT_PIPELINE_DIR = path.join(os.homedir(), '.gemini', 'stitu-o-studio', 'pipelines');
 
@@ -112,13 +113,30 @@ export class AutoPipelineEngine {
     }
   }
 
-  async _invokeModel(binding, messages, { maxTokens = 1200, temperature = 0.4, signal } = {}) {
+  async _invokeModel(binding, messages, { maxTokens = 1200, temperature = 0.4, signal, stage = 'pipeline', summary = '', cwd = '' } = {}) {
+    const t0 = Date.now();
+    let res;
     if (this._customCallLlm) {
-      return await this._customCallLlm({ providerId: binding.providerId, model: binding.model, messages, maxTokens, temperature, signal });
+      res = await this._customCallLlm({ providerId: binding.providerId, model: binding.model, messages, maxTokens, temperature, signal });
+    } else {
+      const provider = this.orchStore?.getProviderWithSecret?.(binding.providerId);
+      if (!provider) throw new Error(`未找到渠道: ${binding.providerId}`);
+      res = await callSingleProvider({ provider, model: binding.model, messages, maxTokens, temperature, signal });
     }
-    const provider = this.orchStore?.getProviderWithSecret?.(binding.providerId);
-    if (!provider) throw new Error(`未找到渠道: ${binding.providerId}`);
-    return await callSingleProvider({ provider, model: binding.model, messages, maxTokens, temperature, signal });
+    if (this.orchStore && res?.usage) {
+      recordExternalUsage(this.orchStore, {
+        source: 'auto-pipeline',
+        role: 'pipeline',
+        providerId: binding?.providerId || '',
+        model: binding?.model || '',
+        usage: res.usage,
+        durationMs: Date.now() - t0,
+        summary: summary || `auto-pipeline:${stage}`,
+        cwd: cwd || this.spaDir || 'auto-pipeline',
+        status: 'completed'
+      });
+    }
+    return res;
   }
 
   /** 创建并启动（或分步执行）流水线 */
@@ -273,7 +291,7 @@ export class AutoPipelineEngine {
       const res = await this._invokeModel(pipe.models[0], [
         { role: 'system', content: '你是首席架构评审官，请输出 JSON: {"tldr":"","consensus":[],"disagreements":[],"actionItems":[{"title":"","owner":"coder"}],"ruleCandidates":[]}' },
         { role: 'user', content: pipe.task }
-      ], { signal });
+      ], { signal, stage: 'review', summary: pipe.task.slice(0, 120), cwd: pipe.workspacePath });
       let parsed = null;
       try {
         const m = String(res?.content || '').match(/\{[\s\S]*\}/);
@@ -316,7 +334,7 @@ export class AutoPipelineEngine {
     const res = await this._invokeModel(coderModel, [
       { role: 'system', content: '你是资深全栈工程师，输出精确、可落地的改动清单与代码补丁。' },
       { role: 'user', content: prompt }
-    ], { maxTokens: 1800, temperature: 0.3, signal });
+    ], { maxTokens: 1800, temperature: 0.3, signal, stage: 'dispatch', summary: pipe.task.slice(0, 120), cwd: pipe.workspacePath });
 
     stage.output = {
       mode: pipe.dryRunDispatch ? 'dry-run-patch' : 'execute-plan',
@@ -342,7 +360,7 @@ export class AutoPipelineEngine {
         role: 'user',
         content: `任务：${pipe.task}\n\n待审方案：\n${String(dispatchOut.patchText || '').slice(0, 6000)}`
       }
-    ], { maxTokens: 1000, temperature: 0.2, signal });
+    ], { maxTokens: 1000, temperature: 0.2, signal, stage: 'audit', summary: pipe.task.slice(0, 120), cwd: pipe.workspacePath });
 
     let parsed = null;
     try {

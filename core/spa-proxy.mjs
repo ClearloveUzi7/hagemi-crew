@@ -83,7 +83,7 @@ export function createSpaProxy(options = {}) {
 
   const handleCoreApiRoutes = createCoreApiRoutes({ spaDir, bus, router, adapter, acBase: AC_BASE });
   const handleSkillsRoutes = createSkillsRoutes({ spaDir, router, isWithinDir });
-  const handlePromptRoutes = createPromptRoutes({ bus, router });
+  const handlePromptRoutes = createPromptRoutes({ bus, router, spaDir, getChatroomBundle });
   const handleSystemRoutes = createSystemRoutes({ spaDir });
   const handleOrchRoutes = createOrchRoutes({ spaDir, orchBase: ORCH_BASE });
   const handleOrbitRoutes = createOrbitRoutes({ spaDir, orbitBase: ORBIT_BASE });

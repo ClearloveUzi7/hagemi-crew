@@ -31,6 +31,7 @@ export async function handleChatroomRoutes(ctx) {
               providerId,
               model,
               slot,
+              orchStore,
               callLlm: ({ model: m, messages, temperature, maxTokens }) =>
                 callSingleProvider({ provider, model: m, messages, temperature, maxTokens })
             });

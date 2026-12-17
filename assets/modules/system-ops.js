@@ -6,6 +6,9 @@
     'btn-toggle-lang': { t: '切换语言', d: '在中文 / 英文之间切换整个界面。' },
     'btn-toggle-fx': { t: '背景动效开关', d: '开关背景的星空 / 雪花粒子动画。电脑卡顿时可关闭。' },
     'btn-toggle-theme': { t: '深色 / 浅色主题', d: '切换深色主题与冰原护眼浅色主题。' },
+    'btn-zoom-out': { t: '缩小界面', d: '将工作台整体画面与字体缩小 10%（最低 85%）。' },
+    'btn-zoom-reset': { t: '重置界面缩放', d: '一键恢复默认 100% 缩放比例。' },
+    'btn-zoom-in': { t: '放大界面', d: '将工作台整体画面与字体放大 10%（最高 150%）。' },
     'btn-open-cmdk': { t: '全局命令面板', d: '模糊搜索并直达各功能页、哈基米、技能、能力。', k: '快捷键 Ctrl+K' },
     'btn-emergency-fuse': { t: '紧急熔断', d: '立即暂停自动续跑与所有派工，防止继续消耗额度。' },
 
@@ -575,6 +578,7 @@
   applyTheme(CUR_THEME);
   applyLang(CUR_LANG);
   updateFxButton();
+  if (typeof applyUiScale === 'function') applyUiScale(typeof CUR_UI_SCALE !== 'undefined' ? CUR_UI_SCALE : 100);
   renderPresetTiles('');
   await refreshHealth();
   await loadTools();

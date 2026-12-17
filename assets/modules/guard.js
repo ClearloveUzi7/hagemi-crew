@@ -122,11 +122,28 @@ async function loadAutocontinue() {
     const rac = st?.resumeAfterCompact || {};
     const racCfg = rac.config || {};
     AC_RAC_CUR = !!racCfg.enabled;
-    $('#ac-enabled').className = 'tag ' + (en ? 'ok' : 'err');
-    $('#ac-enabled').textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
-    $('#ac-today').textContent = '今日续跑: ' + (stats.day ?? stats.total ?? 0);
-    $('#ac-rac').className = 'tag ' + (AC_RAC_CUR ? 'ok' : '');
-    $('#ac-rac').textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+    const acEnabledEl = $('#ac-enabled');
+    if (acEnabledEl) {
+      acEnabledEl.className = 'tag ' + (en ? 'ok' : 'err');
+      acEnabledEl.textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
+    }
+    const acToggleBtn = $('#btn-ac-toggle');
+    if (acToggleBtn) {
+      acToggleBtn.className = 'btn ' + (en ? 'ok' : 'err');
+      acToggleBtn.textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
+    }
+    const acTodayEl = $('#ac-today');
+    if (acTodayEl) acTodayEl.textContent = '今日续跑: ' + (stats.day ?? stats.total ?? 0);
+    const acRacEl = $('#ac-rac');
+    if (acRacEl) {
+      acRacEl.className = 'tag ' + (AC_RAC_CUR ? 'ok' : '');
+      acRacEl.textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+    }
+    const acRacBtn = $('#btn-ac-rac-toggle');
+    if (acRacBtn) {
+      acRacBtn.className = 'btn ' + (AC_RAC_CUR ? 'ok' : 'ghost');
+      acRacBtn.textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+    }
 
     $$('[data-acstat]').forEach(el => {
       const k = el.dataset.acstat;
@@ -161,12 +178,30 @@ async function loadAutocontinue() {
       logPre.textContent = racSummary + (logs ? '\n\n--- Engine Logs ---\n' + logs.split(/\r?\n/).slice(-20).join('\n') : '');
     }
 
-    $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
+    if ($('#ac-stats')) $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
     renderAcSessions(st.sessions || []);
   } catch (e) {
-    $('#ac-enabled').className = 'tag err';
-    $('#ac-enabled').textContent = '引擎离线';
-    $('#ac-stats').textContent = '// ' + e.message;
+    const acEnabledEl = $('#ac-enabled');
+    if (acEnabledEl) {
+      acEnabledEl.className = 'tag err';
+      acEnabledEl.textContent = '引擎离线';
+    }
+    const acToggleBtn = $('#btn-ac-toggle');
+    if (acToggleBtn) {
+      acToggleBtn.className = 'btn err';
+      acToggleBtn.textContent = '续跑保障: 离线';
+    }
+    const acRacEl = $('#ac-rac');
+    if (acRacEl) {
+      acRacEl.className = 'tag';
+      acRacEl.textContent = '压缩后续跑: —';
+    }
+    const acRacBtn = $('#btn-ac-rac-toggle');
+    if (acRacBtn) {
+      acRacBtn.className = 'btn ghost';
+      acRacBtn.textContent = '压缩后续跑: —';
+    }
+    if ($('#ac-stats')) $('#ac-stats').textContent = '// ' + e.message;
   }
 }
 
