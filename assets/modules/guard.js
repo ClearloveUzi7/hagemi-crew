@@ -1,0 +1,415 @@
+// Extracted from stitu_console.html (Wave 3): Auto-Continue Guard, 20 Tools, Rules & Command Palette
+
+/* ===== 断点续跑保障控制（含 6 项统计、子标签、单会话模式、自动确认项目白名单、完整设置与压缩续跑日志） ===== */
+let AC_RAC_CUR = false;
+let AC_STATE_CACHE = null;
+
+function renderAcSessions(sessions) {
+  const q = ($('#ac-sess-search')?.value || '').trim().toLowerCase();
+  const list = (sessions || []).filter(s => !q || String(s.title || s.id || s.conversationId || '').toLowerCase().includes(q)).slice(0, 30);
+  $('#ac-session-list').innerHTML = list.length
+    ? list.map(s => {
+        const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+        const sid = s.id || s.conversationId || '';
+        const mode = s.mode || 'default';
+        return `<div style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="min-width:0;flex:1">
+            <b>${esc(s.title || sid || (isEn ? 'Session' : '会话'))}</b>
+            <div class="dim">${isEn ? `Resume ${s.count || 0} · Loop ${s.loopCount || 0}` : `续跑 ${s.count || 0} 次 · 循环 ${s.loopCount || 0} 次`}</div>
+          </div>
+          <div style="display:flex;gap:5px;align-items:center">
+            <select class="inp" style="width:auto;padding:2px 6px;font-size:11px" data-sess-mode="${esc(sid)}">
+              <option value="default" ${mode === 'default' ? 'selected' : ''}>${isEn ? 'Follow Default' : '跟随默认'}</option>
+              <option value="off" ${mode === 'off' ? 'selected' : ''}>${isEn ? 'Off' : '关闭'}</option>
+              <option value="loop" ${mode === 'loop' ? 'selected' : ''}>${isEn ? 'Auto Loop' : '自主循环'}</option>
+            </select>
+            <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-sess-reset="${esc(sid)}" title="${isEn ? 'Reset retry and loop counters for this session' : '将此会话的续跑重试与循环计数清零'}">${isEn ? 'Reset' : '清零'}</button>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="muted">暂无匹配会话</div>';
+
+  $$('[data-sess-mode]').forEach(sel => sel.addEventListener('change', async () => {
+    await fetch('/api/autocontinue/mode', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: sel.dataset.sessMode, mode: sel.value }),
+    }).catch(() => {});
+    toast(`已切换会话模式为 ${sel.value}`);
+    loadAutocontinue();
+  }));
+  $$('[data-sess-reset]').forEach(btn => btn.addEventListener('click', async () => {
+    await fetch('/api/autocontinue/session/reset', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: btn.dataset.sessReset }),
+    }).catch(() => {});
+    toast('已清零会话续跑计数');
+    loadAutocontinue();
+  }));
+}
+
+async function loadAcProjectsWhitelist() {
+  const box = $('#ac-projects-list');
+  if (!box) return;
+  box.innerHTML = '<div class="dim">正在读取项目列表…</div>';
+  try {
+    const r = await fetch('/api/autocontinue/projects').then(x => x.json());
+    const projs = r.projects || r || [];
+    const cfg = AC_STATE_CACHE?.config || {};
+    const allowProjs = new Set(cfg.autoConfirmProjects || []);
+    const allowSess = new Set(cfg.autoConfirmSessions || []);
+    if (!Array.isArray(projs) || !projs.length) {
+      box.innerHTML = '<div class="muted">暂无可配置项目</div>';
+      return;
+    }
+    box.innerHTML = projs.slice(0, 30).map(p => {
+      const pid = p.id || p.projectId || p.name || '';
+      const chk = allowProjs.has(pid) ? 'checked' : '';
+      return `<div style="border-bottom:1px solid var(--border);padding:6px 4px;font-size:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" data-acproj="${esc(pid)}" ${chk}>
+            <b>${esc(p.name || pid)}</b>
+          </label>
+          <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-acproj-exp="${esc(pid)}">展开会话</button>
+        </div>
+        <div id="acproj-sess-${esc(pid).replace(/[^a-zA-Z0-9_-]/g, '_')}" style="padding-left:18px;margin-top:4px"></div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-acproj]').forEach(cb => cb.addEventListener('change', async () => {
+      const next = [...box.querySelectorAll('[data-acproj]:checked')].map(x => x.dataset.acproj);
+      await fetch('/api/autocontinue/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoConfirmProjects: next }),
+      }).catch(() => {});
+      toast('已更新项目自动放行白名单');
+    }));
+    box.querySelectorAll('[data-acproj-exp]').forEach(btn => btn.addEventListener('click', async () => {
+      const pid = btn.dataset.acprojExp;
+      const target = box.querySelector('#acproj-sess-' + pid.replace(/[^a-zA-Z0-9_-]/g, '_'));
+      if (!target) return;
+      if (target.dataset.loaded) { target.hidden = !target.hidden; return; }
+      target.innerHTML = '<span class="dim">加载会话中…</span>';
+      const sr = await fetch('/api/autocontinue/sessions?limit=500&projectId=' + encodeURIComponent(pid)).then(x => x.json()).catch(() => ({}));
+      const list = sr.sessions || sr || [];
+      target.dataset.loaded = '1';
+      target.innerHTML = Array.isArray(list) && list.length
+        ? list.slice(0, 30).map(s => {
+            const sid = s.id || s.conversationId || '';
+            return `<label style="display:block;font-size:11px;margin:2px 0"><input type="checkbox" data-acsess="${esc(sid)}" ${allowSess.has(sid) ? 'checked' : ''}> ${esc(s.title || sid)}</label>`;
+          }).join('')
+        : '<span class="dim">该项目下暂无会话</span>';
+      target.querySelectorAll('[data-acsess]').forEach(scb => scb.addEventListener('change', async () => {
+        const next = [...box.querySelectorAll('[data-acsess]:checked')].map(x => x.dataset.acsess);
+        await fetch('/api/autocontinue/config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ autoConfirmSessions: next }),
+        }).catch(() => {});
+        toast('已更新会话自动放行白名单');
+      }));
+    }));
+  } catch (e) {
+    box.innerHTML = `<div class="dim">加载失败: ${esc(e.message)}</div>`;
+  }
+}
+
+async function loadAutocontinue() {
+  try {
+    const st = await API.acState();
+    AC_STATE_CACHE = st;
+    const cfg = st?.config || {};
+    const stats = st?.stats || {};
+    const en = cfg.enabled !== false;
+    const rac = st?.resumeAfterCompact || {};
+    const racCfg = rac.config || {};
+    AC_RAC_CUR = !!racCfg.enabled;
+    $('#ac-enabled').className = 'tag ' + (en ? 'ok' : 'err');
+    $('#ac-enabled').textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
+    $('#ac-today').textContent = '今日续跑: ' + (stats.day ?? stats.total ?? 0);
+    $('#ac-rac').className = 'tag ' + (AC_RAC_CUR ? 'ok' : '');
+    $('#ac-rac').textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+
+    $$('[data-acstat]').forEach(el => {
+      const k = el.dataset.acstat;
+      el.textContent = stats[k] ?? 0;
+    });
+    const wlEl = $('#ac-whitelist-text');
+    if (wlEl && document.activeElement !== wlEl && cfg.autoConfirmTools !== undefined) {
+      wlEl.value = Array.isArray(cfg.autoConfirmTools) ? cfg.autoConfirmTools.join('\n') : String(cfg.autoConfirmTools || '');
+    }
+    const confEn = $('#ac-conf-enabled');
+    if (confEn) confEn.checked = !!cfg.autoConfirm;
+    $$('input[name="ac-conf-mode"]').forEach(r => { r.checked = (cfg.autoConfirmMode || 'selected') === r.value; });
+    $$('[data-ack]').forEach(inp => {
+      const k = inp.dataset.ack;
+      if (document.activeElement === inp) return;
+      if (inp.type === 'checkbox') inp.checked = !!cfg[k];
+      else if (cfg[k] !== undefined) inp.value = cfg[k];
+    });
+    if ($('#ac-rac-dryrun')) $('#ac-rac-dryrun').checked = !!racCfg.dryRun;
+    if ($('#ac-rac-mode') && racCfg.mode) $('#ac-rac-mode').value = racCfg.mode;
+    if ($('#ac-rac-scope') && racCfg.scope) $('#ac-rac-scope').value = racCfg.scope;
+    const logPre = $('#ac-log-pre');
+    if (logPre) {
+      const logs = Array.isArray(st.logs) ? st.logs.slice(-40).join('\n') : (st.log || '');
+      logPre.textContent = logs || JSON.stringify({ resumeAfterCompact: rac.status || racCfg, recentRecords: (rac.records || []).slice(0, 8) }, null, 2);
+    }
+
+    $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
+    renderAcSessions(st.sessions || []);
+  } catch (e) {
+    $('#ac-enabled').className = 'tag err';
+    $('#ac-enabled').textContent = '引擎离线';
+    $('#ac-stats').textContent = '// ' + e.message;
+  }
+}
+
+$$('#ac-subtabs .ac-subtab').forEach(btn => btn.addEventListener('click', () => {
+  const target = btn.dataset.acpane;
+  $$('#ac-subtabs .ac-subtab').forEach(b => b.classList.toggle('primary', b === btn));
+  $$('#persp-guard .ac-pane').forEach(p => { p.hidden = p.id !== 'ac-pane-' + target; });
+  if (target === 'confirm' && !$('#ac-projects-list')?.innerHTML.trim()) loadAcProjectsWhitelist();
+}));
+$('#ac-sess-search')?.addEventListener('input', () => {
+  if (AC_STATE_CACHE?.sessions) renderAcSessions(AC_STATE_CACHE.sessions);
+});
+$('#ac-conf-enabled')?.addEventListener('change', async (e) => {
+  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoConfirm: e.target.checked }) }).catch(() => {});
+  toast(e.target.checked ? '已开启自动确认' : '已关闭自动确认');
+});
+$$('input[name="ac-conf-mode"]').forEach(r => r.addEventListener('change', async () => {
+  if (!r.checked) return;
+  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoConfirmMode: r.value }) }).catch(() => {});
+  toast(`自动确认模式已设为 ${r.value}`);
+}));
+$('#btn-ac-load-projects')?.addEventListener('click', loadAcProjectsWhitelist);
+$('#btn-ac-save-cfg')?.addEventListener('click', async () => {
+  const patch = {};
+  $$('[data-ack]').forEach(inp => {
+    const k = inp.dataset.ack;
+    if (inp.type === 'checkbox') patch[k] = inp.checked;
+    else if (inp.type === 'number') patch[k] = Number(inp.value);
+    else patch[k] = inp.value;
+  });
+  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => {});
+  toast('已保存 Auto-Continue 设置');
+  loadAutocontinue();
+});
+$('#btn-ac-reset-cfg')?.addEventListener('click', async () => {
+  if (!confirm('确认将 Auto-Continue 所有设置恢复默认？')) return;
+  await fetch('/api/autocontinue/config/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  toast('已恢复默认设置');
+  loadAutocontinue();
+});
+$('#btn-ac-rac-save')?.addEventListener('click', async () => {
+  const mode = $('#ac-rac-mode')?.value || 'notify';
+  const dryRun = !!$('#ac-rac-dryrun')?.checked;
+  if (mode === 'inject-foreground' && !dryRun && !confirm('前台注入模式会在压缩后自动发送续跑指令，确认启用？')) return;
+  await fetch('/api/autocontinue/resume-after-compact', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: AC_RAC_CUR, dryRun, mode, scope: $('#ac-rac-scope')?.value || 'loop-only' }),
+  }).catch(() => {});
+  toast('已保存压缩后续跑策略');
+  loadAutocontinue();
+});
+$('#btn-ac-save-whitelist')?.addEventListener('click', async () => {
+  const txt = $('#ac-whitelist-text')?.value || '';
+  const toolsArr = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const confEn = $('#ac-conf-enabled') ? !!$('#ac-conf-enabled').checked : undefined;
+  const confMode = document.querySelector('input[name="ac-conf-mode"]:checked')?.value;
+  await fetch('/api/autocontinue/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      autoConfirmTools: toolsArr,
+      ...(confEn !== undefined ? { autoConfirm: confEn } : {}),
+      ...(confMode ? { autoConfirmMode: confMode } : {}),
+    }),
+  }).catch(() => {});
+  toast('已保存自动放行工具白名单');
+  loadAutocontinue();
+});
+$('#btn-ac-reset-stats')?.addEventListener('click', async () => {
+  await fetch('/api/autocontinue/stats/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  toast('已清零续跑统计');
+  loadAutocontinue();
+});
+$('#btn-ac-refresh').addEventListener('click', loadAutocontinue);
+$('#btn-ac-toggle').addEventListener('click', async () => {
+  await API.acToggle();
+  toast('已切换续跑保障状态');
+  await loadAutocontinue();
+  await refreshHealth();
+});
+$('#btn-ac-rac-toggle').addEventListener('click', async () => {
+  try {
+    const res = await API.acRacToggle(!AC_RAC_CUR);
+    if (res && res.ok === false) throw new Error(res.error || '切换失败');
+    toast('已切换压缩后续跑策略', 'ok');
+    await loadAutocontinue();
+  } catch (e) {
+    toast('切换压缩后续跑失败：' + (e.message || e), 'err');
+  }
+});
+
+/* ===== 底层 20 项原子能力直通台 ===== */
+let TOOLS = [];
+async function loadTools() {
+  try {
+    const { tools, count } = await API.tools();
+    TOOLS = tools || [];
+    const total = count ?? TOOLS.length;
+    $('#tool-count').textContent = total + ' 项能力';
+    $('#cockpit-tools-badge').textContent = total + ' 项能力就绪';
+    const byDom = {};
+    TOOLS.forEach(t => {
+      const dom = domainLabel(t.source);
+      (byDom[dom] = byDom[dom] || []).push(t);
+    });
+    $('#tool-select').innerHTML = Object.entries(byDom).map(([dom, list]) =>
+      `<optgroup label="${esc(dom)}">${list.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('')}</optgroup>`
+    ).join('');
+    $('#tool-select').addEventListener('change', renderToolArgs);
+    renderToolArgs();
+  } catch (e) {
+    toast('能力列表加载失败: ' + e.message, 'err');
+  }
+}
+
+function renderToolArgs() {
+  const t = TOOLS.find(x => x.name === $('#tool-select').value);
+  if (!t) return;
+  $('#tool-desc').textContent = `${t.description || ''} [${domainLabel(t.source)} · ${t.transport}]`;
+  const props = t.inputSchema?.properties || {};
+  const keys = Object.keys(props);
+  if (!keys.length) {
+    $('#args-form').innerHTML = '<div class="dim" style="grid-column:1/-1">此能力无需额外参数，直接执行即可。</div>';
+    return;
+  }
+  $('#args-form').innerHTML = keys.map(k => {
+    const p = props[k] || {};
+    return `<div><label class="lbl">${esc(k)} <span class="dim">(${esc(p.type || 'string')})</span></label><input type="text" data-targ="${esc(k)}" data-ttype="${esc(p.type || 'string')}" placeholder="${esc(p.description || '')}" /></div>`;
+  }).join('');
+}
+
+$('#raw-toggle').addEventListener('change', e => { $('#raw-wrap').style.display = e.target.checked ? 'block' : 'none'; });
+$('#btn-run').addEventListener('click', async () => {
+  const name = $('#tool-select').value;
+  let args = {};
+  if ($('#raw-toggle').checked) {
+    try { args = JSON.parse($('#raw-args').value || '{}'); } catch (e) { toast('JSON 格式错误', 'err'); return; }
+  } else {
+    $$('[data-targ]').forEach(el => {
+      if (!el.value) return;
+      if (el.dataset.ttype === 'number') args[el.dataset.targ] = Number(el.value);
+      else if (el.dataset.ttype === 'boolean') args[el.dataset.targ] = el.value === 'true';
+      else args[el.dataset.targ] = el.value;
+    });
+  }
+  $('#run-status').className = 'tag ice';
+  $('#run-status').textContent = '执行中…';
+  const t0 = performance.now();
+  try {
+    const r = await API.callTool(name, args);
+    const ms = r.durationMs ?? Math.round(performance.now() - t0);
+    $('#run-status').className = 'tag ' + (r.ok ? 'ok' : 'err');
+    $('#run-status').textContent = r.ok ? '成功' : '失败';
+    $('#run-meta').textContent = `${ms}ms · traceId=${r.traceId}`;
+    $('#run-out').textContent = extractText(r.result) || JSON.stringify(r, null, 2);
+    recordTrace({ tool: name, ok: !!r.ok, ms, traceId: r.traceId, detail: name, chain: r.causalChain, payload: r });
+  } catch (e) {
+    $('#run-status').className = 'tag err';
+    $('#run-status').textContent = '错误';
+    $('#run-out').textContent = JSON.stringify(e.data || { error: e.message }, null, 2);
+  }
+});
+
+/* ===== 避坑规则库 ===== */
+async function loadRules() {
+  try {
+    const { rules, activeRules, count, activeCount, cutCount, activePreset } = await API.rules();
+    const list = activePreset ? (activeRules || rules || []) : (rules || []);
+    $('#rules-count').textContent = activePreset
+      ? `生效 ${activeCount} / 总计 ${count}（当前模式已裁 ${cutCount} 条）`
+      : `共 ${count ?? list.length} 条`;
+    $('#rules-list').innerHTML = list.map(r => `
+      <div style="padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span class="tag ice">${esc(r.id || 'rule')}</span>
+          <span class="dim">${esc(r.storage || 'general')} · ${esc((r.scope || []).join(', '))}</span>
+        </div>
+        <div style="font-size:12.5px">${esc(r.content || '')}</div>
+      </div>`).join('') || '<div class="muted">当前模式下无匹配规则</div>';
+  } catch (e) {
+    $('#rules-list').innerHTML = `<div class="tag err">${esc(e.message)}</div>`;
+  }
+}
+$('#btn-reload-rules').addEventListener('click', loadRules);
+$('#btn-add-rule').addEventListener('click', async () => {
+  const content = $('#rule-content').value.trim();
+  if (!content) { toast('请填写规则内容', 'err'); return; }
+  const scope = $('#rule-scope').value.split(',').map(s => s.trim()).filter(Boolean);
+  await API.addRule({ content, scope: scope.length ? scope : ['*'], storage: $('#rule-storage').value });
+  $('#rule-content').value = '';
+  $('#rule-status').className = 'tag ok';
+  $('#rule-status').textContent = '已落盘';
+  toast('避坑规则已持久化写入');
+  loadRules();
+});
+
+/* ===== Ctrl+K 命令面板 ===== */
+function openCmdk() {
+  $('#cmdk-modal').classList.add('open');
+  $('#cmdk-input').value = '';
+  renderCmdkItems('');
+  setTimeout(() => $('#cmdk-input').focus(), 20);
+}
+function closeCmdk() { $('#cmdk-modal').classList.remove('open'); }
+
+function renderCmdkItems(q) {
+  const kw = q.toLowerCase().trim();
+  const baseActions = [
+    { label: '切换域：执行控制台（协同配方与派工台）', tag: 'DOMAIN', fn: () => switchPerspective('cockpit') },
+    { label: '切换域：模型与协作（原生挂载与渠道池）', tag: 'DOMAIN', fn: () => switchPerspective('models') },
+    { label: '切换域：哈基米与规则（442 智囊与规则库）', tag: 'DOMAIN', fn: () => switchPerspective('experts') },
+    { label: '切换域：Skills 市场（搜索全网 SKILL.md）', tag: 'SKILLS', fn: () => switchPerspective('skills') },
+    { label: '切换域：提示词优化（Gemini & 反重力编译评估）', tag: 'PROMPT', fn: () => switchPerspective('prompt') },
+    { label: '切换域：保障与回放（续跑引擎与因果追踪）', tag: 'DOMAIN', fn: () => switchPerspective('guard') },
+    { label: '切换域：新手教程（3 分钟快速上手）', tag: 'GUIDE', fn: () => switchPerspective('guide') },
+    { label: '主题切换：反重力深色星空 / 冰原雪地蓝浅色', tag: 'THEME', fn: () => applyTheme(CUR_THEME === 'dark' ? 'light' : 'dark') },
+    { label: '背景动效：开启 / 关闭星空与雪花粒子', tag: 'FX', fn: () => $('#btn-toggle-fx')?.click() },
+    { label: '语言切换：简体中文 / English 双语切换', tag: 'I18N', fn: () => applyLang(CUR_LANG === 'zh' ? 'en' : 'zh') },
+    { label: '快捷操作：紧急熔断并暂停断点续跑', tag: 'GUARD', fn: () => $('#btn-emergency-fuse')?.click() },
+    { label: '快捷操作：一键对齐同步执行渠道模型到原生菜单', tag: 'SYNC', fn: () => $('#btn-sync-all-models')?.click() },
+    ...PRESET_DEFS.map(p => ({ label: `工作流模式：${p.label}（${p.desc.slice(0, 18)}…）`, tag: 'MODE', fn: () => applyPreset(p.id) })),
+    ...ALL_EXPERTS_CACHE.slice(0, 60).map(e => ({
+      label: `召唤哈基米：${e.name || e.slug}（${e.slug}）`,
+      tag: 'EXPERT',
+      fn: () => { switchPerspective('experts'); openExpertDrawer({ slug: e.slug, name: e.name || e.slug, desc: e.description || '', div: e.division || '' }); },
+    })),
+    ...LAST_SKILLS_LIST.slice(0, 30).map(s => ({
+      label: `装配 Skill：${s.name}（${s.source}）`,
+      tag: 'SKILL',
+      fn: () => { switchPerspective('skills'); $('#skill-q').value = s.slug; searchSkillsRegistry(s.slug); },
+    })),
+    ...TOOLS.map(t => ({ label: `执行原子能力：${t.name}`, tag: domainLabel(t.source), fn: () => { switchPerspective('guard'); $('#tool-select').value = t.name; renderToolArgs(); $('#tool-select').scrollIntoView({ behavior: 'smooth' }); } })),
+  ];
+  const filtered = kw ? baseActions.filter(a => a.label.toLowerCase().includes(kw) || a.tag.toLowerCase().includes(kw)) : baseActions.slice(0, 18);
+  const box = $('#cmdk-list');
+  box.innerHTML = filtered.map((item, i) => `
+    <div class="cmdk-item ${i === 0 ? 'sel' : ''}" data-cidx="${i}">
+      <span>${esc(item.label)}</span>
+      <span class="tag">${esc(item.tag)}</span>
+    </div>`).join('');
+  box.querySelectorAll('.cmdk-item').forEach(el => el.addEventListener('click', () => {
+    filtered[Number(el.dataset.cidx)].fn();
+    closeCmdk();
+  }));
+}
+
+$('#btn-open-cmdk').addEventListener('click', openCmdk);
+$('#cmdk-modal').addEventListener('click', (e) => { if (e.target.id === 'cmdk-modal') closeCmdk(); });
+$('#cmdk-input').addEventListener('input', (e) => renderCmdkItems(e.target.value));
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
+  if (e.key === 'Escape') { closeCmdk(); $('#expert-drawer').classList.remove('open'); $('#skill-detail-modal')?.classList.remove('open'); $('#orch-provider-modal')?.classList.remove('open'); }
+});
+

@@ -24,6 +24,15 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
     assert.ok(html.includes("persp-chatroom"));
 
     for (const p of [
+      "/assets/console.css",
+      "/assets/modules/app-core.js",
+      "/assets/modules/i18n.js",
+      "/assets/modules/models-ledger.js",
+      "/assets/modules/experts.js",
+      "/assets/modules/cockpit.js",
+      "/assets/modules/skills.js",
+      "/assets/modules/guard.js",
+      "/assets/modules/system-ops.js",
       "/assets/chatroom.js",
       "/assets/chatroom.css",
       "/api/chatrooms",

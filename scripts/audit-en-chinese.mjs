@@ -9,20 +9,22 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const htmlPath = path.join(ROOT, "stitu_console.html");
+const i18nJsPath = path.join(ROOT, "assets", "modules", "i18n.js");
 const chatroomJsPath = path.join(ROOT, "assets", "chatroom.js");
 
 let errors = 0;
 
-if (fs.existsSync(htmlPath)) {
-  const html = fs.readFileSync(htmlPath, "utf8");
-  const wmMatch = html.match(/const WORD_MAP\s*=\s*\{([\s\S]*?)\};/);
+for (const targetPath of [htmlPath, i18nJsPath]) {
+  if (!fs.existsSync(targetPath)) continue;
+  const content = fs.readFileSync(targetPath, "utf8");
+  const wmMatch = content.match(/const WORD_MAP\s*=\s*[\{\[]([\s\S]*?)[\}\]]\s*;/);
   if (wmMatch) {
     const singleCharKeys = [];
-    const keyRe = /['"]([\u4e00-\u9fff])['"]\s*:/g;
+    const objKeyRe = /['"]([\u4e00-\u9fff])['"]\s*:/g;
+    const arrKeyRe = /\[\s*['"]([\u4e00-\u9fff])['"]\s*,/g;
     let m;
-    while ((m = keyRe.exec(wmMatch[1])) !== null) {
-      singleCharKeys.push(m[1]);
-    }
+    while ((m = objKeyRe.exec(wmMatch[1])) !== null) singleCharKeys.push(m[1]);
+    while ((m = arrKeyRe.exec(wmMatch[1])) !== null) singleCharKeys.push(m[1]);
     if (singleCharKeys.length > 0) {
       console.error("WORD_MAP_SINGLE_CHAR_FORBIDDEN:", [...new Set(singleCharKeys)].join(", "));
       errors++;

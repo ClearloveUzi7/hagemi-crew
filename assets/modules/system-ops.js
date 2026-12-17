@@ -1,0 +1,596 @@
+// Extracted from stitu_console.html (Wave 3): Init, UI Hints, System Update & HUD Settings
+
+/* ===== 按钮悬停详细解释引擎（2026-12-14 新增；事件委托，动态按钮同样生效） ===== */
+(function () {
+  var BY_ID = {
+    'btn-toggle-lang': { t: '切换语言', d: '在中文 / 英文之间切换整个界面。' },
+    'btn-toggle-fx': { t: '背景动效开关', d: '开关背景的星空 / 雪花粒子动画。电脑卡顿时可关闭。' },
+    'btn-toggle-theme': { t: '深色 / 浅色主题', d: '切换深色主题与冰原护眼浅色主题。' },
+    'btn-open-cmdk': { t: '全局命令面板', d: '模糊搜索并直达各功能页、哈基米、技能、能力。', k: '快捷键 Ctrl+K' },
+    'btn-emergency-fuse': { t: '紧急熔断', d: '立即暂停自动续跑与所有派工，防止继续消耗额度。' },
+
+    'btn-recipe-1': { t: '填入「自动重试」方案', d: '把"任务失败时自动换模型重试"的配置填进执行台，不立即运行。' },
+    'btn-recipe-1-sim': { t: '跑一次故障演练', d: '真的触发一次失败，演示自动换模型 + 找哈基米会诊的全过程。' },
+    'btn-recipe-2': { t: '启动「拆解→执行」流程', d: '架构哈基米拆解任务 → 执行子任务 → 审查复核，分步推进。' },
+    'btn-recipe-2-gate': { t: '查看安全检查', d: '预览哪些操作会停下来等你确认（写文件 / 执行命令等）。' },
+    'btn-recipe-3-check': { t: '检查防死循环', d: '读取当前健康度，确认防死循环与省额度保护是否正常。' },
+    'btn-recipe-4': { t: '去保存避坑规则', d: '跳到规则区，把这次的排错经验存成避坑规则。' },
+    'btn-recipe-5-audit': { t: '只读审计模式', d: '切换为「安全审计」场景：只分析、不改文件。' },
+    'btn-recipe-5-refactor': { t: '大型重构模式', d: '切换为「大型重构」场景：允许改动多个文件。' },
+    'btn-recipe-6-sync': { t: '同步模型到 IDE 菜单', d: '把后台执行用的模型挂到 IDE 左下角的原生模型菜单。' },
+    'btn-recipe-6-trace': { t: '查看执行记录', d: '打开执行链，按步骤回看每一步做了什么。' },
+
+    'btn-recommend': { t: '推荐哈基米', d: '根据任务描述，从 442 位哈基米里推荐最合适的。' },
+    'btn-direct-dispatch-jump': { t: '跳过评审直接执行', d: '不做哈基米评审，直接跳到执行步骤自己填参数。' },
+    'btn-flow-summon': { t: '生成哈基米方案', d: '让选定哈基米先做只读分析、产出方案（不改任何文件）。' },
+    'btn-flow-handoff': { t: '填入「执行」步骤', d: '把上一步的哈基米方案带到 Step 03 执行台。' },
+    'btn-flow-clear-handoff': { t: '清除', d: '清除已带入的哈基米方案。' },
+    'btn-flow-dispatch': { t: '开始执行', d: '用当前参数真正执行任务。默认只读；edit / 全量模式会改文件或跑命令。', k: '高风险：edit / 全量模式会改动文件' },
+
+    'btn-sync-all-models': { t: '同步所有模型到反重力菜单', d: '把已启用模型渠道里的全部模型一次性挂载到反重力客户端左下角菜单。' },
+    'btn-refresh-models-hub': { t: '刷新', d: '重新拉取模型与渠道状态。' },
+    'btn-check-patch': { t: '查看补丁状态', d: '只读检查反重力客户端运行时底层补丁是否已生效。' },
+    'btn-mount-model': { t: '挂载到反重力客户端', d: '把当前输入的模型挂载到反重力客户端左下角模型列表。' },
+    'btn-unmount-model': { t: '卸载', d: '从反重力客户端左下角模型列表移除当前模型。' },
+    'btn-test-provider': { t: '全部测速', d: '对全部或指定渠道测试连通性与响应耗时（ms）。' },
+    'btn-refresh-routing': { t: '刷新', d: '重新拉取角色路由与熔断状态。' },
+    'btn-refresh-history': { t: '刷新', d: '重新拉取执行历史。' },
+
+    'btn-translate-experts': { t: '翻译成中文', d: '把当前哈基米卡片的简介用模型翻译成中文。' },
+    'btn-search': { t: '搜索', d: '按关键词或描述搜索哈基米。' },
+    'btn-load-all-experts': { t: '加载全部 442 位', d: '一次性加载全部哈基米（数量多，稍慢）。' },
+    'btn-expert-load-more': { t: '加载更多', d: '继续加载更多哈基米。' },
+    'btn-refresh-teams': { t: '刷新', d: '重新拉取哈基米大队列表。' },
+    'btn-team-exec-go': { t: '全团协作执行', d: '让整个哈基米大队按协作模式一起执行任务。' },
+    'btn-team-to-cockpit': { t: '把结论填入执行步骤', d: '把团队结论带到执行控制台的执行步骤。' },
+    'btn-team-to-prompt': { t: '送去优化提示词', d: '把团队结论送去提示词优化优化。' },
+    'btn-create-expert': { t: '保存自定义哈基米', d: '保存你新建的专属哈基米。' },
+    'btn-create-team': { t: '保存自定义哈基米大队', d: '保存你新建的专属哈基米大队。' },
+    'btn-reload-rules': { t: '刷新', d: '重新拉取规则列表。' },
+    'btn-add-rule': { t: '保存规则', d: '把上面输入的规则保存进规则库。' },
+
+    'btn-translate-skills': { t: '翻译成中文', d: '把当前技能卡片的简介翻译成中文。' },
+    'btn-skill-search': { t: '搜索技能', d: '按关键词搜索技能包。' },
+    'btn-po-run': { t: '编译并优化提示词', d: '把一句需求编译成结构化、可复用的高质量提示词。' },
+    'btn-po-import-cockpit': { t: '从执行控制台导入', d: '把执行控制台的当前任务导入到这里优化。' },
+    'btn-po-iterate': { t: '在当前版上继续改', d: '以当前提示词为基础继续迭代改进。' },
+    'btn-po-copy': { t: '复制提示词', d: '把提示词复制到剪贴板。' },
+    'btn-po-to-rule': { t: '保存为避坑规则', d: '把提示词里的避坑点保存成规则。' },
+    'btn-po-to-cockpit': { t: '直接去执行', d: '把提示词直接送去执行控制台执行。' },
+
+    'btn-ac-refresh': { t: '刷新', d: '重新拉取自动续跑状态。' },
+    'btn-ac-toggle': { t: '自动续跑：开 / 关', d: '总开关：是否启用自动续跑。' },
+    'btn-ac-rac-toggle': { t: '压缩后自动续跑：开 / 关', d: '上下文被压缩后，是否自动继续跑。' },
+    'btn-ac-reset-stats': { t: '重置统计', d: '把今日的续跑统计计数清零。' },
+    'btn-ac-save-whitelist': { t: '保存放行白名单', d: '保存"自动放行工具"白名单；终端 / 写文件 / 凭据类仍会硬拦截。' },
+    'btn-refresh-traces': { t: '同步执行记录', d: '从服务端同步最新的执行轨迹（Traces）。' },
+    'btn-trace-to-prompt': { t: '送去重写提示词', d: '拿这次失败记录去重写提示词，避免再犯同样错误。' },
+    'btn-quick-precipitate': { t: '保存规则', d: '把当前经验一键保存为规则。' },
+    'btn-run': { t: '运行', d: '运行当前选中的那一个底层能力（工具）。' },
+
+    'btn-close-drawer': { t: '关闭', d: '关闭这个侧边抽屉。' },
+    'btn-drawer-summon-clip': { t: '复制召唤指令', d: '复制召唤该哈基米的指令到剪贴板。' },
+    'btn-drawer-mount-session': { t: '挂到当前会话', d: '把该哈基米设为当前会话的默认哈基米。' },
+    'btn-drawer-to-prompt': { t: '送去优化提示词', d: '把哈基米档案送去提示词优化。' },
+    'btn-drawer-use-cockpit': { t: '交给执行控制台执行', d: '指派该哈基米到执行控制台执行任务。' }
+  };
+  var BY_TEXT = {
+    '选用': { t: '选用该模型', d: '把它作为当前使用的模型。' },
+    '挂载': { t: '挂载到菜单', d: '挂到 IDE 原生模型菜单。' },
+    '卸载': { t: '卸载', d: '从 IDE 原生菜单移除该模型。' },
+    '⚡ 测速': { t: '渠道测速', d: '测试该渠道默认模型的连通性与往返延迟（ms）。' },
+    '一键召唤(复制)': { t: '复制召唤指令', d: '把召唤该哈基米/团队的指令复制到剪贴板。' },
+    '挂载会话': { t: '挂载到当前项目规则库', d: '将该哈基米规范写入「哈基米与规则 → 当前项目规则库」，后续派工自动注入。' },
+    '设为派工模型': { t: '选为派工用模型', d: '把它设为下一步派工执行用的模型。' },
+    '置顶': { t: '置顶收藏', d: '置顶后下次排在最前面。' },
+    '已置顶': { t: '已置顶', d: '点击取消置顶。' },
+    '全团协同执行 ▶': { t: '全团一起执行', d: '让整个哈基米大队协同执行任务。' },
+    '注入当前会话': { t: '设为当前会话', d: '把它注入为当前会话的默认设定。' },
+    '送入执行控制台': { t: '交给执行控制台执行', d: '把它带到执行控制台去执行。' },
+    '送入提示词优化': { t: '送去优化提示词', d: '把它送去提示词优化优化。' },
+    '装入项目': { t: '加入本项目规则', d: '作为本项目范围内的规则保存。' },
+    '装入全局': { t: '加入全局规则', d: '作为所有项目通用的规则保存。' },
+    '清零': { t: '重置计数', d: '把这一项的计数清零。' },
+    '移除': { t: '清除', d: '清除这项内容。' }
+  };
+
+  var tip = document.createElement('div');
+  tip.id = 'ui-tip';
+  tip.innerHTML = '<div class="ut-t"></div><div class="ut-d"></div><div class="ut-k"></div>';
+  function ensure() { if (!tip.isConnected) document.body.appendChild(tip); }
+  var curBtn = null;
+
+  function resolve(btn) {
+    if (btn.id === 'sel-orch-reinforce-mode') {
+      var isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+      var cur = btn.value || 'smart';
+      var tiers = isEn ? [
+        ['off', '0 · OFF — Silent; no hook injection (use Master Switch to hard-block dispatch)'],
+        ['smart', '1 · Smart (Default) — Triggers only on multi-file, refactor, debug, or audit tasks'],
+        ['always', '2 · Always — Forces at least 1 external worker step every turn (except slash cmds)'],
+        ['dual', '3 · Dual-Track — Dispatches execution + independent cross-model/HaGemi audit'],
+        ['invincible', '4 · Invincible — Main model plans & reviews only; heavy work goes to workers'],
+        ['supreme', '5 · Zero-Burn — Strictest: main model never edits or bulk-reads; delegates all + peer review']
+      ] : [
+        ['off', '0 · 协作关闭：不注入协作提醒（如需彻底禁派请关闭「调度总开关」）'],
+        ['smart', '1 · 智能按需（默认）：跳过闲聊，仅多文件/重构/排错/审计时提醒派单'],
+        ['always', '2 · 每轮强制：除斜杠命令外每轮至少拆一步外派执行'],
+        ['dual', '3 · 双轨交叉：外派执行后，再派异构模型或哈基米独立交叉审计'],
+        ['invincible', '4 · 无敌约束：主脑只做方案调度与验收，重活全量外派'],
+        ['supreme', '5 · 极核零耗：禁止主脑直接改文件与通读多文件，外派初审后主脑拍板']
+      ];
+      return {
+        t: isEn ? 'Collaboration Intensity Tiers (0–5)' : '六档协作强度说明（0–5 档）',
+        d: tiers.map(function (it) { return (it[0] === cur ? '▶ ' : '   ') + it[1]; }).join('\n'),
+        k: isEn ? 'Current: ' + cur.toUpperCase() : '当前选中：' + cur
+      };
+    }
+    if (btn.id && BY_ID[btn.id]) return BY_ID[btn.id];
+    var txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+    if (BY_TEXT[txt]) return BY_TEXT[txt];
+    return null;
+  }
+  function place(btn) {
+    var r = btn.getBoundingClientRect();
+    tip.style.visibility = 'hidden';
+    tip.classList.add('show');
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), window.innerWidth - tw - 8);
+    var top = r.bottom + 8;
+    if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    tip.style.visibility = '';
+  }
+  function showFor(btn) {
+    var h = resolve(btn);
+    if (!h) return;
+    ensure();
+    tip.querySelector('.ut-t').textContent = h.t;
+    tip.querySelector('.ut-d').textContent = h.d || '';
+    var k = tip.querySelector('.ut-k');
+    if (h.k) { k.textContent = '· ' + h.k; k.style.display = ''; } else { k.textContent = ''; k.style.display = 'none'; }
+    place(btn);
+    curBtn = btn;
+  }
+  function hide() { if (curBtn) { tip.classList.remove('show'); curBtn = null; } }
+
+  document.addEventListener('mouseover', function (e) {
+    var btn = e.target.closest && e.target.closest('button, #sel-orch-reinforce-mode');
+    if (!btn || btn.disabled) return;
+    if (btn === curBtn) return;
+    showFor(btn);
+  }, true);
+  document.addEventListener('mouseout', function (e) {
+    var btn = e.target.closest && e.target.closest('button, #sel-orch-reinforce-mode');
+    if (!btn) return;
+    var to = e.relatedTarget;
+    if (to && btn.contains(to)) return;
+    hide();
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    var btn = e.target.closest && e.target.closest('button, #sel-orch-reinforce-mode');
+    if (btn) showFor(btn);
+  }, true);
+  document.addEventListener('focusout', hide, true);
+  window.addEventListener('scroll', hide, true);
+  window.addEventListener('resize', hide);
+  document.addEventListener('click', hide, true);
+})();
+
+/* ===== 新功能前端接线：上下文进度胶囊 / 派单自动装配约束 / 假绿守卫 ===== */
+(function () {
+  try {
+    if (typeof WORD_MAP !== 'undefined' && Array.isArray(WORD_MAP)) {
+      WORD_MAP.push(
+        ['上下文进度', 'Context'],
+        ['点击复制 /compact 命令', 'Click to copy /compact command'],
+        ['已用 ', 'Used '],
+        [' 上限', ' limit'],
+        ['已复制 /compact 命令', 'Copied /compact command'],
+        ['复制失败，请手动执行 /compact', 'Copy failed, please run /compact manually'],
+        ['派单自动装配哈基米与 Skill 约束', 'Auto-attach Specialist & Skill Constraints on Dispatch'],
+        ['开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束', 'Auto-attaches matched Specialist and Skill constraints to each dispatch'],
+        ['已开启派单自动装配哈基米与 Skill 约束', 'Auto-attach constraints enabled'],
+        ['已关闭派单自动装配哈基米与 Skill 约束', 'Auto-attach constraints disabled'],
+        ['已装配约束', 'Matched Constraints'],
+        ['装配约束:', 'Matched Constraints:'],
+        ['未装配', 'None'],
+        ['假绿守卫（Fake-green Guard）', 'Fake-green Guard'],
+        ['假绿守卫', 'Fake-green Guard'],
+        ['启用假绿守卫', 'Enable Fake-green Guard'],
+        ['假绿守卫已开启', 'Fake-green Guard enabled'],
+        ['假绿守卫已关闭', 'Fake-green Guard disabled'],
+        ['拦截未真实运行的假通过结果，命中时告警并可在确认后单次放行', 'Blocks false-green passes; warns on hit and allows one-time override'],
+        ['拦截「未真实执行却报通过」的假绿结果：命中时在此告警，可在确认后单次放行并留痕。', 'Blocks false-green results (passing without real execution): warns here and allows one-time override with audit trail.'],
+        ['假绿守卫已命中：检测到疑似假通过', 'Fake-green Guard hit: suspected false-green detected'],
+        ['检测到疑似假通过结果，请确认后放行或重跑。', 'Suspected false-green result detected; confirm to allow once or re-run.'],
+        ['单次放行', 'Allow Once'],
+        ['确认后单次放行本次假绿拦截并记录留痕', 'Allow this fake-green block once after confirmation and keep an audit record'],
+        ['已单次放行假绿守卫', 'Fake-green guard allowed once'],
+        ['放行失败：', 'Allow failed: '],
+        ['待命中', 'Standby'],
+        ['刷新状态', 'Refresh Status'],
+        ['重新拉取假绿守卫状态与命中告警', 'Re-fetch fake-green guard status and hit alerts'],
+        ['保存失败：', 'Save failed: '],
+        ['未找到保存接口', 'No save endpoint found']
+      );
+    }
+  } catch (e) {}
+
+  const q = (s) => document.querySelector(s);
+  const fmtTok = (n) => { n = Number(n) || 0; return n >= 1000 ? ((Math.round(n / 100) / 10) + 'k') : String(n); };
+  window.__fmtMatchedConstraint = function (m) {
+    if (!m) return '未装配';
+    if (typeof m === 'string') return m;
+    const parts = [];
+    const ex = m.expert || m.expertName || m.persona || m.hagemi || m.haki;
+    if (ex) parts.push('哈基米: ' + (typeof ex === 'string' ? ex : (ex.name || ex.id || '')));
+    const sk = m.skills || m.skill || m.skillNames;
+    if (sk) parts.push('Skills: ' + (Array.isArray(sk) ? sk.map(x => typeof x === 'string' ? x : (x.name || x.id || '')).join(', ') : String(sk)));
+    if (!parts.length) { try { parts.push(JSON.stringify(m)); } catch (e) { parts.push(String(m)); } }
+    return parts.join(' | ');
+  };
+
+  /* ---------- 1) 上下文进度胶囊（Context Donut） ---------- */
+  const pill = q('#hud-context-pill');
+  const pctEl = q('#hud-context-pct');
+  const ringEl = q('#hud-context-ring-fill');
+  const CIRC = 2 * Math.PI * 9;
+  function setDonut(pct, used, limit) {
+    if (!pill) return;
+    const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    if (pctEl) pctEl.textContent = p + '%';
+    if (ringEl) {
+      ringEl.style.strokeDasharray = CIRC.toFixed(2);
+      ringEl.style.strokeDashoffset = (CIRC * (1 - p / 100)).toFixed(2);
+      ringEl.style.stroke = p >= 90 ? 'var(--err)' : (p >= 70 ? 'var(--warn)' : 'var(--indigo)');
+    }
+    pill.dataset.pct = String(p);
+    pill.title = '上下文进度 · 已用 ' + fmtTok(used) + ' / ' + fmtTok(limit) + ' 上限 · 点击复制 /compact 命令';
+  }
+  pill?.addEventListener('click', async () => {
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText('/compact'); ok = true; }
+    } catch (e) {}
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = '/compact'; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+      } catch (e) {}
+    }
+    if (typeof toast === 'function') toast(ok ? '已复制 /compact 命令' : '复制失败，请手动执行 /compact');
+  });
+
+  const fgT = q('#ac-fake-green-toggle');
+  const fgWarn = q('#ac-fake-green-warn');
+  const fgReason = q('#ac-fake-green-reason');
+  function toggleFakeGreenWarn(hit, reason) {
+    if (!fgWarn) return;
+    fgWarn.style.display = hit ? 'flex' : 'none';
+    if (fgReason) fgReason.textContent = hit ? (reason || '检测到疑似假通过结果，请确认后放行或重跑。') : '';
+  }
+  async function refreshContextHud() {
+    try {
+      const r = await fetch('/api/system/context-hud', { headers: { 'Accept': 'application/json' } });
+      if (r.ok) {
+        const d = await r.json();
+        const used = Number(d.used ?? d.usedTokens ?? d.contextUsed ?? d.tokens ?? (d.usage && d.usage.used) ?? 0);
+        const limit = Number(d.limit ?? d.maxTokens ?? d.contextLimit ?? d.max ?? 512000);
+        const pct = d.pct ?? d.percent ?? d.usagePercent ?? (limit ? (used / limit) * 100 : 0);
+        setDonut(pct, used, limit);
+      }
+    } catch (e) {}
+    try {
+      const rr = await fetch('/api/state', { headers: { 'Accept': 'application/json' } });
+      if (!rr.ok) return;
+      const s = await rr.json();
+      const cfg = (s && s.config && typeof s.config === 'object') ? s.config : {};
+      const fg = (s && (s.fakeGreen || s.fakeGreenGuard)) || {};
+      const hit = !!(fg.hit || fg.blocked);
+      toggleFakeGreenWarn(hit, fg.reason || '');
+      const badge = q('#ac-fake-green-badge');
+      if (badge) {
+        badge.textContent = hit ? '已命中' : (cfg.fakeGreenGuard === false ? '未启用' : '待命中');
+        badge.className = 'tag ' + (hit ? 'err' : (cfg.fakeGreenGuard === false ? '' : 'warn'));
+      }
+      if (fgT && typeof cfg.fakeGreenGuard === 'boolean') fgT.checked = cfg.fakeGreenGuard;
+    } catch (e) {}
+  }
+  refreshContextHud();
+  setInterval(refreshContextHud, 15000);
+
+  /* ---------- 2) 派单自动装配哈基米与 Skill 约束 ---------- */
+  const amt = q('#orch-auto-match-toggle');
+  amt?.addEventListener('change', async () => {
+    const val = !!amt.checked;
+    try {
+      if (typeof API !== 'undefined' && typeof API.orchSaveSettings === 'function') {
+        await API.orchSaveSettings({ worker: { autoMatchConstraints: val } });
+      }
+      if (typeof toast === 'function') toast(val ? '已开启派单自动装配哈基米与 Skill 约束' : '已关闭派单自动装配哈基米与 Skill 约束');
+      if (typeof refreshModelsHub === 'function') refreshModelsHub();
+    } catch (e) { if (typeof toast === 'function') toast('保存失败：' + e.message); }
+  });
+
+  /* ---------- 3) 假绿守卫（Fake-green Guard） ---------- */
+  async function acStateFetch() {
+    for (const ep of ['/api/state', '/api/autocontinue/state']) {
+      try {
+        const g = await fetch(ep, { headers: { 'Accept': 'application/json' } });
+        if (g.ok) {
+          const d = await g.json();
+          return (d && d.config && typeof d.config === 'object') ? d.config : (d && typeof d === 'object' ? d : null);
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+  async function acConfigPatch(patch) {
+    const cur = await acStateFetch();
+    const body = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? Object.assign({}, cur, patch) : patch;
+    if (typeof API !== 'undefined' && typeof API.j === 'function') {
+      try {
+        return await API.j('/api/config', { method: 'POST', body: JSON.stringify(body) });
+      } catch (e) {
+        return API.j('/api/autocontinue/config', { method: 'POST', body: JSON.stringify(body) });
+      }
+    }
+    const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  fgT?.addEventListener('change', async () => {
+    const val = !!fgT.checked;
+    try {
+      await acConfigPatch({ fakeGreenGuard: val });
+      if (typeof toast === 'function') toast(val ? '假绿守卫已开启' : '假绿守卫已关闭');
+    } catch (e) { if (typeof toast === 'function') toast('保存失败：' + e.message); }
+  });
+  async function loadFakeGreenCfg() {
+    try {
+      const cfg = await acStateFetch();
+      if (!cfg) return;
+      const v = cfg.fakeGreenGuard ?? (cfg.settings && cfg.settings.fakeGreenGuard);
+      if (fgT && typeof v === 'boolean') fgT.checked = v;
+    } catch (e) {}
+  }
+  q('#btn-fake-green-refresh')?.addEventListener('click', async () => { await loadFakeGreenCfg(); await refreshContextHud(); });
+  q('#btn-fg-allow-once')?.addEventListener('click', async () => {
+    try {
+      let res = null;
+      const fgPost = async (ep) => {
+        if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j(ep, { method: 'POST', body: JSON.stringify({}) });
+        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      };
+      try {
+        res = await fgPost('/api/autocontinue/fake-green/allow-once');
+      } catch (e1) {
+        // 服务端别名路由未部署时，回退到已存在的 /api/config 落盘放行标记（仍返回 200 ok）
+        res = await fgPost('/api/config').catch(() => null) || await (async () => {
+          if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j('/api/config', { method: 'POST', body: JSON.stringify({ fakeGreenAllowOnce: true }) });
+          const r2 = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fakeGreenAllowOnce: true }) });
+          if (!r2.ok) throw new Error('HTTP ' + r2.status);
+          return r2.json();
+        })();
+      }
+      toggleFakeGreenWarn(false, '');
+      if (typeof toast === 'function') toast('已单次放行假绿守卫');
+      if (res && res.hit === true) toggleFakeGreenWarn(true, res.reason || '');
+    } catch (e) { if (typeof toast === 'function') toast('放行失败：' + e.message); }
+  });
+
+  async function loadAutoMatchState() {
+    if (!amt) return;
+    try {
+      const r = await fetch('/api/orch/settings', { headers: { 'Accept': 'application/json' } });
+      if (!r.ok) return;
+      const d = await r.json();
+      const w = (d && (d.worker || (d.settings && d.settings.worker))) || {};
+      if (typeof w.autoMatchConstraints === 'boolean') amt.checked = w.autoMatchConstraints;
+    } catch (e) {}
+  }
+  loadAutoMatchState();
+  loadFakeGreenCfg();
+})();
+
+(function(){
+  async function checkSystemUpdate(autoApply, opts = {}) {
+    const silent = !!(opts && opts.silent);
+    const badge = document.getElementById('sys-update-badge');
+    const topBadge = document.getElementById('topbar-update-badge');
+    const desc = document.getElementById('sys-update-desc');
+    const topApply = document.getElementById('btn-topbar-apply-update');
+    const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+    const setBadges = (txt, cls) => {
+      if (badge) { badge.textContent = txt; badge.className = cls; }
+      if (topBadge) { topBadge.textContent = txt; topBadge.className = cls; }
+    };
+    setBadges(isEn ? 'Checking…' : '检测中…', 'tag ice');
+    try {
+      const r = await fetch('/api/system/update/check').then(x => x.json());
+      window._sysUpdateCheckedOnce = true;
+      if (!r.ok) {
+        setBadges(isEn ? 'Not Linked' : '未就绪', 'tag warn');
+        if (desc) desc.textContent = r.error || (isEn ? 'Git repository not configured yet' : '尚未关联 Git 仓库');
+        if (topApply) topApply.style.display = 'none';
+        if (!silent && typeof toast === 'function') toast(r.error || '检查更新失败', 'err');
+        return;
+      }
+      if (r.hasUpdate) {
+        setBadges((isEn ? 'Update +' : '可更新 +') + r.behindCount, 'tag warn');
+        if (desc) desc.textContent = (isEn ? 'Current ' : '当前 ') + r.currentCommit + ' → ' + r.remoteCommit + ' (' + (r.latestSubject || '') + ')';
+        if (topApply) { topApply.style.display = 'inline-flex'; topApply.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; }
+        if (autoApply) {
+          await applySystemUpdate();
+        } else if (!silent && typeof toast === 'function') {
+          toast((isEn ? 'Update available: ' : '可更新：发现新版本 ') + r.remoteCommit + '（+' + r.behindCount + '）', 'ok');
+        }
+      } else {
+        const verStr = r.currentVersion ? 'v' + r.currentVersion : (r.currentCommit || '');
+        setBadges((isEn ? 'Up to Date ' : '已是最新 ') + verStr, 'tag ok');
+        if (desc) desc.textContent = (isEn ? 'Up to date with GitHub ' : '已与 GitHub 同步 · ') + (r.branch || 'main') + ' @ ' + (r.currentCommit || '') + (r.currentVersion ? ' (v' + r.currentVersion + ')' : '');
+        if (topApply) topApply.style.display = 'none';
+        if (!silent && typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '已是最新版本：') + verStr + ' (' + (r.currentCommit || '') + ')', 'ok');
+      }
+    } catch (e) {
+      setBadges(isEn ? 'Check Failed' : '检查失败', 'tag err');
+      if (!silent && typeof toast === 'function') toast('检查更新失败: ' + e.message, 'err');
+    }
+  }
+  async function applySystemUpdate() {
+    const btn = document.getElementById('btn-apply-update');
+    const topApply = document.getElementById('btn-topbar-apply-update');
+    const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+    [btn, topApply].forEach(b => { if (b) { b.disabled = true; b.textContent = isEn ? 'Updating…' : '更新中…'; } });
+    try {
+      const r = await fetch('/api/system/update/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json());
+      if (!r.ok) {
+        if (typeof toast === 'function') toast((isEn ? 'Update failed: ' : '一键更新失败：') + (r.error || ''), 'err');
+        return;
+      }
+      if (r.updated) {
+        if (typeof toast === 'function') toast((isEn ? 'Updated to ' : '已更新至 ') + (r.commit || '') + (isEn ? '. Press Ctrl+R to reload.' : '，请按 Ctrl+R 刷新界面'), 'ok');
+        await checkSystemUpdate(false, { silent: true });
+      } else {
+        if (typeof toast === 'function') toast(isEn ? 'Already up to date.' : '当前已是最新版本，无需更新', 'ok');
+      }
+    } catch (e) {
+      if (typeof toast === 'function') toast('更新异常: ' + e.message, 'err');
+    } finally {
+      [btn, topApply].forEach(b => { if (b) { b.disabled = false; b.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; } });
+    }
+  }
+  window.checkSystemUpdate = checkSystemUpdate;
+  window.applySystemUpdate = applySystemUpdate;
+  document.addEventListener('DOMContentLoaded', () => {
+    const tb = document.getElementById('btn-topbar-update');
+    const ta = document.getElementById('btn-topbar-apply-update');
+    const cb = document.getElementById('btn-check-update');
+    const ab = document.getElementById('btn-apply-update');
+    if (tb) tb.addEventListener('click', (e) => { e.stopPropagation(); checkSystemUpdate(false, { silent: false }); });
+    if (ta) ta.addEventListener('click', (e) => { e.stopPropagation(); applySystemUpdate(); });
+    if (cb) cb.addEventListener('click', () => checkSystemUpdate(false, { silent: false }));
+    if (ab) ab.addEventListener('click', () => applySystemUpdate());
+
+    async function openExternalUrl(u) {
+      try {
+        const r = await fetch('/api/system/open-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: u }) }).then(x => x.json());
+        if (!r.ok) window.open(u, '_blank', 'noopener');
+      } catch {
+        window.open(u, '_blank', 'noopener');
+      }
+    }
+    function buildDiagText() {
+      const modelsTxt = document.getElementById('mon-models')?.textContent?.trim() || '-';
+      const runsTxt = document.getElementById('mon-runs')?.textContent?.trim() || '-';
+      const acTxt = document.getElementById('hud-ac')?.textContent?.trim() || '-';
+      const theme = (typeof CUR_THEME !== 'undefined' ? CUR_THEME : 'dark');
+      const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
+      return [
+        '【哈基米工程队 / HaGemi Crew 诊断信息】',
+        '- 版本：v1.9.0',
+        `- 外观与语言：theme=${theme}, lang=${lang}`,
+        `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
+        `- 平台 UA：${navigator.userAgent}`,
+        '--- 请在下方描述您遇到的问题或建议 ---',
+        ''
+      ].join('\n');
+    }
+    document.getElementById('brand-github-link')?.addEventListener('click', () => openExternalUrl('https://github.com/ClearloveUzi7/hagemi-crew'));
+    document.getElementById('btn-feedback-copy')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(buildDiagText());
+        if (typeof toast === 'function') toast('已复制脱敏诊断信息到剪贴板！', 'ok');
+      } catch (e) {
+        if (typeof toast === 'function') toast('复制失败：' + e.message, 'err');
+      }
+    });
+    document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
+      const subj = encodeURIComponent('[HaGemi Crew v1.9.0] 问题反馈 / 功能建议');
+      const body = encodeURIComponent(buildDiagText());
+      openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
+    });
+    document.getElementById('btn-feedback-github')?.addEventListener('click', () => {
+      const title = encodeURIComponent('[Feedback] ');
+      const body = encodeURIComponent(buildDiagText());
+      openExternalUrl(`https://github.com/ClearloveUzi7/hagemi-crew/issues/new?title=${title}&body=${body}`);
+    });
+    document.querySelectorAll('#orch-modal-view-tabs [data-omview]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('#orch-modal-view-tabs [data-omview]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      window._ORCH_MODAL_VIEW = b.dataset.omview || 'grouped';
+      if (typeof window.renderOrchModalChips === 'function') window.renderOrchModalChips();
+    }));
+    document.getElementById('orch-modal-filter-q')?.addEventListener('input', () => {
+      if (typeof window.renderOrchModalChips === 'function') window.renderOrchModalChips();
+    });
+  });
+})();
+
+(function(){
+  document.addEventListener('DOMContentLoaded', () => {
+    const btn = document.getElementById('btn-hud-settings');
+    const menu = document.getElementById('hud-settings-menu');
+    if (btn && menu) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const opening = (menu.style.display !== 'flex');
+        menu.style.display = opening ? 'flex' : 'none';
+        if (opening && typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) {
+          window.checkSystemUpdate(false, { silent: true });
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!menu.contains(e.target) && e.target !== btn) menu.style.display = 'none';
+      });
+    }
+    const exp = document.getElementById('btn-hud-export-cfg');
+    const imp = document.getElementById('btn-hud-import-cfg');
+    if (exp) exp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-export-config')?.click(); });
+    if (imp) imp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-import-config')?.click(); });
+
+    const backBtn = document.getElementById('btn-skills-back-top');
+    const ps = document.getElementById('persp-skills');
+    if (backBtn && ps) {
+      const syncBackTop = () => {
+        const inSkills = ps.classList.contains('active');
+        backBtn.style.display = (inSkills && ps.scrollTop > 120) ? 'inline-flex' : 'none';
+      };
+      ps.addEventListener('scroll', syncBackTop, { passive: true });
+      document.querySelectorAll('[data-perspective]').forEach(t => t.addEventListener('click', () => setTimeout(syncBackTop, 80)));
+      backBtn.addEventListener('click', () => {
+        ps.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+  });
+})();
+
+/* ===== 启动初始化 ===== */
+(async function init() {
+  applyTheme(CUR_THEME);
+  applyLang(CUR_LANG);
+  updateFxButton();
+  renderPresetTiles('');
+  await refreshHealth();
+  await loadTools();
+  loadExpertsCatalog('', '', 60);
+  loadRules();
+  loadAutocontinue();
+  refreshModelsHub();
+  setInterval(refreshHealth, 8000);
+  setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    const panel = $('#persp-models');
+    if (!panel || !panel.classList.contains('active')) return;
+    const ae = document.activeElement;
+    if (ae && panel.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
+    if (window._modelsHubAutoRefreshing) return;
+    window._modelsHubAutoRefreshing = true;
+    try { await refreshModelsHub(); } catch {} finally { window._modelsHubAutoRefreshing = false; }
+  }, 10000);
+})();

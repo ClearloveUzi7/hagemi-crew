@@ -1,0 +1,831 @@
+// Extracted from stitu_console.html (Wave 3): Skills Marketplace
+
+/* ===== 域 4：Skills 市场 (agenticskills.io · 多分类聚合 + 模型翻译中文检索) ===== */
+let LAST_SKILLS_LIST = [];
+let SKILL_CN_TRANS = {};
+
+// 卡片简介 HTML：中文优先（内置译文），英文小字备查
+function skillDescHtml(s) {
+  const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+  if (!s) return '<span class="dim">' + (isEn ? 'Loading description…' : '简介获取中…') + '</span>';
+  const zh = SKILL_CN_TRANS[s.slug] || '';
+  const en = s.description || '';
+  // 英文模式：只显示英文简介（不附中文、不重复英文小字）
+  if (isEn) {
+    return en
+      ? `<div style="color:var(--txt);line-height:1.5">${esc(en)}</div>`
+      : '<span class="dim">No description</span>';
+  }
+  // 中文模式：以完整中文为主；无译文时先显示英文并提示译文生成中（不重复英文大段）
+  const main = zh || en;
+  if (!main) return '<span class="dim">简介获取中…</span>';
+  if (zh) {
+    return `<div title="${esc(en ? (zh + '\n\n[English]\n' + en) : zh)}" style="color:var(--txt);line-height:1.55;word-break:break-word">${esc(zh)}</div>`;
+  }
+  return `<div title="${esc(en)}" style="color:var(--sub);line-height:1.5;word-break:break-word">${esc(en)}</div><div class="dim" style="font-size:10.5px;margin-top:3px;opacity:.75">中文译文后台生成中，点击卡片可立即模型精译…</div>`;
+}
+
+// 本地收藏 & 自定义导入持久化
+const FAV_SKILLS_KEY = 'stitu_fav_skills_v1';
+let FAV_SKILLS_LIST = (() => {
+  try { return JSON.parse(localStorage.getItem(FAV_SKILLS_KEY) || '[]') || []; } catch { return []; }
+})();
+function saveFavSkills() {
+  try { localStorage.setItem(FAV_SKILLS_KEY, JSON.stringify(FAV_SKILLS_LIST)); } catch {}
+  const b = $('#skill-fav-badge');
+  if (b) b.textContent = String(FAV_SKILLS_LIST.length);
+}
+function isFavSkill(slug) {
+  return FAV_SKILLS_LIST.some(x => x.slug === slug);
+}
+function toggleFavSkill(skillObj) {
+  if (!skillObj || !skillObj.slug) return false;
+  const idx = FAV_SKILLS_LIST.findIndex(x => x.slug === skillObj.slug);
+  let added = false;
+  if (idx >= 0) {
+    FAV_SKILLS_LIST.splice(idx, 1);
+  } else {
+    FAV_SKILLS_LIST.unshift({
+      id: skillObj.id || `${skillObj.source || 'custom'}/${skillObj.slug}`,
+      slug: skillObj.slug,
+      name: skillObj.name || skillObj.slug,
+      source: skillObj.source || 'custom',
+      description: skillObj.description || '',
+      installs: skillObj.installs ?? null,
+      stars: skillObj.stars ?? null,
+      custom: !!skillObj.custom,
+    });
+    added = true;
+  }
+  saveFavSkills();
+  return added;
+}
+
+let INSTALLED_SKILL_MAP = { global: new Set(), project: new Set(), globalList: [], projectList: [] };
+async function scanInstalledSkills() {
+  const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+  try {
+    const res = await API.skillsInstalled(cwd);
+    const gl = Array.isArray(res.global) ? res.global : [];
+    const pj = Array.isArray(res.project) ? res.project : [];
+    INSTALLED_SKILL_MAP = {
+      global: new Set(gl.map(x => x.slug)),
+      project: new Set(pj.map(x => x.slug)),
+      globalList: gl,
+      projectList: pj,
+    };
+    const b = $('#skill-installed-badge');
+    if (b) b.textContent = String(gl.length + pj.length);
+    if ($('#global-skills-cnt')) $('#global-skills-cnt').textContent = String(gl.length);
+    if ($('#project-skills-cnt')) $('#project-skills-cnt').textContent = String(pj.length);
+    const renderInstalledList = (list, scope) => {
+      const box = $(scope === 'global' ? '#installed-global-list' : '#installed-project-list');
+      if (!box) return;
+      if (!list.length) {
+        box.innerHTML = `<div class="muted" style="font-size:12px;padding:10px">该目录下暂未扫描到已安装的 Skill</div>`;
+        return;
+      }
+      box.innerHTML = list.map(it => `
+        <div style="padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--glass-card);display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <b style="font-size:13px">${esc(it.name || it.slug)}</b>
+            <span class="tag ${scope === 'global' ? 'ice' : 'ok'}" style="font-size:10.5px">${scope === 'global' ? '全局' : '项目'}</span>
+          </div>
+          <div class="dim" style="font-family:var(--mono);font-size:10.5px;word-break:break-all">${esc(it.path)}</div>
+          <div class="muted" style="font-size:12px;line-height:1.45">${esc(it.description || '本地已安装 Skill')}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px">
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-inst-view="${esc(scope)}:${esc(it.slug)}">查看 SKILL.md</button>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-inst-session="${esc(it.slug)}">注入会话</button>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px;color:var(--err,#f87171)" data-inst-uninst="${esc(scope)}:${esc(it.slug)}">卸载</button>
+          </div>
+        </div>`).join('');
+      box.querySelectorAll('[data-inst-view]').forEach(btn => btn.addEventListener('click', () => {
+        const [sc, sl] = btn.dataset.instView.split(':');
+        const hit = (sc === 'global' ? gl : pj).find(x => x.slug === sl);
+        if (hit) openSkillModal({ id: hit.slug, slug: hit.slug, name: hit.name, source: hit.path, description: hit.description, _localContent: hit.content });
+      }));
+      box.querySelectorAll('[data-inst-session]').forEach(btn => btn.addEventListener('click', async () => {
+        const sl = btn.dataset.instSession;
+        await API.skillsInstall({ slug: sl, source: 'local', mode: 'session-inject', cwd });
+        await copyToClipboard(`使用技能 @${sl} 协助执行当前任务。`);
+        toast(`已注入会话规则并复制 @${sl}`);
+        loadRules();
+      }));
+      box.querySelectorAll('[data-inst-uninst]').forEach(btn => btn.addEventListener('click', async () => {
+        const [sc, sl] = btn.dataset.instUninst.split(':');
+        btn.disabled = true;
+        try {
+          await API.skillsUninstall({ slug: sl, scope: sc, cwd });
+          toast(`已从${sc === 'global' ? '全局' : '项目'}卸载 Skill [${sl}]`);
+          await scanInstalledSkills();
+          if (LAST_SKILLS_LIST.length) renderSkillCards();
+        } catch (e) {
+          toast('卸载失败: ' + e.message, 'err');
+          btn.disabled = false;
+        }
+      }));
+    };
+    renderInstalledList(gl, 'global');
+    renderInstalledList(pj, 'project');
+  } catch {}
+}
+
+async function loadSkillsProjects() {
+  const sel = $('#skill-target-cwd');
+  if (!sel) return;
+  try {
+    const r = await API.projectsList();
+    const list = Array.isArray(r.projects) ? r.projects : [];
+    let customList = [];
+    try { customList = JSON.parse(localStorage.getItem('stitu_custom_projects_v1') || '[]') || []; } catch {}
+    const seen = new Set();
+    const all = [...list, ...customList.map(p => ({ name: p.split('/').pop() || p, path: p, current: false }))].filter(p => {
+      const k = (p.path || '').toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (all.length) {
+      const curVal = sel.value;
+      sel.innerHTML = all.map(p => `<option value="${esc(p.path)}"${p.current ? ' selected' : ''}>${esc(p.name)}${p.current ? ' (当前项目)' : ''} · ${esc(p.path)}</option>`).join('');
+      if (curVal && all.some(p => p.path === curVal)) sel.value = curVal;
+    }
+  } catch {}
+}
+
+function formatCompactNum(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return '';
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  if (isEn) {
+    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+    if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+    return num.toLocaleString();
+  }
+  if (num >= 10000) return (num / 10000).toFixed(1) + '万';
+  if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+  return num.toLocaleString();
+}
+
+let MODAL_SKILL = null;
+function openSkillModal(s) {
+  if (!s) return;
+  MODAL_SKILL = s;
+  const modal = $('#skill-detail-modal');
+  if (!modal) return;
+  $('#sm-name').textContent = s.name || s.slug;
+  $('#sm-source').textContent = s.source || '-';
+  const ghLink = /^[\w.-]+\/[\w.-]+$/.test(s.source || '') ? `https://github.com/${s.source}` : '';
+  const ghA = $('#sm-gh-link');
+  if (ghA) {
+    ghA.style.display = ghLink ? 'inline-flex' : 'none';
+    if (ghLink) ghA.href = ghLink;
+  }
+  const stEl = $('#sm-stars');
+  if (stEl) {
+    if (typeof s.stars === 'number') { stEl.style.display = 'inline-flex'; stEl.textContent = `★ ${formatCompactNum(s.stars)}`; }
+    else stEl.style.display = 'none';
+  }
+  const tierEl = $('#sm-tier');
+  if (tierEl) {
+    const tr = s.tier || 'B';
+    tierEl.style.display = 'inline-flex';
+    tierEl.className = `tag ${tr === 'S' ? 'warn' : (tr === 'A' ? 'ok' : '')}`;
+    tierEl.textContent = `${tr}级 · ${tr === 'S' ? '精选推荐' : (tr === 'A' ? '高品质' : '功能性')}`;
+  }
+  const inEl = $('#sm-installs');
+  if (inEl) {
+    if (s.installs != null) { inEl.style.display = 'inline-flex'; inEl.textContent = `↓ ${formatCompactNum(s.installs)}`; }
+    else inEl.style.display = 'none';
+  }
+  if ($('#sm-meta-stars')) $('#sm-meta-stars').textContent = typeof s.stars === 'number' ? Number(s.stars).toLocaleString() : '加载中…';
+  if ($('#sm-meta-forks')) $('#sm-meta-forks').textContent = '加载中…';
+  if ($('#sm-meta-updated')) $('#sm-meta-updated').textContent = '加载中…';
+  if ($('#sm-meta-license')) $('#sm-meta-license').textContent = '加载中…';
+  if ($('#sm-meta-author')) $('#sm-meta-author').textContent = String(s.source || '').split('/')[0] || '-';
+  if ($('#sm-meta-cli')) $('#sm-meta-cli').textContent = s.source ? `npx skills add ${s.source}` : '-';
+  if (s.source && /^[\w.-]+\/[\w.-]+$/.test(s.source)) {
+    API.skillsRepoMeta(s.source).then(m => {
+      if (!MODAL_SKILL || MODAL_SKILL.slug !== s.slug) return;
+      if ($('#sm-meta-stars')) $('#sm-meta-stars').textContent = typeof m.stars === 'number' ? Number(m.stars).toLocaleString() : '-';
+      if ($('#sm-meta-forks')) $('#sm-meta-forks').textContent = typeof m.forks === 'number' ? Number(m.forks).toLocaleString() : '-';
+      if ($('#sm-meta-updated')) $('#sm-meta-updated').textContent = m.updatedAt || '-';
+      if ($('#sm-meta-license')) $('#sm-meta-license').textContent = m.license || '-';
+      if ($('#sm-meta-author')) $('#sm-meta-author').textContent = m.owner || '-';
+      if ($('#sm-meta-cli')) $('#sm-meta-cli').textContent = m.cliCommand || `npx skills add ${s.source}`;
+    }).catch(() => {});
+  }
+  const zh = SKILL_CN_TRANS[s.slug] || '';
+  const en = s.description || '';
+  const zhWrap = $('#sm-desc-zh-wrap');
+  const hasEnText = /[a-zA-Z]{10,}/.test(en);
+  if (zhWrap) zhWrap.style.display = (CUR_LANG !== 'zh' && hasEnText) ? 'none' : 'block';
+  $('#sm-desc-zh').textContent = zh || '暂无中文译文（可点击右上角「用模型翻译 / 精译」立即生成）';
+  $('#sm-desc-en').textContent = en || 'No English description';
+  const favBtn = $('#sm-btn-fav');
+  if (favBtn) favBtn.textContent = isFavSkill(s.slug) ? '♥ 已收藏' : '♡ 收藏';
+  const isProj = INSTALLED_SKILL_MAP.project.has(s.slug);
+  const isGlob = INSTALLED_SKILL_MAP.global.has(s.slug);
+  if ($('#sm-btn-unproj')) $('#sm-btn-unproj').style.display = isProj ? 'inline-flex' : 'none';
+  if ($('#sm-btn-unglob')) $('#sm-btn-unglob').style.display = isGlob ? 'inline-flex' : 'none';
+  const selTransModel = $('#sm-translate-model');
+  if (selTransModel) {
+    const fillTransOpts = (provsList) => {
+      const curVal = selTransModel.value;
+      const enabled = (provsList || []).filter(p => p.enabled !== false);
+      const opts = ['<option value="">跟随当前主力模型</option>'];
+      enabled.forEach(p => {
+        (p.models || []).slice(0, 30).forEach(m => {
+          opts.push(`<option value="${esc(p.id)}::${esc(m)}">${esc(p.name || p.id)} / ${esc(m)}</option>`);
+        });
+      });
+      selTransModel.innerHTML = opts.join('');
+      if (curVal && [...selTransModel.options].some(o => o.value === curVal)) selTransModel.value = curVal;
+    };
+    if (Array.isArray(window._ORCH_PROVIDERS_CACHE) && window._ORCH_PROVIDERS_CACHE.length) {
+      fillTransOpts(window._ORCH_PROVIDERS_CACHE);
+    } else if (typeof API !== 'undefined' && API.orchState) {
+      API.orchState().then(ost => {
+        const provs = ost?.config?.providers || [];
+        window._ORCH_PROVIDERS_CACHE = provs;
+        fillTransOpts(provs);
+      }).catch(() => {});
+    }
+  }
+  $('#sm-md-raw').textContent = s._localContent || '// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文';
+  modal.classList.add('open');
+}
+
+function renderCustomAndFavSkills() {
+  saveFavSkills();
+  const grid = $('#custom-fav-skills-grid');
+  if (!grid) return;
+  if (!FAV_SKILLS_LIST.length) {
+    grid.innerHTML = `<div class="muted" style="grid-column:1/-1;padding:12px">暂无收藏或自定义导入的 Skill。可在「全网市场」卡片右上角点 ♡ 收藏，或通过上方表单导入列表外的 GitHub Skill。</div>`;
+    return;
+  }
+  const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+  grid.innerHTML = FAV_SKILLS_LIST.map((s, idx) => `
+    <div class="skill-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
+        <div>
+          <b style="font-size:13.5px">${esc(s.name || s.slug)}</b>
+          <div class="agent-slug">${esc(s.source || 'custom')}${s.custom ? ' · 自定义' : ''}</div>
+        </div>
+        <button class="btn ghost" style="padding:2px 7px;font-size:12px;color:var(--err,#f87171)" data-fav-rm="${idx}" title="取消收藏">♥</button>
+      </div>
+      <div class="muted" style="font-size:12px;line-height:1.5">${esc(SKILL_CN_TRANS[s.slug] || s.description || '已收藏 Skill')}</div>
+      <div class="skill-actions">
+        <button class="btn primary" style="padding:4px 9px;font-size:11px" data-fav-act="session" data-fidx="${idx}">注入会话</button>
+        <button class="btn ghost" style="padding:4px 9px;font-size:11px" data-fav-act="project" data-fidx="${idx}">装入项目</button>
+        <button class="btn ghost" style="padding:4px 9px;font-size:11px" data-fav-act="global" data-fidx="${idx}">装入全局</button>
+      </div>
+    </div>`).join('');
+  grid.querySelectorAll('[data-fav-rm]').forEach(b => b.addEventListener('click', () => {
+    FAV_SKILLS_LIST.splice(Number(b.dataset.favRm), 1);
+    renderCustomAndFavSkills();
+    if (LAST_SKILLS_LIST.length) renderSkillCards();
+    toast('已从收藏移除');
+  }));
+  grid.querySelectorAll('[data-fav-act]').forEach(b => b.addEventListener('click', async () => {
+    const s = FAV_SKILLS_LIST[Number(b.dataset.fidx)];
+    if (!s) return;
+    const act = b.dataset.favAct;
+    b.disabled = true;
+    try {
+      const r = await API.skillsInstall({ slug: s.slug, source: s.source, scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
+      toast(act === 'session' ? `已注入 @${s.slug}` : `已安装至 ${r.installedPath}`);
+      await scanInstalledSkills();
+    } catch (e) { toast('操作失败: ' + e.message, 'err'); }
+    finally { b.disabled = false; }
+  }));
+}
+
+// 批量补齐每张卡的真实简介（英文来自 skills.sh 详情页，中文来自预翻译缓存）；不阻塞首屏渲染
+let _hydratingSkillDescs = false;
+let _zhRepollTimer = 0;
+async function hydrateSkillDescs() {
+  if (_hydratingSkillDescs) return;
+  const targets = [];
+  LAST_SKILLS_LIST.forEach((s, i) => {
+    const needEn = !s.description && s.id;
+    const needZh = s.description && !SKILL_CN_TRANS[s.slug] && s.id;
+    if (needEn || needZh) targets.push({ id: s.id, idx: i, slug: s.slug });
+  });
+  if (!targets.length) return;
+  _hydratingSkillDescs = true;
+  const BATCH = 12;
+  let stillNeedZh = 0;
+  try {
+    for (let k = 0; k < targets.length; k += BATCH) {
+      const chunk = targets.slice(k, k + BATCH);
+      try {
+        const r = await API.skillDescs(chunk.map(t => t.id));
+        const descs = r.descs || {};
+        const zh = r.zh || {};
+        for (const t of chunk) {
+          const item = LAST_SKILLS_LIST[t.idx] || LAST_SKILLS_LIST.find(x => x.slug === t.slug);
+          const en = descs[t.id] || '';
+          if (en && item) item.description = en;
+          const zhv = zh[t.id] || '';
+          if (zhv) SKILL_CN_TRANS[t.slug] = zhv;
+          else if (en) stillNeedZh++;
+          const el = document.querySelector(`[data-desc-idx="${t.idx}"]`);
+          if (item && !item.description && !SKILL_CN_TRANS[t.slug]) {
+            el?.closest('.skill-card')?.remove();
+          } else if (el && item) {
+            el.innerHTML = skillDescHtml(item);
+          }
+        }
+      } catch { /* 单批失败不影响其它批 */ }
+    }
+    LAST_SKILLS_LIST = LAST_SKILLS_LIST.filter(s => s.description || SKILL_CN_TRANS[s.slug]);
+    const cntTag = $('#skills-count-tag');
+    if (cntTag && LAST_SKILLS_LIST.length) cntTag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果`;
+  } finally { _hydratingSkillDescs = false; }
+  // 首次打开时译文可能还在后台烘焙：约 3 秒后再拉一次缓存（幂等、只对缺失项）
+  if (stillNeedZh && !_zhRepollTimer) {
+    _zhRepollTimer = setTimeout(() => {
+      _zhRepollTimer = 0;
+      const miss = LAST_SKILLS_LIST.filter(s => s.description && !SKILL_CN_TRANS[s.slug]).slice(0, 40);
+      if (miss.length) hydrateSkillDescs();
+    }, 3000);
+  }
+}
+
+let _hydratingSkillStars = false;
+async function hydrateSkillStars() {
+  if (_hydratingSkillStars) return;
+  const repos = [...new Set(LAST_SKILLS_LIST.filter(s => typeof s.stars !== 'number' && /^[\w.-]+\/[\w.-]+$/.test(s.source || '')).map(s => s.source))];
+  if (!repos.length) return;
+  _hydratingSkillStars = true;
+  try {
+    for (let k = 0; k < repos.length; k += 30) {
+      const chunk = repos.slice(k, k + 30);
+      try {
+        const r = await API.skillsStars(chunk);
+        const stMap = r.stars || {};
+        LAST_SKILLS_LIST.forEach((s, idx) => {
+          if (typeof stMap[s.source] === 'number') {
+            s.stars = stMap[s.source];
+            const el = document.querySelector(`[data-star-idx="${idx}"]`);
+            if (el) {
+              el.style.display = 'inline-flex';
+              el.textContent = `★ ${formatCompactNum(s.stars)}`;
+              el.title = `GitHub Star: ${Number(s.stars).toLocaleString()}`;
+            }
+          }
+        });
+      } catch {}
+    }
+  } finally { _hydratingSkillStars = false; }
+}
+
+function renderSkillCards() {
+  const box = $('#skills-results');
+  if (!LAST_SKILLS_LIST.length) return;
+  const tierFilter = $('#skill-tier-filter')?.value || '';
+  const sortMode = $('#skill-sort')?.value || 'installs';
+  const tierRank = { S: 3, A: 2, B: 1 };
+  let viewList = LAST_SKILLS_LIST.map((s, idx) => ({ s, idx }));
+  if (tierFilter) viewList = viewList.filter(x => (x.s.tier || 'B') === tierFilter);
+  if (sortMode === 'stars') {
+    viewList.sort((a, b) => (Number(b.s.stars) || 0) - (Number(a.s.stars) || 0));
+  } else if (sortMode === 'tier') {
+    viewList.sort((a, b) => (tierRank[b.s.tier || 'B'] || 0) - (tierRank[a.s.tier || 'B'] || 0) || (Number(b.s.installs) || 0) - (Number(a.s.installs) || 0));
+  } else {
+    viewList.sort((a, b) => (Number(b.s.installs) || 0) - (Number(a.s.installs) || 0));
+  }
+  const cntTag = $('#skills-count-tag');
+  if (cntTag) cntTag.textContent = `共 ${viewList.length} 个结果`;
+  if (!viewList.length) {
+    box.innerHTML = `<div class="muted" style="grid-column:1/-1;padding:12px">当前筛选条件下暂无结果</div>`;
+    return;
+  }
+  box.innerHTML = viewList.map(({ s, idx: _i }) => {
+    const desc = SKILL_CN_TRANS[s.slug] || s.description || '';
+    const ghLink = /^[\w.-]+\/[\w.-]+$/.test(s.source || '') ? `https://github.com/${s.source}` : '';
+    const faved = isFavSkill(s.slug);
+    const hasProj = INSTALLED_SKILL_MAP.project.has(s.slug);
+    const hasGlob = INSTALLED_SKILL_MAP.global.has(s.slug);
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+    const tr = s.tier || 'B';
+    const trCls = tr === 'S' ? 'warn' : (tr === 'A' ? 'ok' : '');
+    const trLabel = isEn ? `Tier ${tr}` : `${tr}级`;
+    const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
+    return `
+      <div class="skill-card" data-open-slug="${esc(s.slug)}" style="cursor:pointer">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+              ${ghLink ? `<a href="${esc(ghLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="打开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt);text-decoration:none">${esc(s.name)} ↗</a>` : `<span title="该技能无公开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt)">${esc(s.name)}</span>`}
+              <span class="tag ${trCls}" style="font-size:10px;padding:1px 5px" title="${trTitle}">${trLabel}</span>
+              ${s.source === 'rmyndharis/antigravity-skills' ? '<span class="tag violet" style="font-size:10px;padding:1px 5px" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+            </div>
+            <div class="agent-slug">${esc(s.source)}</div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:4px;flex:none">
+            <span class="tag warn" data-star-idx="${_i}" title="GitHub Star 数" style="display:${typeof s.stars === 'number' ? 'inline-flex' : 'none'};align-items:center;gap:3px;white-space:nowrap">★ ${typeof s.stars === 'number' ? formatCompactNum(s.stars) : ''}</span>
+            ${s.installs != null ? `<span class="tag ice" title="全网累计安装次数：${Number(s.installs).toLocaleString()} 次" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>${formatCompactNum(s.installs)}</span>` : '<span class="tag">SKILL</span>'}
+            <button class="btn ghost" data-skill-fav="${_i}" onclick="event.stopPropagation()" title="${faved ? '取消收藏' : '收藏到本地'}" style="padding:2px 6px;font-size:12px;color:${faved ? 'var(--err,#f87171)' : 'var(--sub)'}">${faved ? '♥' : '♡'}</button>
+          </div>
+        </div>
+        <div class="muted skill-desc" data-desc-idx="${_i}" style="min-height:36px">${skillDescHtml(s)}</div>
+        <div class="skill-actions" onclick="event.stopPropagation()">
+          ${CUR_SKILL_ECO === 'mcp'
+            ? `<button class="btn primary" style="padding:4px 9px;font-size:11.5px" data-open-mcp-guide="${esc(s.slug)}">查看 MCP 指南</button>
+               <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-cockpit="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入执行控制台</button>
+               <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-prompt="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入提示词优化</button>`
+            : (CUR_SKILL_ECO === 'workflows'
+                ? `<button class="btn primary" style="padding:4px 9px;font-size:11.5px" data-skill-act="session" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}">注入当前会话</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-cockpit="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入执行控制台</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-prompt="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入提示词优化</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="project" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}" title="写入 .agent/workflows/${esc(s.slug)}.md，可直接 /${esc(s.slug)} 呼出">装入工作流</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="global" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}" title="写入全局 global_workflows">装入全局工作流</button>`
+                : `<button class="btn primary" style="padding:4px 9px;font-size:11.5px" data-skill-act="session" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}">注入当前会话</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-cockpit="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入执行控制台</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-prompt="${esc(s.slug)}" data-ssrc="${esc(s.source)}" data-sdesc="${esc(desc)}">送入提示词优化</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasProj ? 'uninstall-project' : 'project'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasProj ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasProj ? (isEn ? 'Uninstall Project' : '卸载项目') : (isEn ? 'Install to Project' : '装入项目')}</button>
+                   <button class="btn ghost" style="padding:4px 9px;font-size:11.5px" data-skill-act="${hasGlob ? 'uninstall-global' : 'global'}" data-sslug="${esc(s.slug)}" data-ssrc="${esc(s.source)}"${hasGlob ? ' style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)"' : ''}>${hasGlob ? (isEn ? 'Uninstall Global' : '卸载全局') : (isEn ? 'Install Global' : '装入全局')}</button>`)}
+        </div>
+      </div>`;
+  }).join('');
+
+  hydrateSkillDescs();
+  hydrateSkillStars();
+  $$('[data-open-slug]').forEach(card => card.addEventListener('click', () => {
+    const slug = card.dataset.openSlug;
+    const s = LAST_SKILLS_LIST.find(x => x.slug === slug);
+    if (s) openSkillModal(s);
+  }));
+  $$('[data-open-mcp-guide]').forEach(btn => btn.addEventListener('click', () => {
+    const s = LAST_SKILLS_LIST.find(x => x.slug === btn.dataset.openMcpGuide);
+    if (s) openSkillModal(s);
+  }));
+  $$('[data-skill-fav]').forEach(btn => btn.addEventListener('click', () => {
+    const s = LAST_SKILLS_LIST[Number(btn.dataset.skillFav)];
+    if (!s) return;
+    const added = toggleFavSkill(s);
+    btn.textContent = added ? '♥' : '♡';
+    btn.style.color = added ? 'var(--err,#f87171)' : 'var(--sub)';
+    renderCustomAndFavSkills();
+    toast(added ? `已收藏 Skill [${s.slug}]` : `已取消收藏 [${s.slug}]`);
+  }));
+  $$('[data-skill-act]').forEach(btn => btn.addEventListener('click', async () => {
+    const act = btn.dataset.skillAct;
+    const slug = btn.dataset.sslug;
+    const source = btn.dataset.ssrc;
+    const cwd = $('#skill-target-cwd').value.trim() || 'E:/AGY-Office/AGY-Tools';
+    btn.disabled = true;
+    try {
+      if (act === 'uninstall-project' || act === 'uninstall-global') {
+        const sc = act === 'uninstall-global' ? 'global' : 'project';
+        await API.skillsUninstall({ slug, scope: sc, cwd });
+        toast(`已从${sc === 'global' ? '全局' : '项目'}卸载 Skill [${slug}]`);
+        await scanInstalledSkills();
+        renderSkillCards();
+        return;
+      }
+      const res = await API.skillsInstall({
+        slug,
+        source,
+        eco: CUR_SKILL_ECO,
+        scope: act === 'global' ? 'global' : 'project',
+        mode: act === 'session' ? 'session-inject' : 'install',
+        cwd,
+      });
+      if (act === 'session') {
+        const clipCmd = `使用技能 @${slug}（来源 ${source}）协助执行当前任务。`;
+        await copyToClipboard(clipCmd);
+        toast(`已注入当前会话规则，并复制唤醒指令 @${slug} 到剪贴板！`);
+        loadRules();
+      } else {
+        toast(`Skill [${slug}] 已安装至：${res.installedPath}`);
+        await scanInstalledSkills();
+        renderSkillCards();
+      }
+    } catch (e) {
+      toast('Skill 操作失败: ' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+
+  // 一键将 Skill 带入执行控制台（同时自动注入会话规则并预填执行控制台任务）
+  $$('[data-skill-cockpit]').forEach(btn => btn.addEventListener('click', async () => {
+    const slug = btn.dataset.skillCockpit;
+    const source = btn.dataset.ssrc;
+    const desc = btn.dataset.sdesc || '';
+    try {
+      await API.skillsInstall({ slug, source, mode: 'session-inject' });
+      loadRules();
+    } catch {}
+    const curTask = $('#flow-task').value.trim();
+    const skillPrefix = `[挂载技能规范: @${slug} (${source})] ${desc}\n`;
+    $('#flow-task').value = curTask ? `${skillPrefix}\n当前任务：${curTask}` : `${skillPrefix}\n请按该技能标准工作流执行任务：`;
+    switchPerspective('cockpit');
+    toast(`已将 Skill [${slug}] 挂载并带入执行控制台 Step 01！`);
+  }));
+
+  // 六维互相赋能：Skill 市场 -> 提示词优化二次编译
+  $$('[data-skill-prompt]').forEach(btn => btn.addEventListener('click', () => {
+    const slug = btn.dataset.skillPrompt;
+    const source = btn.dataset.ssrc;
+    const desc = btn.dataset.sdesc || '';
+    $('#po-raw-input').value = `基于 Agent Skill [@${slug}] (${source}) 的能力规范，结合当前工作区需求编译定制化 Gemini/Antigravity 执行指令：\n技能简介：${desc}\n`;
+    $('#po-template').value = 'agy-skill';
+    switchPerspective('prompt');
+    if (typeof syncPromptOptimizerFrame === 'function') syncPromptOptimizerFrame();
+    toast(`已将 Skill [${slug}] 送入提示词优化，可直接选择 Gemini 模板编译或试跑！`);
+  }));
+}
+
+let CUR_SKILL_ECO = 'skills';
+const SKILL_ECO_CACHE = new Map();
+async function searchSkillsRegistry(q, forceRefresh = false) {
+  const box = $('#skills-results');
+  const tag = $('#skills-count-tag');
+  const hint = $('#skills-query-hint');
+  const query = (q || 'agent').trim();
+  const cacheKey = `${CUR_SKILL_ECO}::${query}`;
+  if (!forceRefresh && SKILL_ECO_CACHE.has(cacheKey)) {
+    const cached = SKILL_ECO_CACHE.get(cacheKey);
+    LAST_SKILLS_LIST = cached.skills || [];
+    tag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果（已缓存）`;
+    if (cached.translatedFrom) {
+      hint.style.display = 'inline-flex';
+      hint.textContent = `中文意图已译为: "${cached.effectiveQuery}"`;
+    } else {
+      hint.style.display = 'none';
+    }
+    renderSkillCards();
+    return;
+  }
+  const model = $('#skill-ai-model')?.value || '';
+  const hasZh = /[\u4e00-\u9fa5]/.test(query);
+
+  tag.textContent = hasZh ? '模型翻译检索中…' : '检索中…';
+  hint.style.display = 'none';
+  box.innerHTML = `<div class="muted" style="grid-column:1/-1">${hasZh ? `正在调用 ${esc(model)} 将「${esc(query)}」翻译为英文检索词并搜索 ${esc(CUR_SKILL_ECO)}…` : `正在聚合检索 ${esc(CUR_SKILL_ECO)} 生态…`}</div>`;
+
+  try {
+    const r = await API.skillsSearch(query, 100, model, hasZh, CUR_SKILL_ECO);
+    SKILL_ECO_CACHE.set(cacheKey, r);
+    LAST_SKILLS_LIST = r.skills || [];
+    tag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果`;
+    if (r.translatedFrom) {
+      hint.style.display = 'inline-flex';
+      hint.textContent = `中文意图已译为: "${r.effectiveQuery}"`;
+    }
+    if (!LAST_SKILLS_LIST.length) {
+      box.innerHTML = `<div class="muted" style="grid-column:1/-1">未找到匹配 "${esc(query)}" 的 Skill，可尝试点击上方分类标签浏览。</div>`;
+      return;
+    }
+    renderSkillCards();
+  } catch (e) {
+    tag.textContent = '检索异常';
+    box.innerHTML = `<div class="tag err" style="grid-column:1/-1">${esc(e.message)}</div>`;
+  }
+}
+
+$('#btn-translate-skills')?.addEventListener('click', async () => {
+  if (!LAST_SKILLS_LIST.length) { toast('请先搜索出技能列表', 'err'); return; }
+  if (!Array.isArray(window._ORCH_PROVIDERS_CACHE) || !window._ORCH_PROVIDERS_CACHE.length) {
+    try {
+      const ost = await API.orchState();
+      window._ORCH_PROVIDERS_CACHE = ost?.config?.providers || [];
+    } catch {}
+  }
+  const hasEnabledProv = (window._ORCH_PROVIDERS_CACHE || []).some(p => p && p.enabled !== false && p.baseUrl);
+  if (!hasEnabledProv) {
+    toast('未检测到已启用的外接模型渠道，请先在「模型与协作 → 模型渠道」配置后再使用模型翻译（不会消耗内置 Gemini 额度）', 'err');
+    return;
+  }
+  toast('正在使用外接渠道补译缺失的中文简介…');
+  // 先补齐英文真实简介（否则没东西可翻）
+  await hydrateSkillDescs();
+  const missing = LAST_SKILLS_LIST.filter(s => s.description && s.id && !SKILL_CN_TRANS[s.slug]).slice(0, 60);
+  if (!missing.length) { toast('当前列表已全部内置中文简介 ✅'); return; }
+  const BATCH = 15;
+  for (let i = 0; i < missing.length; i += BATCH) {
+    const slice = missing.slice(i, i + BATCH);
+    const chunk = slice.map(s => ({ id: s.id, text: s.description }));
+    try {
+      const res = await API.skillPretranslate(chunk);
+      const tr = res.translations || {};
+      for (const s of slice) { if (tr[s.id]) SKILL_CN_TRANS[s.slug] = tr[s.id]; }
+    } catch { /* 继续下一批 */ }
+  }
+  renderSkillCards();
+  toast(`中文简介已就绪（已内置 ${Object.keys(SKILL_CN_TRANS).length} 条）`);
+});
+
+$('#btn-skill-search').addEventListener('click', () => searchSkillsRegistry($('#skill-q').value.trim()));
+$('#skill-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchSkillsRegistry($('#skill-q').value.trim()); });
+$$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
+  $('#skill-q').value = b.dataset.skillCat;
+  searchSkillsRegistry(b.dataset.skillCat);
+}));
+
+
+/* ===== Skills 市场子标签、项目下拉、详情弹窗与自定义导入交互绑定 ===== */
+(function initSkillsExtensions() {
+  saveFavSkills();
+  loadSkillsProjects().then(() => scanInstalledSkills());
+  renderCustomAndFavSkills();
+
+  $$('#skill-subtabs .view-tab').forEach(b => b.addEventListener('click', () => {
+    const sub = b.dataset.ssub;
+    $$('#skill-subtabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
+    if ($('#ssub-market')) $('#ssub-market').style.display = sub === 'market' ? 'block' : 'none';
+    if ($('#ssub-installed')) $('#ssub-installed').style.display = sub === 'installed' ? 'block' : 'none';
+    if ($('#ssub-custom')) $('#ssub-custom').style.display = sub === 'custom' ? 'block' : 'none';
+    if (sub === 'installed') scanInstalledSkills();
+    if (sub === 'custom') renderCustomAndFavSkills();
+  }));
+
+  $('#skill-target-cwd')?.addEventListener('change', () => {
+    scanInstalledSkills().then(() => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });
+  });
+  $('#btn-scan-installed-skills')?.addEventListener('click', scanInstalledSkills);
+  $('#btn-skill-add-project')?.addEventListener('click', () => {
+    const p = prompt('输入本地项目根目录路径（如 E:/反重力工作区/my-app）：');
+    if (!p || !p.trim()) return;
+    const clean = p.trim().replace(/\\/g, '/');
+    try {
+      const cur = JSON.parse(localStorage.getItem('stitu_custom_projects_v1') || '[]') || [];
+      if (!cur.includes(clean)) { cur.push(clean); localStorage.setItem('stitu_custom_projects_v1', JSON.stringify(cur)); }
+    } catch {}
+    loadSkillsProjects().then(() => {
+      if ($('#skill-target-cwd')) $('#skill-target-cwd').value = clean;
+      scanInstalledSkills();
+    });
+  });
+
+  $('#sm-btn-copy-cli')?.addEventListener('click', async () => {
+    const cmd = $('#sm-meta-cli')?.textContent || '';
+    if (cmd && cmd !== '-') { await copyToClipboard(cmd); toast('已复制安装命令：' + cmd); }
+  });
+  $$('#skill-eco-tabs .view-tab').forEach(b => b.addEventListener('click', () => {
+    CUR_SKILL_ECO = b.dataset.eco || 'skills';
+    $$('#skill-eco-tabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
+    searchSkillsRegistry($('#skill-q')?.value?.trim() || 'agent', false);
+  }));
+  $('#btn-skill-eco-refresh')?.addEventListener('click', () => {
+    searchSkillsRegistry($('#skill-q')?.value?.trim() || 'agent', true);
+  });
+  (function initSkillsBackTop() {
+    const btn = $('#btn-skills-back-top');
+    if (!btn) return;
+    let lastScroller = null;
+    const syncVis = (ev) => {
+      const inSkills = $('#persp-skills')?.classList.contains('active');
+      const t = ev?.target;
+      if (t && t.scrollTop > 0) lastScroller = t;
+      const sc = Math.max(
+        window.scrollY || 0,
+        document.documentElement.scrollTop || 0,
+        document.body.scrollTop || 0,
+        $('.workspace')?.scrollTop || 0,
+        $('#persp-skills')?.scrollTop || 0,
+        lastScroller?.scrollTop || 0
+      );
+      btn.style.display = (inSkills && sc > 120) ? 'inline-flex' : 'none';
+    };
+    document.addEventListener('scroll', syncVis, { passive: true, capture: true });
+    window.addEventListener('scroll', syncVis, { passive: true });
+    $('#persp-skills')?.addEventListener('scroll', syncVis, { passive: true });
+    $$('[data-perspective]').forEach(t => t.addEventListener('click', () => setTimeout(syncVis, 80)));
+    btn.addEventListener('click', () => {
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+      try { document.documentElement.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+      try { document.body.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+      try { $('.workspace')?.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+      try { $('#persp-skills')?.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+      try { if (lastScroller && lastScroller.scrollTo) lastScroller.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+    });
+  })();
+  $('#skill-tier-filter')?.addEventListener('change', () => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });
+  $('#skill-sort')?.addEventListener('change', () => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });
+  // 详情弹窗事件
+  $('#btn-close-skill-modal')?.addEventListener('click', () => $('#skill-detail-modal')?.classList.remove('open'));
+  $('#skill-detail-modal')?.addEventListener('click', (e) => { if (e.target.id === 'skill-detail-modal') e.target.classList.remove('open'); });
+  $('#sm-btn-fav')?.addEventListener('click', () => {
+    if (!MODAL_SKILL) return;
+    const added = toggleFavSkill(MODAL_SKILL);
+    $('#sm-btn-fav').textContent = added ? '♥ 已收藏' : '♡ 收藏';
+    renderCustomAndFavSkills();
+    if (LAST_SKILLS_LIST.length) renderSkillCards();
+    toast(added ? `已收藏 [${MODAL_SKILL.slug}]` : `已取消收藏 [${MODAL_SKILL.slug}]`);
+  });
+  $('#sm-btn-translate')?.addEventListener('click', async () => {
+    if (!MODAL_SKILL || !MODAL_SKILL.description) { toast('该 Skill 暂无英文简介可翻译', 'err'); return; }
+    const btn = $('#sm-btn-translate');
+    btn.disabled = true; btn.textContent = '模型翻译中…';
+    try {
+      const picked = ($('#sm-translate-model')?.value || '').trim();
+      let prov = $('#flow-provider')?.value || '';
+      let mod = $('#flow-model')?.value || '';
+      if (picked && picked.includes('::')) {
+        const idx = picked.indexOf('::');
+        prov = picked.slice(0, idx);
+        mod = picked.slice(idx + 2);
+      }
+      const r = await API.translateCards([{ id: MODAL_SKILL.id || MODAL_SKILL.slug, text: MODAL_SKILL.description }], mod, prov);
+      const zh = (r.translations && (r.translations[MODAL_SKILL.id] || r.translations[MODAL_SKILL.slug])) || '';
+      if (zh) {
+        SKILL_CN_TRANS[MODAL_SKILL.slug] = zh;
+        $('#sm-desc-zh').textContent = zh;
+        const idx = LAST_SKILLS_LIST.findIndex(x => x.slug === MODAL_SKILL.slug);
+        if (idx >= 0) {
+          const el = document.querySelector(`[data-desc-idx="${idx}"]`);
+          if (el) el.innerHTML = skillDescHtml(LAST_SKILLS_LIST[idx]);
+        }
+        toast('已完成模型精译');
+      } else { toast('未返回有效译文', 'err'); }
+    } catch (e) { toast('翻译失败: ' + e.message, 'err'); }
+    finally { btn.disabled = false; btn.textContent = '🤖 用模型翻译 / 精译'; }
+  });
+  $('#sm-btn-load-md')?.addEventListener('click', async () => {
+    if (!MODAL_SKILL) return;
+    if (MODAL_SKILL._localContent) { $('#sm-md-raw').textContent = MODAL_SKILL._localContent; return; }
+    const btn = $('#sm-btn-load-md');
+    btn.disabled = true; btn.textContent = '拉取中…';
+    try {
+      const r = await API.skillsReadme(MODAL_SKILL.source, MODAL_SKILL.slug);
+      $('#sm-md-raw').textContent = r.content || '// 未找到 SKILL.md 内容';
+    } catch (e) { $('#sm-md-raw').textContent = '// 拉取失败：' + e.message; }
+    finally { btn.disabled = false; btn.textContent = '加载完整 SKILL.md'; }
+  });
+  const modalAction = async (act) => {
+    if (!MODAL_SKILL) return;
+    const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+    const desc = SKILL_CN_TRANS[MODAL_SKILL.slug] || MODAL_SKILL.description || '';
+    if (act === 'cockpit') {
+      const curTask = $('#flow-task').value.trim();
+      $('#flow-task').value = `[挂载技能规范: @${MODAL_SKILL.slug} (${MODAL_SKILL.source})] ${desc}\n${curTask ? '\n当前任务：' + curTask : '\n请按该技能标准工作流执行任务：'}`;
+      $('#skill-detail-modal').classList.remove('open');
+      switchPerspective('cockpit');
+      toast(`已将 [${MODAL_SKILL.slug}] 送入执行控制台`);
+      return;
+    }
+    if (act === 'prompt') {
+      $('#po-raw-input').value = `基于 Agent Skill [@${MODAL_SKILL.slug}] (${MODAL_SKILL.source}) 编译定制化 Gemini/Antigravity 执行指令：\n技能简介：${desc}\n`;
+      $('#skill-detail-modal').classList.remove('open');
+      switchPerspective('prompt');
+      if (typeof syncPromptOptimizerFrame === 'function') syncPromptOptimizerFrame();
+      toast(`已将 [${MODAL_SKILL.slug}] 送入提示词优化`);
+      return;
+    }
+    if (act === 'uninstall-project' || act === 'uninstall-global') {
+      const sc = act === 'uninstall-global' ? 'global' : 'project';
+      await API.skillsUninstall({ slug: MODAL_SKILL.slug, scope: sc, cwd });
+      toast(`已卸载 [${MODAL_SKILL.slug}]`);
+      await scanInstalledSkills();
+      openSkillModal(MODAL_SKILL);
+      if (LAST_SKILLS_LIST.length) renderSkillCards();
+      return;
+    }
+    const r = await API.skillsInstall({ slug: MODAL_SKILL.slug, source: MODAL_SKILL.source, scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
+    if (act === 'session') {
+      await copyToClipboard(`使用技能 @${MODAL_SKILL.slug}（来源 ${MODAL_SKILL.source}）协助执行当前任务。`);
+      toast(`已注入当前会话规则并复制 @${MODAL_SKILL.slug}`);
+      loadRules();
+    } else {
+      toast(`已安装至：${r.installedPath}`);
+      await scanInstalledSkills();
+      openSkillModal(MODAL_SKILL);
+      if (LAST_SKILLS_LIST.length) renderSkillCards();
+    }
+  };
+  $('#sm-btn-session')?.addEventListener('click', () => modalAction('session'));
+  $('#sm-btn-cockpit')?.addEventListener('click', () => modalAction('cockpit'));
+  $('#sm-btn-prompt')?.addEventListener('click', () => modalAction('prompt'));
+  $('#sm-btn-proj')?.addEventListener('click', () => modalAction('project'));
+  $('#sm-btn-unproj')?.addEventListener('click', () => modalAction('uninstall-project'));
+  $('#sm-btn-glob')?.addEventListener('click', () => modalAction('global'));
+  $('#sm-btn-unglob')?.addEventListener('click', () => modalAction('uninstall-global'));
+
+  // 自定义 Skill 导入
+  const doImportCustom = async (scope) => {
+    const source = $('#custom-skill-source')?.value?.trim() || '';
+    const slug = $('#custom-skill-slug')?.value?.trim() || '';
+    const description = $('#custom-skill-desc')?.value?.trim() || '';
+    const content = $('#custom-skill-md')?.value?.trim() || '';
+    const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+    if (!source && !slug) { toast('请填写 GitHub 仓库/链接 或 Skill Slug', 'err'); return; }
+    try {
+      const res = await API.skillsImportCustom({ source, slug, description, content, scope, cwd });
+      if (res.skill) {
+        if (!isFavSkill(res.skill.slug)) toggleFavSkill(res.skill);
+        renderCustomAndFavSkills();
+      }
+      if (scope === 'project' || scope === 'global') await scanInstalledSkills();
+      toast(res.installedPath ? `已导入并安装至：${res.installedPath}` : `已导入并收藏 [${res.skill?.slug}]`);
+    } catch (e) { toast('导入失败: ' + e.message, 'err'); }
+  };
+  $('#btn-import-skill-fav')?.addEventListener('click', () => doImportCustom('favorite'));
+  $('#btn-import-skill-proj')?.addEventListener('click', () => doImportCustom('project'));
+  $('#btn-import-skill-glob')?.addEventListener('click', () => doImportCustom('global'));
+})();
+

@@ -1,0 +1,2270 @@
+// Extracted from stitu_console.html (Wave 3): Models & Collaboration Hub, Provider routing, Live board & Budget
+
+/* ===== 模型与协作融合中心 ===== */
+async function refreshModelsHub() {
+  try {
+    const r = await API.callTool('so_orbit_list_models', {});
+    const txt = extractText(r.result);
+    let parsed = {};
+    try { parsed = JSON.parse(txt); } catch {}
+    const models = parsed.nativeModels || parsed.models || parsed.customModels || [];
+    window._ORBIT_NATIVE_MODELS = models;
+    $('#native-models-count').textContent = `${models.length} 个已挂载`;
+    $('#mon-models').textContent = `${models.length} 个挂载`;
+    $('#native-models-list').innerHTML = models.length
+      ? models.map(m => {
+          const id = typeof m === 'string' ? m : (m.id || m.name || m.model || JSON.stringify(m));
+          const disp = (typeof m === 'object' && m.displayName) ? m.displayName : id;
+          const enabled = typeof m === 'object' ? (m.enabled !== false) : true;
+          return `<div class="model-row">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              <input type="checkbox" title="启用/停用该原生模型" data-toggle-native-id="${esc(id)}" ${enabled ? 'checked' : ''} />
+              <span style="font-family:var(--mono);font-size:12px" title="${esc(id)}">${esc(disp)}</span>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button class="btn ghost" style="padding:3px 8px;font-size:11px" data-use-worker-model="${esc(id)}">设为派工模型</button>
+              <button class="btn ghost" style="padding:3px 8px;font-size:11px" data-probe-native-id="${esc(id)}">探活</button>
+              <button class="btn ghost" style="padding:3px 8px;font-size:11px" data-edit-native-id="${esc(id)}">编辑</button>
+              <button class="btn ghost" style="padding:3px 8px;font-size:11px" data-unmount-id="${esc(id)}">卸载</button>
+            </div>
+          </div>`;
+        }).join('')
+      : `<pre class="term" style="margin:0;border:0">${esc(txt)}</pre>`;
+
+    $$('[data-toggle-native-id]').forEach(cb => cb.addEventListener('change', async () => {
+      try {
+        await API.orbitUpdateModel({ name: cb.dataset.toggleNativeId, oldName: cb.dataset.toggleNativeId, enabled: cb.checked });
+        toast(`已${cb.checked ? '启用' : '停用'}模型 [${cb.dataset.toggleNativeId}]`);
+      } catch (e) { toast('切换失败：' + e.message, 'err'); cb.checked = !cb.checked; }
+    }));
+    $$('[data-probe-native-id]').forEach(b => b.addEventListener('click', async () => {
+      const mid = b.dataset.probeNativeId;
+      toast(`正在探活 [${mid}]…`);
+      try {
+        const pr = await API.orbitProbeModel(mid);
+        toast(pr.ok ? `探活成功：${mid} (${pr.latencyMs || '-'}ms)` : `探活异常：${pr.error || '不可用'}`, pr.ok ? 'ok' : 'err');
+      } catch (e) { toast('探活失败：' + e.message, 'err'); }
+    }));
+    $$('[data-use-worker-model]').forEach(b => b.addEventListener('click', () => {
+      $('#flow-model').value = b.dataset.useWorkerModel;
+      $('#cockpit-model-capsule').textContent = '主力模型 · ' + b.dataset.useWorkerModel;
+      toast('已将执行模型切换为 ' + b.dataset.useWorkerModel);
+    }));
+    $$('[data-edit-native-id]').forEach(b => b.addEventListener('click', () => {
+      const oldName = b.dataset.editNativeId;
+      const obj = (window._ORBIT_NATIVE_MODELS || []).find(x => (typeof x === 'string' ? x : (x.id || x.name || x.model)) === oldName) || {};
+      const box = $('#orbit-native-edit-box');
+      if (!box) return;
+      box.style.display = 'block';
+      $('#nm-title-name').textContent = oldName;
+      $('#nm-name').value = oldName;
+      $('#nm-display').value = obj.displayName || oldName;
+      $('#nm-ext').value = obj.externalModelName || obj.model || oldName;
+      $('#nm-apiurl').value = obj.apiUrl || obj.baseUrl || '';
+      $('#nm-apikey').value = '';
+      $('#nm-ctx').value = obj.contextWindow || 200000;
+      $('#nm-maxout').value = obj.maxOutputTokens || 16384;
+      $('#nm-thinking').checked = !!obj.thinking;
+      $('#nm-vision').checked = !!obj.vision;
+      const effs = new Set(Array.isArray(obj.reasoningEfforts) ? obj.reasoningEfforts : []);
+      $$('.nm-effort-cb').forEach(c => { c.checked = effs.has(c.value); });
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }));
+    $$('[data-unmount-id]').forEach(b => b.addEventListener('click', async () => {
+      const mid = b.dataset.unmountId;
+      b.disabled = true;
+      try {
+        const res = await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+        if (res?.isError || res?.result?.isError) throw new Error(extractText(res.result || res));
+        await API.orbitRefreshMenu().catch(() => {});
+        toast('已卸载模型：' + mid, 'ok');
+        await refreshModelsHub();
+      } catch (e) {
+        toast('卸载失败：' + e.message, 'err');
+      } finally {
+        b.disabled = false;
+      }
+    }));
+  } catch (e) {
+    $('#native-models-list').innerHTML = `<div class="tag err" style="margin:10px">${esc(e.message)}</div>`;
+  }
+
+  try {
+    const r = await API.callTool('so_worker_list_models', {});
+    const txt = extractText(r.result);
+    let parsed = {};
+    try { parsed = JSON.parse(txt); } catch {}
+    const providersRaw = Array.isArray(parsed.providers) ? parsed.providers : [];
+    // 构建真正的「渠道 API -> 具体模型列表」层级目录
+    PROVIDER_CATALOG = providersRaw.map(p => {
+      const pid = p.id || p.name || 'default';
+      const pModels = Array.isArray(p.models)
+        ? p.models.map(m => typeof m === 'string' ? m : (m.id || m.model || m.name)).filter(Boolean)
+        : [];
+      if (p.defaultModel && !pModels.includes(p.defaultModel)) pModels.unshift(p.defaultModel);
+      return {
+        id: pid,
+        name: p.name || pid,
+        protocol: p.protocol || 'openai',
+        baseUrl: p.baseUrl || '',
+        enabled: p.enabled !== false,
+        defaultModel: p.defaultModel || pModels[0] || '',
+        models: [...new Set(pModels)],
+      };
+    });
+    const totalModels = PROVIDER_CATALOG.reduce((acc, p) => acc + p.models.length, 0);
+    if ($('#worker-models-count')) $('#worker-models-count').textContent = PROVIDER_CATALOG.length
+      ? `${PROVIDER_CATALOG.length} 个渠道 · ${totalModels} 个具体模型`
+      : '已就绪';
+
+    // 同步绑定所有「渠道 API → 具体模型」二级联动下拉框
+    syncAllProviderModelSelectors();
+
+    // 渲染角色路由与断路器面板
+    renderRoutingAndBreakers(parsed.roles || {}, parsed.breakerStates || {});
+
+    if ($('#worker-models-list') && PROVIDER_CATALOG.length) {
+      $('#worker-models-list').innerHTML = PROVIDER_CATALOG.map(p => `
+        <div style="padding:10px 12px;border-bottom:1px solid var(--border)" data-prov-card="${esc(p.id)}">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:8px;flex-wrap:wrap">
+            <div>
+              <b style="font-size:12.5px">${esc(p.name)}</b>
+              <span class="tag ${p.enabled ? 'ok' : 'err'}" style="margin-left:5px">${esc(p.id)}</span>
+              <span class="dim" style="margin-left:4px">${esc(p.protocol)} · ${p.models.length} 模型</span>
+              <span class="dim" style="margin-left:6px;font-size:11px" data-prov-summary="${esc(p.id)}"></span>
+            </div>
+            <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-ping-prov="${esc(p.id)}">⚡ 测速</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            ${p.models.length ? p.models.map(mid => {
+              const isSel = ($('#flow-provider')?.value === p.id && $('#flow-model')?.value === mid);
+              return `<span class="tag" style="padding:3px 7px;gap:5px" data-model-badge="${esc(p.id)}::${esc(mid)}">
+                <span style="font-family:var(--mono)">${esc(mid)}</span>
+                <span class="m-status" style="font-size:10px;font-weight:600"></span>
+                <button class="btn ${isSel ? 'primary' : 'ghost'}" style="padding:1px 6px;font-size:10px" data-pick-exec="${esc(mid)}" data-pick-prov="${esc(p.id)}">${isSel ? '✓ 已选用' : '选用'}</button>
+              </span>`;
+            }).join('') : '<span class="dim">该渠道暂无已配置模型</span>'}
+          </div>
+        </div>`).join('');
+
+      window.runProviderModelDiagnostics = async (pid, btnEl) => {
+        if (!pid) return;
+        const oldTxt = btnEl ? btnEl.textContent : '';
+        if (btnEl) { btnEl.disabled = true; btnEl.textContent = '逐模型测速中…'; }
+        const sumEl = document.querySelector(`[data-prov-summary="${CSS.escape(pid)}"]`);
+        if (sumEl) sumEl.textContent = '正在逐一检测模型连通性…';
+        try {
+          const tr = await API.orchProviderTestModels(pid);
+          const list = Array.isArray(tr.results) ? tr.results : [];
+          list.forEach(item => {
+            const badge = document.querySelector(`[data-model-badge="${CSS.escape(pid + '::' + item.model)}"]`);
+            if (!badge) return;
+            const st = badge.querySelector('.m-status');
+            if (item.ok) {
+              badge.className = 'tag ok';
+              if (st) st.textContent = `✓ ${item.latencyMs || 0}ms`;
+              badge.title = `${item.model} 连通正常 (${item.latencyMs || 0}ms)`;
+            } else {
+              badge.className = 'tag err';
+              if (st) st.textContent = '✕ 异常';
+              badge.title = `${item.model} 连通失败：${item.error || '未知错误'}`;
+            }
+          });
+          const badNames = list.filter(x => !x.ok).map(x => x.model);
+          if (sumEl) sumEl.innerHTML = `<span style="color:${tr.failed ? 'var(--warn,#fbbf24)' : 'var(--ok)'}">正常 ${tr.passed}/${tr.total}${tr.failed ? ` · 异常: ${esc(badNames.slice(0, 3).join(', '))}${badNames.length > 3 ? '…' : ''}` : ''}</span>`;
+          toast(
+            tr.failed
+              ? `渠道 [${pid}]：${tr.passed}/${tr.total} 个模型正常，${tr.failed} 个异常（${badNames.slice(0, 3).join(', ')}${badNames.length > 3 ? '…' : ''}）`
+              : `渠道 [${pid}]：全部 ${tr.passed}/${tr.total} 个模型连通正常`,
+            tr.failed ? 'err' : 'ok'
+          );
+        } catch (e) {
+          if (sumEl) sumEl.textContent = '检测失败：' + e.message;
+          toast(`渠道 [${pid}] 测试失败：${e.message}`, 'err');
+        } finally {
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldTxt || '⚡ 测速'; }
+        }
+      };
+
+      $$('[data-ping-prov]').forEach(b => b.addEventListener('click', () => window.runProviderModelDiagnostics(b.dataset.pingProv, b)));
+      $$('[data-mount-to-ide]').forEach(b => b.addEventListener('click', async () => {
+        const mid = b.dataset.mountToIde;
+        const pid = b.dataset.mountPid || $('#flow-provider')?.value || 'local-gateway';
+        await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [mid] });
+        toast('已挂载 ' + mid + ' 到反重力客户端左下角菜单');
+        refreshModelsHub();
+      }));
+      $$('[data-pick-exec]').forEach(b => b.addEventListener('click', () => {
+        setProviderAndModel('#flow-provider', '#flow-model', b.dataset.pickProv, b.dataset.pickExec);
+        $('#cockpit-model-capsule').textContent = '主力模型 · ' + b.dataset.pickExec;
+        $$('[data-pick-exec]').forEach(x => { x.className = 'btn ghost'; x.textContent = '选用'; });
+        b.className = 'btn primary';
+        b.textContent = '✓ 已选用';
+        toast(`已选定渠道 [${b.dataset.pickProv}] 下的具体模型：${b.dataset.pickExec}`);
+      }));
+    } else if ($('#worker-models-list')) {
+      $('#worker-models-list').innerHTML = `<pre class="term" style="margin:0;border:0">${esc(txt)}</pre>`;
+    }
+  } catch (e) {
+    $('#worker-models-list').innerHTML = `<div class="tag err" style="margin:10px">${esc(e.message)}</div>`;
+  }
+
+  refreshWorkerHistory();
+
+  // 优先同步哈基米调度引擎完整状态（总开关、用量统计、渠道增删改启停、角色路由、熔断器）
+  try {
+    const ost = await API.orchState();
+    if (ost && ost.ok) {
+      const mBtn = $('#btn-orch-master-toggle');
+      if (mBtn) {
+        mBtn.dataset.enabled = ost.masterEnabled ? '1' : '0';
+        mBtn.textContent = ost.masterEnabled ? '● 调度总开关：已开启' : '○ 调度总开关：已暂停';
+        mBtn.className = 'btn ' + (ost.masterEnabled ? 'ok' : 'err');
+      }
+      const rSel = $('#sel-orch-reinforce-mode');
+      if (rSel) {
+        const valid = ['off', 'smart', 'always', 'dual', 'invincible', 'supreme'];
+        const mode = valid.includes(ost.config?.worker?.reinforceMode)
+          ? ost.config.worker.reinforceMode
+          : (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
+        rSel.value = mode;
+        rSel.dataset.mode = mode;
+        rSel.style.borderColor = mode === 'off' ? 'rgba(220,38,38,0.55)'
+          : mode === 'smart' ? 'rgba(5,150,105,0.55)'
+          : mode === 'supreme' ? 'rgba(236,72,153,0.75)'
+          : mode === 'invincible' ? 'rgba(139,92,246,0.65)'
+          : 'rgba(245,158,11,0.55)';
+      }
+      // 回填执行手沙箱、步数与断路器配置
+      window._ORCH_LIVE_PROVIDERS = ost.config?.providers || [];
+      if (typeof syncMountBarOptions === 'function') syncMountBarOptions();
+      const wk = ost.config?.worker || {};
+      if ($('#orch-cfg-mode') && wk.defaultMode) $('#orch-cfg-mode').value = wk.defaultMode;
+      if ($('#orch-cfg-maxsteps') && wk.defaultMaxSteps) $('#orch-cfg-maxsteps').value = wk.defaultMaxSteps;
+      if ($('#orch-cfg-limit') && wk.maxStepsLimit) $('#orch-cfg-limit').value = wk.maxStepsLimit;
+      if ($('#orch-cfg-cmdtimeout') && wk.commandTimeoutMs) $('#orch-cfg-cmdtimeout').value = wk.commandTimeoutMs;
+      if ($('#orch-cfg-outside')) $('#orch-cfg-outside').checked = !!wk.allowOutsideWorkspace;
+        if ($('#orch-auto-match-toggle')) $('#orch-auto-match-toggle').checked = !!wk.autoMatchConstraints;
+      const cbCfg = ost.config?.circuitBreaker || {};
+      if ($('#orch-cb-enabled')) $('#orch-cb-enabled').checked = cbCfg.enabled !== false;
+      if ($('#orch-cb-threshold') && cbCfg.threshold) $('#orch-cb-threshold').value = cbCfg.threshold;
+      if ($('#orch-cb-cooldown') && cbCfg.cooldownSec) $('#orch-cb-cooldown').value = cbCfg.cooldownSec;
+      const provs = ost.config?.providers || [];
+      window._ORCH_PROVIDERS_CACHE = provs;
+      if ($('#orch-stat-providers')) $('#orch-stat-providers').textContent = `${provs.filter(p => p.enabled !== false).length} / ${provs.length} 启用`;
+      if ($('#orch-stat-runs') && ost.analytics) {
+        const tot = Number(ost.analytics.totalRuns || 0);
+        const okC = Number(ost.analytics.okRuns || 0);
+        const failC = Number(ost.analytics.failRuns || 0);
+        // 精确统计：达上限 / 进行中 / 其余（cancelled 等已终止），数据取自 runs + archivedRuns + activeRuns 的 status
+        const statusPool = [...(ost.runs || []), ...(ost.archivedRuns || [])];
+        const maxStepsCount = statusPool.filter(r => r && r.status === 'max_steps_reached').length;
+        const runningCount = [...(ost.activeRuns || []), ...statusPool].filter(r => r && r.status === 'running').length;
+        const otherCount = Math.max(0, tot - okC - failC - maxStepsCount - runningCount);
+        const segs = [`${okC} 成功`, `${failC} 失败`, `${maxStepsCount} 达上限`];
+        if (runningCount > 0) segs.push(`${runningCount} 进行中`);
+        if (otherCount > 0) segs.push(`${otherCount} 已终止`);
+        $('#orch-stat-runs').textContent = `${tot} 次 (${segs.join(' / ')})`;
+      }
+      if ($('#orch-stat-native')) $('#orch-stat-native').textContent = $('#native-models-count')?.textContent || '-';
+      if ($('#orch-stat-archived')) $('#orch-stat-archived').textContent = `${(ost.archivedRuns || []).length}`;
+      const pGrid = $('#orch-providers-manage-grid');
+      if (pGrid) {
+        pGrid.innerHTML = provs.map(p => {
+          const on = p.enabled !== false;
+          const lt = p.lastTest;
+          return `<div style="padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--input-bg)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <b style="font-size:13px">${esc(p.name || p.id)}</b>
+              <span class="tag ${on ? 'ok' : 'err'}">${on ? '启用' : '停用'}</span>
+            </div>
+            <div class="agent-slug" style="margin:3px 0">${esc(p.id)} · ${esc((p.models || []).length)} 个模型</div>
+            <div class="dim" style="font-size:11px;margin-bottom:8px;word-break:break-all">${esc(p.baseUrl || '')}${lt ? ` · ${lt.ok ? '✓ ' + lt.latencyMs + 'ms' : '✕ 异常'}` : ''}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-toggle="${esc(p.id)}" data-orch-on="${on ? '1' : '0'}">${on ? '停用' : '启用'}</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-edit="${esc(p.id)}">编辑 / 管模型 (${(p.models||[]).length})</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-fetch="${esc(p.id)}">拉取模型</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-test="${esc(p.id)}">测速</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-reset="${esc(p.id)}">复位熔断</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px;color:var(--err,#f87171)" data-orch-del="${esc(p.id)}">删除</button>
+            </div>
+          </div>`;
+        }).join('');
+        $$('[data-orch-edit]').forEach(b => b.addEventListener('click', () => {
+          const p = provs.find(x => x.id === b.dataset.orchEdit);
+          if (!p) return;
+          if (typeof window.openOrchProviderModal === 'function') window.openOrchProviderModal(p);
+        }));
+        $$('[data-orch-toggle]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchProviderToggle(b.dataset.orchToggle, b.dataset.orchOn !== '1');
+          toast('已切换渠道状态');
+          refreshModelsHub();
+        }));
+        $$('[data-orch-fetch]').forEach(b => b.addEventListener('click', async () => {
+          toast(`正在从渠道 [${b.dataset.orchFetch}] 拉取模型列表…`);
+          try {
+            const res = await API.orchProviderFetchModels(b.dataset.orchFetch);
+            toast(`渠道 [${b.dataset.orchFetch}] 拉取成功，共 ${(res.models || []).length} 个模型`);
+            refreshModelsHub();
+          } catch (e) { toast(`拉取失败：${e.message}`, 'err'); }
+        }));
+        $$('[data-orch-test]').forEach(b => b.addEventListener('click', async () => {
+          const pid = b.dataset.orchTest;
+          const oldTxt = b.textContent;
+          b.disabled = true; b.textContent = '测速中…';
+          toast(`正在测试渠道 [${pid}] 默认模型连通与延迟…`);
+          try {
+            const res = await API.orchProviderTest(pid);
+            const r = res?.result || res || {};
+            const ok = r.ok !== false && !r.error;
+            toast(
+              ok ? `渠道 [${pid}] 测速正常：${r.latencyMs ?? '-'}ms${r.model ? ` (${r.model})` : ''}` : `渠道 [${pid}] 测速异常：${r.error || '不可用'}`,
+              ok ? 'ok' : 'err'
+            );
+            refreshModelsHub();
+          } catch (e) {
+            toast(`渠道 [${pid}] 测速失败：${e.message}`, 'err');
+          } finally {
+            b.disabled = false; b.textContent = oldTxt;
+          }
+        }));
+        $$('[data-orch-reset]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchBreakerReset(b.dataset.orchReset);
+          toast(`已复位 [${b.dataset.orchReset}] 熔断器`);
+          refreshModelsHub();
+        }));
+        $$('[data-orch-del]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchProviderDelete(b.dataset.orchDel);
+          toast(`已删除渠道 [${b.dataset.orchDel}]`);
+          refreshModelsHub();
+        }));
+      }
+      if (ost.config?.routing?.profiles || ost.breakers) {
+        renderRoutingAndBreakers(ost.config?.routing?.profiles || {}, ost.breakers || {});
+      }
+      // 渲染全部执行手角色预设卡片矩阵（对齐哈基米调度引擎原版交互：内联首选模型下拉 + 备用容灾链排序 + 添加备用下拉）
+      const rolesGrid = $('#orch-roles-cards-grid');
+      if (rolesGrid) {
+        const profiles = ost.config?.routing?.profiles || {};
+        window._ORCH_PROFILES_CACHE = profiles;
+        const modelChoices = [];
+        provs.filter(p => p && p.enabled !== false).forEach(p => {
+          const ms = Array.isArray(p.models) && p.models.length ? p.models : (p.defaultModel ? [p.defaultModel] : []);
+          ms.forEach(mid => {
+            modelChoices.push({ provider: p.id, provName: p.name || p.id, model: mid, value: `${p.id}::${mid}` });
+          });
+        });
+        rolesGrid.innerHTML = Object.entries(profiles).map(([rk, rv]) => {
+          const fbs = Array.isArray(rv.fallbacks) ? rv.fallbacks : [];
+          let pId = rv.provider || '', mId = rv.model || '';
+          if ((!pId || !mId) && rv.primary && rv.primary.includes(':')) {
+            const idx = rv.primary.indexOf(':');
+            pId = rv.primary.slice(0, idx);
+            mId = rv.primary.slice(idx + 1);
+          }
+          const curPrimVal = (pId && mId && pId !== 'auto') ? `${pId}::${mId}` : '';
+          const primOpts = [
+            `<option value="auto::default"${!curPrimVal ? ' selected' : ''}>auto / default</option>`,
+            ...modelChoices.map(c => `<option value="${esc(c.value)}"${curPrimVal === c.value ? ' selected' : ''}>${esc(c.provName)} / ${esc(c.model)}</option>`)
+          ];
+          if (curPrimVal && !modelChoices.some(c => c.value === curPrimVal)) {
+            primOpts.push(`<option value="${esc(curPrimVal)}" selected>${esc(pId)} / ${esc(mId)}</option>`);
+          }
+          const fbOpts = [
+            `<option value="">-- 请选择模型 --</option>`,
+            ...modelChoices.map(c => `<option value="${esc(c.provider)}:${esc(c.model)}">${esc(c.provName)} / ${esc(c.model)}</option>`)
+          ].join('');
+          return `<div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                <b style="font-size:13px">${esc(rv.label || rk)}</b>
+                <span class="tag" style="font-size:10.5px;padding:1px 6px">${esc(rk)}</span>
+                ${rk === 'default' ? '<span class="tag ok" style="font-size:10.5px;padding:1px 6px">默认</span>' : ''}
+                ${rv.reasoningEffort ? `<span class="tag ice" style="font-size:10.5px;padding:1px 6px">思考:${esc(effortShortLabel(rv.reasoningEffort))}</span>` : ''}
+                ${rv.systemPrompt ? '<span class="tag ice" style="font-size:10.5px;padding:1px 6px">含专属指令</span>' : ''}
+              </div>
+              <div style="display:flex;gap:4px">
+                <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-role-pick="${esc(rk)}">设定</button>
+                ${!['default','coder','fast','reasoner'].includes(rk) ? `<button class="btn ghost" style="padding:2px 6px;font-size:11px;color:var(--err,#f87171)" data-role-del="${esc(rk)}">删</button>` : ''}
+              </div>
+            </div>
+            <div class="dim" style="font-size:11.5px;line-height:1.45">${esc(rv.description || '')}</div>
+            <div style="display:grid;grid-template-columns:1fr 122px;gap:6px">
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:3px">首选模型 (Primary)</div>
+                <select class="inp" style="width:100%;padding:5px 8px;font-size:12px" data-role-primary="${esc(rk)}">${primOpts.join('')}</select>
+              </div>
+              <div>
+                <div class="dim" style="font-size:11px;margin-bottom:3px">思考档位</div>
+                <select class="inp" style="width:100%;padding:5px 6px;font-size:12px" data-role-effort="${esc(rk)}">${effortOptionsHtml(rv.reasoningEffort || '', true)}</select>
+              </div>
+            </div>
+            <div style="font-size:11px;margin-top:2px">
+              <div class="dim" style="margin-bottom:4px">备用容灾链 (Fallback 顺序)</div>
+              <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:6px">
+                ${fbs.length ? fbs.map((fb, idx) => {
+                  const label = typeof fb === 'string' ? fb : `${fb.provider || ''}:${fb.model || ''}`;
+                  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--glass-card)">
+                    <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">#${idx + 1} · ${esc(label)}</span>
+                    <span style="display:inline-flex;gap:3px;flex:none">
+                      <button class="btn ghost" style="padding:1px 6px;font-size:10.5px;border-radius:999px" data-fb-up="${esc(rk)}" data-fb-idx="${idx}" title="上移">↑</button>
+                      <button class="btn ghost" style="padding:1px 6px;font-size:10.5px;border-radius:999px" data-fb-dn="${esc(rk)}" data-fb-idx="${idx}" title="下移">↓</button>
+                      <button class="btn ghost" style="padding:1px 6px;font-size:10.5px;border-radius:999px;color:var(--err,#f87171)" data-fb-rm="${esc(rk)}" data-fb-idx="${idx}" title="移除">✕</button>
+                    </span>
+                  </div>`;
+                }).join('') : '<div class="dim" style="font-size:11px;padding:2px 0">暂无备用模型</div>'}
+              </div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <select class="inp" style="flex:1;min-width:0;padding:4px 8px;font-size:11.5px" data-role-fb-sel="${esc(rk)}">${fbOpts}</select>
+                <button class="btn ghost" style="padding:4px 9px;font-size:11.5px;white-space:nowrap" data-fb-add-sel="${esc(rk)}">+ 添加备用</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+        $$('[data-role-primary]').forEach(sel => sel.addEventListener('change', async () => {
+          const rk = sel.dataset.rolePrimary;
+          const [prov, ...mParts] = sel.value.split('::');
+          const mod = mParts.join('::');
+          const rv = profiles[rk] || {};
+          const prim = prov === 'auto' ? '' : `${prov}:${mod}`;
+          await API.orchSaveRole({ ...rv, key: rk, primary: prim, provider: prov === 'auto' ? '' : prov, model: mod === 'default' ? '' : mod });
+          toast(`已更新 [${rv.label || rk}] 首选模型为 ${prov} / ${mod}`);
+          refreshModelsHub();
+        }));
+        $$('[data-role-effort]').forEach(sel => sel.addEventListener('change', async () => {
+          const rk = sel.dataset.roleEffort;
+          const rv = profiles[rk] || {};
+          const eff = sel.value || '';
+          await API.orchSaveRole({ ...rv, key: rk, reasoningEffort: eff });
+          toast(`已更新 [${rv.label || rk}] 思考档位为 ${eff ? effortShortLabel(eff) : '默认'}`);
+          refreshModelsHub();
+        }));
+        $$('[data-role-pick]').forEach(b => b.addEventListener('click', () => {
+          const rk = b.dataset.rolePick;
+          const rv = profiles[rk] || {};
+          let pId = rv.provider || '', mId = rv.model || '';
+          if ((!pId || !mId) && rv.primary && rv.primary.includes(':')) {
+            const idx = rv.primary.indexOf(':');
+            pId = rv.primary.slice(0, idx);
+            mId = rv.primary.slice(idx + 1);
+          }
+          if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = `执行手设定 · ${rk}`;
+          if ($('#orch-role-name')) $('#orch-role-name').value = rk;
+          if ($('#orch-role-label')) $('#orch-role-label').value = rv.label || '';
+          if (typeof populateRoleModalSelects === 'function') populateRoleModalSelects(pId, mId);
+          if ($('#orch-role-mode')) $('#orch-role-mode').value = rv.mode || rv.defaultMode || '';
+          if ($('#orch-role-effort')) $('#orch-role-effort').value = rv.reasoningEffort || '';
+          if ($('#orch-role-sysprompt')) $('#orch-role-sysprompt').value = rv.systemPrompt || '';
+          if ($('#orch-role-avoid')) $('#orch-role-avoid').value = Array.isArray(rv.avoidConditions) ? rv.avoidConditions.join('; ') : '';
+          $('#orch-role-modal')?.classList.add('open');
+        }));
+        const saveRoleFallbacks = async (rk, nextFbs) => {
+          const rv = profiles[rk] || {};
+          await API.orchSaveRole({ ...rv, key: rk, fallbacks: nextFbs });
+          toast(`已更新角色 [${rk}] 备用容灾链`);
+          refreshModelsHub();
+        };
+        $$('[data-fb-add-sel]').forEach(b => b.addEventListener('click', async () => {
+          const rk = b.dataset.fbAddSel;
+          const sel = document.querySelector(`[data-role-fb-sel="${CSS.escape(rk)}"]`);
+          const v = (sel?.value || '').trim();
+          if (!v) { toast('请先在左侧下拉框选择一个备用模型', 'err'); return; }
+          const cur = Array.isArray((profiles[rk] || {}).fallbacks) ? [...profiles[rk].fallbacks] : [];
+          if (!cur.includes(v)) cur.push(v);
+          await saveRoleFallbacks(rk, cur);
+        }));
+        $$('[data-fb-up]').forEach(b => b.addEventListener('click', async () => {
+          const rk = b.dataset.fbUp, idx = Number(b.dataset.fbIdx);
+          const cur = [...((profiles[rk] || {}).fallbacks || [])];
+          if (idx <= 0 || idx >= cur.length) return;
+          [cur[idx - 1], cur[idx]] = [cur[idx], cur[idx - 1]];
+          await saveRoleFallbacks(rk, cur);
+        }));
+        $$('[data-fb-dn]').forEach(b => b.addEventListener('click', async () => {
+          const rk = b.dataset.fbDn, idx = Number(b.dataset.fbIdx);
+          const cur = [...((profiles[rk] || {}).fallbacks || [])];
+          if (idx < 0 || idx >= cur.length - 1) return;
+          [cur[idx], cur[idx + 1]] = [cur[idx + 1], cur[idx]];
+          await saveRoleFallbacks(rk, cur);
+        }));
+        $$('[data-fb-rm]').forEach(b => b.addEventListener('click', async () => {
+          const rk = b.dataset.fbRm, idx = Number(b.dataset.fbIdx);
+          const cur = [...((profiles[rk] || {}).fallbacks || [])];
+          cur.splice(idx, 1);
+          await saveRoleFallbacks(rk, cur);
+        }));
+        $$('[data-role-del]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchDeleteRole(b.dataset.roleDel);
+          toast(`已删除自定义角色 [${b.dataset.roleDel}]`);
+          refreshModelsHub();
+        }));
+      }
+      // 省流账本智能额度节省分析（时间段筛选 + 走势图 + 周参考额度 % + 诊断建议 + 按项目/会话/渠道）
+      const an = ost.analytics || {};
+      window._LAST_LEDGER_ANALYTICS = an;
+      const fmtTok = (n) => Number(n || 0).toLocaleString();
+      const renderLedgerByRange = () => {
+        const range = window._LEDGER_RANGE || '7d';
+        const now = Date.now();
+        const sd = $('#orch-ledger-start')?.value ? new Date($('#orch-ledger-start').value + 'T00:00:00').getTime() : 0;
+        const ed = $('#orch-ledger-end')?.value ? new Date($('#orch-ledger-end').value + 'T23:59:59').getTime() : 0;
+        let minTs = 0, maxTs = now + 86400000;
+        if (sd || ed) {
+          minTs = sd || 0;
+          maxTs = ed || (now + 86400000);
+        } else if (range === '24h') minTs = now - 24 * 3600 * 1000;
+        else if (range === '7d') minTs = now - 7 * 86400 * 1000;
+        else if (range === '30d') minTs = now - 30 * 86400 * 1000;
+
+        let allTl = Array.isArray(an.timeline) ? an.timeline : [];
+        if (!allTl.length) {
+          // 兼容尚未重启的旧版后端进程：直接从 ost.runs + ost.archivedRuns 实时合成时间线
+          const rawRuns = [...(ost.runs || []), ...(ost.archivedRuns || [])];
+          allTl = rawRuns.map(r => {
+            const ts = Number(r.startedAt || r.finishedAt || r.ts || 0);
+            const pTok = Number(r.usage?.promptTokens || r.promptTokens || 0);
+            const cTok = Number(r.usage?.completionTokens || r.completionTokens || 0);
+            const tTok = Number(r.usage?.totalTokens || r.totalTokens || r.tokens || (pTok + cTok));
+            const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
+            return {
+              ts,
+              ok: !!(r.ok || r.status === 'completed' || r.status === 'success'),
+              promptTokens: pTok,
+              totalTokens: tTok,
+              cachedTokens: cachedTok,
+              savedMainTokens: Math.round(tTok * 0.75),
+            };
+          }).filter(x => x.ts > 0).sort((a, b) => a.ts - b.ts);
+        }
+        const tl = allTl.filter(x => x.ts >= minTs && x.ts <= maxTs);
+        const tot = an.totals || {};
+
+        // 若 timeline 为空且为 all，回退到 totals
+        const useTl = allTl.length > 0;
+        const sumSaved = useTl ? tl.reduce((s, x) => s + (x.savedMainTokens || 0), 0) : (tot.estimatedSavedMainTokens || 0);
+        const sumTot = useTl ? tl.reduce((s, x) => s + (x.totalTokens || 0), 0) : (tot.totalTokens || 0);
+        const sumPrompt = useTl ? tl.reduce((s, x) => s + (x.promptTokens || 0), 0) : (tot.promptTokens || 0);
+        const sumCached = useTl ? tl.reduce((s, x) => s + (x.cachedTokens || 0), 0) : (tot.cachedTokensTotal || 0);
+        const sumRuns = useTl ? tl.length : Number(tot.totalRuns || an.totalRuns || 0);
+        const sumOk = useTl ? tl.filter(x => x.ok).length : Number(tot.completedRuns || an.okRuns || 0);
+        const cacheRate = sumPrompt > 0 ? Math.round((sumCached / sumPrompt) * 1000) / 10 : (tot.cacheHitRate || 0);
+
+        if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
+        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接分流 ${fmtTok(sumTot)} tok · ${sumRuns} 次`;
+        if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
+        if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
+        if ($('#kpi-run-rate')) {
+          $('#kpi-run-rate').textContent = sumRuns > 0 ? `${Math.round((sumOk / sumRuns) * 1000) / 10}%` : '-';
+          if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${sumOk} / ${sumRuns} 次 · ¥${Number(tot.estimatedCostCNY || 0).toFixed(3)}`;
+        }
+
+        // 近 7 天周参考额度节省百分比估算
+        const week7Ts = now - 7 * 86400 * 1000;
+        const weekSaved = useTl
+          ? allTl.filter(x => x.ts >= week7Ts).reduce((s, x) => s + (x.savedMainTokens || 0), 0)
+          : (tot.estimatedSavedMainTokens || 0);
+        const baseM = Math.max(1, Number($('#orch-weekly-base-m')?.value || 10));
+        const pct = Math.min(999, Math.round((weekSaved / (baseM * 1e6)) * 1000) / 10);
+        if ($('#kpi-weekly-pct')) $('#kpi-weekly-pct').textContent = `≈ ${pct}%`;
+        if ($('#kpi-weekly-sub')) $('#kpi-weekly-sub').textContent = `近7天省 ${fmtTok(weekSaved)} / ${baseM}M 基准`;
+
+        // 绘制 SVG 柱状 + 累计折线走势图
+        const chartEl = $('#orch-analytics-chart');
+        if (chartEl) {
+          const buckets = new Map();
+          const hourly = range === '24h' && !sd && !ed;
+          if (hourly) {
+            for (let i = 23; i >= 0; i--) {
+              const d = new Date(now - i * 3600 * 1000);
+              const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
+              buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+            }
+          } else if (range === '7d' && !sd && !ed) {
+            for (let i = 6; i >= 0; i--) {
+              const d = new Date(now - i * 86400 * 1000);
+              const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+              buckets.set(k, { label: k.slice(5), full: k, saved: 0, runs: 0 });
+            }
+          }
+          for (const x of tl) {
+            const d = new Date(x.ts);
+            const k = hourly
+              ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`
+              : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            if (!buckets.has(k)) buckets.set(k, { label: hourly ? k.slice(-5) : k.slice(5), full: k, saved: 0, runs: 0 });
+            const b = buckets.get(k);
+            b.saved += x.savedMainTokens || 0;
+            b.runs++;
+          }
+          const pts = Array.from(buckets.values());
+          const totalInPts = pts.reduce((s, p) => s + (p.saved || 0), 0);
+          if (!pts.length || totalInPts === 0) {
+            chartEl.innerHTML = '<div class="muted" style="padding:22px;text-align:center">当前时间段暂无外派省流记录（可点击右上角「全部」查看历史累计，或先派发一次协作）</div>';
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 0 tok`;
+          } else {
+            let cum = 0;
+            pts.forEach(p => { cum += p.saved; p.cum = cum; });
+            const maxBar = Math.max(1, ...pts.map(p => p.saved));
+            const maxCum = Math.max(1, ...pts.map(p => p.cum));
+            const W = Math.max(640, pts.length * 36);
+            const H = 170, padL = 16, padR = 16, padT = 18, padB = 26;
+            const plotW = W - padL - padR, plotH = H - padT - padB;
+            const stepW = plotW / pts.length;
+            const barW = Math.max(8, Math.min(26, stepW * 0.56));
+            const barsSvg = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const bh = Math.round((p.saved / maxBar) * plotH);
+              const by = padT + plotH - bh;
+              const showLbl = pts.length <= 14 || i % Math.ceil(pts.length / 12) === 0 || i === pts.length - 1;
+              return `<g>
+                <rect x="${(cx - barW / 2).toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="${Math.max(2, bh)}" rx="3" fill="url(#hagBarGrad)" opacity="0.88"><title>${esc(p.full)} · 省 ${fmtTok(p.saved)} tok (${p.runs} 次) · 累计 ${fmtTok(p.cum)}</title></rect>
+                ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.62">${esc(p.label)}</text>` : ''}
+              </g>`;
+            }).join('');
+            const linePts = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const cy = padT + plotH - Math.round((p.cum / maxCum) * plotH);
+              return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+            }).join(' ');
+            const dotsSvg = pts.map((p, i) => {
+              const cx = padL + stepW * (i + 0.5);
+              const cy = padT + plotH - Math.round((p.cum / maxCum) * plotH);
+              return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#34d399"><title>${esc(p.full)} 累计省 ${fmtTok(p.cum)} tok</title></circle>`;
+            }).join('');
+            chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:520px;height:170px;display:block">
+              <defs><linearGradient id="hagBarGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#818cf8"/><stop offset="100%" stop-color="#34d399" stop-opacity="0.7"/></linearGradient></defs>
+              <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.16"/>
+              ${barsSvg}
+              <polyline fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" points="${linePts}"/>
+              ${dotsSvg}
+            </svg>`;
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 累计节省 ${fmtTok(cum)} tok`;
+          }
+        }
+      };
+      window._renderLedgerByRange = renderLedgerByRange;
+      renderLedgerByRange();
+      if ($('#orch-analytics-insights')) {
+        const ins = Array.isArray(an.insights) ? an.insights : [];
+        $('#orch-analytics-insights').innerHTML = ins.map(it => {
+          const bd = it.level === 'warn' ? 'rgba(245,158,11,0.45)' : it.level === 'good' ? 'rgba(5,150,105,0.45)' : 'var(--border)';
+          const ic = it.level === 'warn' ? '⚠️' : it.level === 'good' ? '💡' : '📊';
+          return `<div style="padding:8px 12px;border:1px solid ${bd};border-radius:8px;background:var(--input-bg);font-size:12px"><b>${ic} ${esc(it.title || '')}</b><span class="dim" style="margin-left:8px">${esc(it.detail || '')}</span></div>`;
+        }).join('');
+      }
+      const projs = Array.isArray(an.byProject) ? an.byProject : [];
+      if ($('#orch-ledger-proj-filter')) {
+        const prevProj = $('#orch-ledger-proj-filter').value || '';
+        $('#orch-ledger-proj-filter').innerHTML = '<option value="">全部项目</option>' + projs.map(p => `<option value="${esc(p.projectPath)}">${esc(p.projectName)} (${p.runs})</option>`).join('');
+        $('#orch-ledger-proj-filter').value = prevProj;
+      }
+      if ($('#orch-analytics-projects')) {
+        $('#orch-analytics-projects').innerHTML = projs.length
+          ? `<div style="display:grid;gap:8px">${projs.map(p => `<div style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <div><b style="font-size:13px">${esc(p.projectName)}</b> <span class="dim" style="font-size:11px;font-family:var(--mono)">${esc(p.projectPath)}</span></div>
+                <span class="tag ok" style="font-size:11px">估算省主脑 ${fmtTok(p.savedMainTokens)} tok (${p.savedSharePct || 0}%)</span>
+              </div>
+              <div style="height:5px;background:rgba(255,255,255,0.06);border-radius:999px;overflow:hidden;margin:7px 0"><div style="height:100%;width:${Math.min(100, Math.max(2, p.savedSharePct || 0))}%;background:linear-gradient(90deg,#10b981,#6366f1)"></div></div>
+              <div class="dim" style="font-size:11.5px">派单 <b>${p.runs}</b> 次 · 成功率 <b>${p.successRate}%</b> · 外接 <b>${fmtTok(p.totalTokens)}</b> tok · 缓存命中 <b>${p.cacheHitRate}%</b> · 估算 ¥${Number(p.estimatedCostCNY || 0).toFixed(4)} / $${Number(p.estimatedCostUSD || 0).toFixed(4)}</div>
+            </div>`).join('')}</div>`
+          : '<div class="muted">暂无按项目消费统计</div>';
+      }
+      const renderLedgerSessions = () => {
+        if (!$('#orch-analytics-sessions')) return;
+        const pf = $('#orch-ledger-proj-filter')?.value || '';
+        const sess = (Array.isArray(an.bySession) ? an.bySession : []).filter(s => !pf || s.projectPath === pf);
+        $('#orch-analytics-sessions').innerHTML = sess.length
+          ? `<div style="display:grid;gap:7px">${sess.map(s => {
+              const dt = s.lastAt ? new Date(s.lastAt).toLocaleString() : '-';
+              return `<div style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <div><b style="font-size:12.5px">${esc(s.projectName || 'unknown')}</b> <span class="tag" style="font-size:10.5px">${esc(s.sessionId)}</span> ${s.runs >= 2 ? `<span class="tag ice" style="font-size:10.5px">🐝 编排协同 (${s.runs})</span>` : ''} ${s.overDelegated > 0 ? `<span class="tag err" style="font-size:10.5px">过派 ${s.overDelegated}</span>` : ''}</div>
+                  <span class="tag ok" style="font-size:11px">省主脑 ${fmtTok(s.savedMainTokens)} tok</span>
+                </div>
+                <div class="dim" style="font-size:11.5px;margin-top:4px">${esc(dt)} · 派单 <b>${s.runs}</b> 次 (成功 ${s.successRate}%) · 耗时 <b>${Math.round((s.totalDurationMs || 0) / 1000)}s</b> · 缓存 <b>${s.cacheHitRate}%</b> · 模型: <span style="font-family:var(--mono)">${esc((s.models || []).join(', ') || '-')}</span></div>
+              </div>`;
+            }).join('')}</div>`
+          : '<div class="muted">暂无按会话省流记录</div>';
+      };
+      renderLedgerSessions();
+      window._renderLedgerSessions = renderLedgerSessions;
+      if ($('#orch-analytics-table')) {
+        const rows = an.byModel || [];
+        const pricingByProv = {};
+        provs.forEach(p => { if (p.pricing) pricingByProv[p.id] = p.pricing; });
+        $('#orch-analytics-table').innerHTML = rows.length
+          ? `<div style="display:grid;gap:6px">${rows.map(m => {
+              const pid = String(m.key || '').split(':')[0];
+              const pr = pricingByProv[pid];
+              const estCost = pr ? (((m.tokens || 0) / 1e6) * (Number(pr.input || 0) + Number(pr.output || 0)) / 2).toFixed(4) + ' ' + (pr.currency || 'CNY') : '-';
+              const savedTok = Math.round(Number(m.tokens || 0) * 0.75);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
+                <span style="font-family:var(--mono);font-size:12px">${esc(m.key)}</span>
+                <span class="dim" style="font-size:12px">调用 <b>${m.count}</b> 次 · 成功 <b>${m.ok}</b> (${Math.round(m.ok * 100 / Math.max(1, m.count))}%) · 均耗时 <b>${Math.round(m.totalMs / Math.max(1, m.count))}ms</b> · Token <b>${fmtTok(m.tokens)}</b> · 省主脑 <b>${fmtTok(savedTok)}</b> · 估算 <b>${esc(estCost)}</b></span>
+              </div>`;
+            }).join('')}</div>`
+          : '<div class="muted">暂无调用消费统计</div>';
+      }
+      if ($('#orch-pricing-list')) {
+        $('#orch-pricing-list').innerHTML = provs.map(p => {
+          const pr = p.pricing || {};
+          return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px">
+            <b style="min-width:110px">${esc(p.name || p.id)}</b>
+            <select class="inp" style="width:74px;padding:2px 5px" data-pr-cur="${esc(p.id)}"><option value="CNY" ${pr.currency !== 'USD' ? 'selected' : ''}>CNY</option><option value="USD" ${pr.currency === 'USD' ? 'selected' : ''}>USD</option></select>
+            <label>输入 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-in="${esc(p.id)}" value="${pr.input ?? ''}" /></label>
+            <label>输出 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-out="${esc(p.id)}" value="${pr.output ?? ''}" /></label>
+            <label>缓存 <input type="number" step="0.01" style="width:70px;padding:2px 5px" data-pr-cached="${esc(p.id)}" value="${pr.cached ?? ''}" /></label>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-pr-save="${esc(p.id)}">保存单价</button>
+          </div>`;
+        }).join('');
+        $$('[data-pr-save]').forEach(b => b.addEventListener('click', async () => {
+          const id = b.dataset.prSave;
+          const pricing = {
+            currency: $(`[data-pr-cur="${id}"]`)?.value || 'CNY',
+            input: Number($(`[data-pr-in="${id}"]`)?.value || 0),
+            output: Number($(`[data-pr-out="${id}"]`)?.value || 0),
+            cached: Number($(`[data-pr-cached="${id}"]`)?.value || 0),
+          };
+          await API.orchSavePricing(id, pricing);
+          toast(`已保存渠道 [${id}] 单价配置`);
+          refreshModelsHub();
+        }));
+      }
+      // 近期执行记录 & 归档箱渲染
+      if ($('#orch-archived-badge')) $('#orch-archived-badge').textContent = String((ost.archivedRuns || []).length);
+      if ($('#orch-live-status-bar')) {
+        const act = (ost.activeRuns || []).filter(a => a && a.status === 'running');
+        const labels = act.map(a => esc((a.task || a.prompt || a.model || a.id || a.runId || '运行中').toString().trim())).filter(Boolean);
+        $('#orch-live-status-bar').innerHTML = act.length
+          ? `<span style="color:var(--ok)">● 实时运行中（${act.length} 个任务）</span>：${(labels.join(' · ') || '执行中…').slice(0, 140)}`
+          : '<span style="color:var(--ok)">● 实时工作状态：</span>当前空闲待命中，发起协作任务时将实时显示执行状态与步骤';
+      }
+      if (!window._ORCH_LIVE_POLL_INIT) {
+        window._ORCH_LIVE_POLL_INIT = true;
+        setInterval(() => {
+          const pMod = $('#persp-models');
+          const mArch = $('#msub-archive');
+          if (pMod && pMod.classList.contains('active') && mArch && mArch.style.display !== 'none') {
+            refreshModelsHub();
+          }
+        }, 3500);
+      }
+      if ($('#orch-runs-list')) {
+        const onlyRun = $('#btn-orch-only-running')?.dataset.active === '1';
+        const allRuns = onlyRun ? (ost.activeRuns || []) : (ost.runs || []);
+        const batchMode = $('#orch-batch-bar')?.style.display === 'flex';
+        const runStatusBadge = (r) => {
+          if (r.ok || r.status === 'completed' || r.status === 'ok') return '<span class="tag ok">已完成</span>';
+          if (r.status === 'running') return '<span class="tag ice">运行中</span>';
+          if (r.status === 'max_steps_reached') return '<span class="tag warn">达步数上限</span>';
+          if (r.status === 'cancelled' || r.status === 'aborted') return '<span class="tag warn">已取消</span>';
+          if (r.status === 'failed' || r.status === 'error') return '<span class="tag err">执行失败</span>';
+          return `<span class="tag err">${esc(r.status || '异常')}</span>`;
+        };
+        $('#orch-runs-list').innerHTML = allRuns.length
+          ? allRuns.slice(0, 30).map(r => `<div style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer" data-run-inspect="${esc(r.id)}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div style="font-size:12px;display:flex;align-items:center;gap:6px">
+                  ${batchMode ? `<input type="checkbox" class="orch-run-chk" value="${esc(r.id)}" onclick="event.stopPropagation()" />` : ''}
+                  ${runStatusBadge(r)}
+                  <b>${esc(r.providerId || 'gateway')} : ${esc(r.model || 'default')}</b>
+                  ${r.effectiveReasoningEffort ? `<span class="tag ice" style="font-size:10.5px;padding:1px 6px">思考:${esc(effortShortLabel(r.effectiveReasoningEffort))}</span>` : ''}
+                  ${r.matchedConstraint ? `<span class="tag violet" style="font-size:10.5px;padding:1px 6px" title="派单自动装配的哈基米与 Skill 约束">${esc(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(r.matchedConstraint) : '已装配约束')}</span>` : ''}
+                  ${r.stepsCount ? `<span class="dim"> · ${r.stepsCount}步</span>` : ''}
+                  ${r.totalTokens ? `<span class="dim"> · ${r.totalTokens} Tokens</span>` : ''}
+                </div>
+                <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-run-arch="${esc(r.id)}" onclick="event.stopPropagation()">归档</button>
+              </div>
+              <div class="dim" style="font-size:11.5px;margin-top:3px">${esc((r.task || r.prompt || r.id || '').slice(0, 95))}</div>
+            </div>`).join('')
+          : '<div class="muted" style="padding:8px">暂无匹配运行记录</div>';
+        $$('[data-run-inspect]').forEach(row => row.addEventListener('click', async () => {
+          const rid = row.dataset.runInspect;
+          window._ORCH_SELECTED_RUN = rid;
+          const out = $('#orch-run-detail-out');
+          const actBar = $('#orch-run-actions');
+          if (actBar) actBar.style.display = 'flex';
+          if (!out) return;
+          out.style.display = 'block';
+          out.textContent = '// 正在加载任务完整轨迹…';
+          try {
+            const d = await API.orchRunDetail(rid);
+            const run = d.run || {};
+            const traceArr = Array.isArray(run.stepsLog) && run.stepsLog.length ? run.stepsLog : (Array.isArray(run.trace) ? run.trace : (Array.isArray(run.steps) ? run.steps : []));
+            const stepsTxt = traceArr.length
+              ? traceArr.map((s, i) => `第 ${i+1} 步 · ${s.tool || s.action || (Array.isArray(s.tools) ? s.tools.map(x=>x.tool).join(',') : 'step')}: ${s.detail || s.thoughtPreview || JSON.stringify(s).slice(0, 260)}`).join('\n')
+              : '（单轮无多步工具调用）';
+            const tokTotal = run.totalTokens ?? run.usage?.totalTokens ?? '-';
+            const summaryTxt = run.summary || run.finalSummary || run.output || run.error || '（无文本摘要）';
+            out.textContent = `任务ID: ${run.id}\n模型: ${run.providerId || '-'} / ${run.model || '-'} · 耗时: ${run.durationMs || '-'}ms · Tokens: ${tokTotal}\n目录: ${run.cwd || '-'}\n装配约束: ${(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(run.matchedConstraint) : (run.matchedConstraint || '未装配'))}\n\n[完整任务]\n${run.task || run.taskPreview || run.prompt || ''}\n\n[工具调用轨迹]\n${stepsTxt}\n\n[最终摘要]\n${summaryTxt}`;
+          } catch (e) { out.textContent = '加载轨迹失败：' + e.message; }
+        }));
+        $$('[data-run-arch]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchArchiveRuns([b.dataset.runArch]);
+          toast('已移入归档箱');
+          refreshModelsHub();
+        }));
+      }
+      if ($('#orch-archived-list')) {
+        const arch = ost.archivedRuns || [];
+        $('#orch-archived-list').innerHTML = arch.length
+          ? arch.slice(0, 20).map(r => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);gap:8px">
+              <div style="font-size:12px"><b>${esc(r.model || r.id || 'archived')}</b> <span class="dim">${esc((r.task || '').slice(0, 50))}</span></div>
+              <div style="display:flex;gap:5px">
+                <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-run-unarch="${esc(r.id)}">还原</button>
+                <button class="btn ghost" style="padding:2px 7px;font-size:11px;color:var(--err,#f87171)" data-run-del="${esc(r.id)}">彻底删除</button>
+              </div>
+            </div>`).join('')
+          : '<div class="muted" style="padding:8px">归档箱为空</div>';
+        $$('[data-run-unarch]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchUnarchiveRuns([b.dataset.runUnarch]);
+          toast('已还原运行记录');
+          refreshModelsHub();
+        }));
+        $$('[data-run-del]').forEach(b => b.addEventListener('click', async () => {
+          await API.orchDeleteRuns([b.dataset.runDel]);
+          toast('已彻底删除');
+          refreshModelsHub();
+        }));
+      }
+      if (Array.isArray(ost.runs) && $('#worker-history-out')) {
+        $('#worker-history-out').textContent = JSON.stringify(ost.runs.slice(0, 15), null, 2);
+      }
+    }
+  } catch {}
+}
+
+// 模型与协作 6 大子标签切换
+$$('#models-subtabs .view-tab').forEach(b => b.addEventListener('click', () => {
+  const sub = b.dataset.msub;
+  $$('#models-subtabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
+  ['native', 'providers', 'routing', 'analytics', 'playground', 'archive'].forEach(k => {
+    const el = $('#msub-' + k);
+    if (el) el.style.display = k === sub ? 'block' : 'none';
+  });
+}));
+function setOrbitInlineStatus(elId, msg, ok = true) {
+  const el = $(elId);
+  if (!el) return;
+  el.style.display = 'block';
+  el.style.borderColor = ok ? 'var(--ok, #34d399)' : 'var(--err, #f87171)';
+  el.style.color = ok ? 'var(--txt)' : 'var(--err, #f87171)';
+  el.textContent = (ok ? '✓ ' : '✕ ') + msg;
+}
+$('#btn-orbit-refresh-menu')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-refresh-menu');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '刷新中…';
+  try {
+    const r = await API.orbitRefreshMenu();
+    const msg = r?.refresh?.refreshed ? '已通知反重力客户端刷新左下角模型列表' : '已触发刷新信号（若菜单未变，请在客户端按 Ctrl+R）';
+    setOrbitInlineStatus('#orbit-action-status', msg, true);
+    toast(msg);
+    refreshModelsHub();
+  } catch (e) {
+    const msg = '刷新失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-nm-cancel')?.addEventListener('click', () => {
+  if ($('#orbit-native-edit-box')) $('#orbit-native-edit-box').style.display = 'none';
+});
+$('#btn-nm-save')?.addEventListener('click', async () => {
+  const name = $('#nm-name')?.value || '';
+  if (!name) return;
+  const reasoningEfforts = [...$$('.nm-effort-cb:checked')].map(c => c.value);
+  const payload = {
+    name, oldName: name,
+    displayName: ($('#nm-display')?.value || '').trim() || name,
+    externalModelName: ($('#nm-ext')?.value || '').trim(),
+    apiUrl: ($('#nm-apiurl')?.value || '').trim(),
+    contextWindow: Number($('#nm-ctx')?.value || 200000),
+    maxOutputTokens: Number($('#nm-maxout')?.value || 16384),
+    thinking: !!$('#nm-thinking')?.checked,
+    vision: !!$('#nm-vision')?.checked,
+    reasoningEfforts,
+  };
+  const key = ($('#nm-apikey')?.value || '').trim();
+  if (key) payload.apiKey = key;
+  try {
+    await API.orbitUpdateModel(payload);
+    toast(`已更新原生模型 [${name}] 参数`);
+    $('#orbit-native-edit-box').style.display = 'none';
+    refreshModelsHub();
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+});
+$('#btn-orbit-bat-install')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-bat-install');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    const r = await API.orbitGenerateBat('install', ($('#orbit-patch-resdir')?.value || '').trim());
+    const p = r.path || r.batPath || r.result?.batPath || '桌面';
+    const msg = '已生成安装/更新补丁脚本：' + p;
+    setOrbitInlineStatus('#orbit-bat-status', msg, true);
+    toast(msg);
+  } catch (e) {
+    const msg = '生成安装补丁失败：' + e.message;
+    setOrbitInlineStatus('#orbit-bat-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-orbit-bat-restore')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-bat-restore');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    const r = await API.orbitGenerateBat('restore', ($('#orbit-patch-resdir')?.value || '').trim());
+    const p = r.path || r.batPath || r.result?.batPath || '桌面';
+    const msg = '已生成还原原版脚本：' + p;
+    setOrbitInlineStatus('#orbit-bat-status', msg, true);
+    toast(msg);
+  } catch (e) {
+    const msg = '生成还原脚本失败：' + e.message;
+    setOrbitInlineStatus('#orbit-bat-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-orbit-open-file')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-open-file');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '定位中…';
+  try {
+    const r = await API.orbitOpenFile();
+    const msg = '已在资源管理器定位模型文件：' + (r.path || 'custom_models.json');
+    setOrbitInlineStatus('#orbit-action-status', msg, true);
+    toast(msg);
+  } catch (e) {
+    const msg = '打开模型文件失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-orbit-sync-from-orch')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-sync-from-orch');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '同步中…';
+  try {
+    const r = await API.orbitSyncFromOrch();
+    const msg = `已从「模型渠道」同步挂载（当前共 ${r.state?.nativeModels?.length ?? '-'} 个原生模型）`;
+    setOrbitInlineStatus('#orbit-action-status', msg, true);
+    toast(msg);
+    refreshModelsHub();
+  } catch (e) {
+    const msg = '从模型渠道同步失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-orbit-prune-orphans')?.addEventListener('click', async () => {
+  const btn = $('#btn-orbit-prune-orphans');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '清理中…';
+  try {
+    const r = await API.orbitPruneOrphans();
+    const msg = r.removed > 0
+      ? `已清理 ${r.removed} 个已删渠道残留模型（来源：${(r.removedProviders || []).join(', ') || '旧渠道'}），剩余 ${r.remaining} 个`
+      : `未发现已删渠道残留模型（当前共 ${r.remaining ?? '-'} 个）`;
+    setOrbitInlineStatus('#orbit-action-status', msg, true);
+    toast(msg);
+    refreshModelsHub();
+  } catch (e) {
+    const msg = '清理残留失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+$('#btn-orch-pg-run')?.addEventListener('click', async () => {
+  const pgMode = $('#orch-pg-mode')?.value || 'direct';
+  const target = ($('#orch-pg-provider')?.value || 'local-gateway').trim();
+  const model = ($('#orch-pg-model')?.value || '').trim();
+  const reasoningEffort = ($('#orch-pg-effort')?.value || '').trim();
+  const system = ($('#orch-pg-system')?.value || '').trim();
+  const prompt = ($('#orch-pg-prompt')?.value || '').trim();
+  if (!prompt) { toast('请先输入测试消息', 'err'); return; }
+  $('#orch-pg-out').textContent = '// 正在发送试跑请求…';
+  try {
+    const payload = pgMode === 'profile' ? { profile: target, system, prompt } : { provider: target, model, system, prompt };
+    if (reasoningEffort) payload.reasoningEffort = reasoningEffort;
+    const r = await API.orchPlayground(payload);
+    const effTag = r.effectiveReasoningEffort ? ` | 思考档位: ${effortShortLabel(r.effectiveReasoningEffort)} (${r.effectiveReasoningEffort})` : '';
+    $('#orch-pg-out').textContent = `[耗时 ${r.durationMs}ms${effTag}]\n\n${r.text || r.content || JSON.stringify(r, null, 2)}`;
+  } catch (e) {
+    $('#orch-pg-out').textContent = '试跑失败：' + e.message;
+  }
+});
+$('#btn-orch-save-cb')?.addEventListener('click', async () => {
+  await API.orchSaveRouting({
+    circuitBreaker: {
+      enabled: !!$('#orch-cb-enabled')?.checked,
+      threshold: Number($('#orch-cb-threshold')?.value || 3),
+      cooldownSec: Number($('#orch-cb-cooldown')?.value || 120),
+    }
+  });
+  toast('已保存断路器自动熔断策略');
+  refreshModelsHub();
+});
+$('#btn-orch-batch-toggle')?.addEventListener('click', () => {
+  const bar = $('#orch-batch-bar');
+  if (!bar) return;
+  bar.style.display = bar.style.display === 'flex' ? 'none' : 'flex';
+  refreshModelsHub();
+});
+$('#chk-orch-select-all')?.addEventListener('change', (e) => {
+  $$('.orch-run-chk').forEach(c => { c.checked = e.target.checked; });
+});
+$('#btn-orch-archive-selected')?.addEventListener('click', async () => {
+  const ids = [...$$('.orch-run-chk:checked')].map(c => c.value);
+  if (!ids.length) { toast('请先勾选要归档的任务', 'err'); return; }
+  await API.orchArchiveRuns(ids);
+  toast(`已归档选中的 ${ids.length} 条记录`);
+  refreshModelsHub();
+});
+$('#btn-orch-run-abort')?.addEventListener('click', async () => {
+  const rid = window._ORCH_SELECTED_RUN;
+  if (!rid) return;
+  try {
+    await API.orchRunAbort(rid, '用户在工作台手动中止');
+    toast(`已请求中止任务 [${rid}]`);
+    refreshModelsHub();
+  } catch (e) { toast('中止失败：' + e.message, 'err'); }
+});
+$('#btn-orch-run-rollback')?.addEventListener('click', async () => {
+  const rid = window._ORCH_SELECTED_RUN;
+  if (!rid) return;
+  const ok1 = await window.stituConfirm({
+    title: '回滚派单文件改动',
+    message: `确定要一键回滚派单 [${rid}] 的全部文件改动吗？`,
+    okText: '确认回滚',
+    danger: true,
+  });
+  if (!ok1) return;
+  try {
+    await API.orchRunRollback(rid, false);
+    toast(`已回滚任务 [${rid}]`);
+    refreshModelsHub();
+  } catch (e) {
+    if (e.status === 409) {
+      const conflicts = Array.isArray(e.data?.conflicts) ? `\n\n冲突文件：\n${e.data.conflicts.join('\n')}` : '';
+      const ok2 = await window.stituConfirm({
+        title: '文件冲突 · 二次确认',
+        message: `以下文件在该次派单之后又被修改过，强制回滚将覆盖当前内容：${conflicts}\n\n是否仍要强制回滚覆盖？`,
+        okText: '强制覆盖回滚',
+        danger: true,
+      });
+      if (ok2) {
+        await API.orchRunRollback(rid, true);
+        toast(`已强制回滚任务 [${rid}]`);
+        refreshModelsHub();
+      }
+    } else { toast('回滚失败：' + e.message, 'err'); }
+  }
+});
+$('#btn-orch-clear-archived')?.addEventListener('click', async () => {
+  await API.orchClearArchived();
+  toast('已清空归档箱');
+  refreshModelsHub();
+});
+$('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
+  const next = e.target.value || 'smart';
+  const res = await API.orchReinforce(next);
+  if (!res || !res.reinforceMode) {
+    toast('后端进程尚未加载新版接口：请重启 Antigravity 后生效', 'err');
+    refreshModelsHub();
+    return;
+  }
+  const msgMap = {
+    off: '协作强度：0 · 已关闭',
+    smart: '协作强度：1 · 智能按需（复杂任务自动触发）',
+    always: '协作强度：2 · 每轮强制（每轮至少外派一步）',
+    dual: '协作强度：3 · 双轨交叉（外派执行 + 异构交叉审计）',
+    invincible: '协作强度：4 · 无敌约束（主脑只调度验收，重活全量外派）',
+    supreme: '协作强度：5 · 极核零耗（零主脑手写，外派初审后再由主脑统筹拍板）',
+  };
+  toast(msgMap[res.reinforceMode] || msgMap[next]);
+  refreshModelsHub();
+});
+$('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
+  await API.orchBreakerResetAll();
+  toast('已重置全部渠道熔断器');
+  refreshModelsHub();
+});
+$('#btn-flow-swarm')?.addEventListener('click', async () => {
+  const task = ($('#flow-task')?.value || '').trim() || '请按当前项目目标执行多模块协作改造';
+  const cwd = ($('#flow-cwd')?.value || '').trim() || '.';
+  const prov = ($('#flow-provider')?.value || '').trim() || 'auto';
+  const mod = ($('#flow-model')?.value || '').trim() || 'auto';
+  const allowed = ($('#flow-allowed')?.value || '').trim() || '**/*';
+  const verify = ($('#flow-verify')?.value || '').trim() || '请运行对应单测或语法检查';
+  const expert = ($('#flow-expert-slug')?.value || '').trim() || 'engineering-senior-developer';
+  const tpl = `/swarm 请按以下三段式「编排器 + 外接协作」混编流水线推进任务（主会话仅调度与验收，苦力全走外接渠道）：
+【目标任务】${task}
+【工作目录】${cwd}
+【阶段 1 · 只读探索】由探索 worker 只读定位相关文件与调用链，输出精确改动清单。
+【阶段 2 · 外派编码】由执行 worker 调用 so_worker_execute（provider=${prov}, model=${mod}, allowedPaths=[${allowed}], verifyCommand="${verify}"）落地代码改动。
+【阶段 3 · 交叉审计与沉淀】召唤哈基米 ${expert}（so_agency_summon_expert）做独立交叉复核；收尾时在「省流账本」核对本次省流，并将关键踩坑写入 .agy/rules/rules.json。`;
+  if ($('#flow-dispatch-out')) $('#flow-dispatch-out').textContent = tpl;
+  try { await navigator.clipboard.writeText(tpl); toast('已生成三段式 /swarm 编排指令并复制到剪贴板'); }
+  catch { toast('已生成三段式 /swarm 编排指令（见下方输出框）'); }
+});
+$('#btn-flow-distill-rule')?.addEventListener('click', async () => {
+  const task = ($('#flow-task')?.value || '').trim();
+  const out = ($('#flow-dispatch-out')?.textContent || '').trim();
+  const rawSummary = [task, out.startsWith('//') ? '' : out.slice(0, 180)].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 220);
+  const content = window.prompt('确认或微调要沉淀到当前项目避坑规则库 (.agy/rules/rules.json) 的规则内容：', rawSummary || '执行任务前先明确写域白名单与自检命令，避免盲目修改无关文件。');
+  if (!content || !content.trim()) return;
+  try {
+    await API.addRule({ content: content.trim(), scope: ['*'], storage: 'project' });
+    toast('已沉淀至当前项目避坑规则库 (.agy/rules/rules.json)');
+    if (typeof refreshRules === 'function') refreshRules();
+  } catch (e) {
+    toast('沉淀失败：' + (e.message || e), 'err');
+  }
+});
+$$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click', () => {
+  const tab = btn.dataset.ltab;
+  $$('#orch-ledger-tabs [data-ltab]').forEach(b => b.classList.toggle('active', b === btn));
+  if ($('#orch-analytics-projects')) $('#orch-analytics-projects').style.display = tab === 'projects' ? '' : 'none';
+  if ($('#orch-analytics-sessions')) $('#orch-analytics-sessions').style.display = tab === 'sessions' ? '' : 'none';
+  if ($('#orch-analytics-table')) $('#orch-analytics-table').style.display = tab === 'channels' ? '' : 'none';
+  if ($('#orch-ledger-proj-filter')) $('#orch-ledger-proj-filter').style.display = tab === 'sessions' ? '' : 'none';
+}));
+$$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener('click', () => {
+  window._LEDGER_RANGE = btn.dataset.lrange || '7d';
+  $$('#orch-ledger-range-tabs [data-lrange]').forEach(b => b.classList.toggle('active', b === btn));
+  if ($('#orch-ledger-start')) $('#orch-ledger-start').value = '';
+  if ($('#orch-ledger-end')) $('#orch-ledger-end').value = '';
+  if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+}));
+['#orch-ledger-start', '#orch-ledger-end', '#orch-weekly-base-m'].forEach(sel => {
+  $(sel)?.addEventListener('change', () => {
+    if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+  });
+});
+$('#orch-ledger-proj-filter')?.addEventListener('change', () => {
+  if (typeof window._renderLedgerSessions === 'function') window._renderLedgerSessions();
+});
+$('#btn-orch-export-ledger')?.addEventListener('click', () => {
+  const an = window._LAST_LEDGER_ANALYTICS || {};
+  const lines = ['Type,NameOrId,Path,Runs,SuccessRate,TotalTokens,CachedTokens,EstSavedMainTokens'];
+  for (const p of (an.byProject || [])) {
+    lines.push(['Project', JSON.stringify(p.projectName || ''), JSON.stringify(p.projectPath || ''), p.runs, p.successRate + '%', p.totalTokens, p.cachedTokens, p.savedMainTokens].join(','));
+  }
+  for (const s of (an.bySession || [])) {
+    lines.push(['Session', JSON.stringify(s.sessionId || ''), JSON.stringify(s.projectPath || ''), s.runs, s.successRate + '%', s.totalTokens, s.cachedTokens, s.savedMainTokens].join(','));
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hagemi-token-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  toast('已导出省流账本 CSV');
+});
+$('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
+  const btn = $('#btn-orch-auto-assign-roles');
+  const ost = await API.orchState();
+  const provs = (ost?.config?.providers || []).filter(p => p && p.enabled !== false);
+  const pool = [];
+  for (const p of provs) {
+    const ms = Array.isArray(p.models) && p.models.length ? p.models : (p.defaultModel ? [p.defaultModel] : []);
+    for (const m of ms) {
+      if (!m) continue;
+      const latKey = `${p.id}::${m}`;
+      const lat = window._ORCH_LATENCY_MAP?.[latKey];
+      // 跳过明确测速失败的模型
+      if (lat && lat.ok === false) continue;
+      pool.push({
+        provider: p.id,
+        model: m,
+        ms: lat && typeof lat.ms === 'number' ? lat.ms : (p.defaultModel === m ? 350 : 600),
+        isDefault: p.defaultModel === m,
+      });
+    }
+  }
+  if (!pool.length) {
+    toast('当前没有可用的已启用渠道模型，请先在「模型渠道」添加并启用模型', 'err');
+    return;
+  }
+  const scoreTier = (m) => {
+    const s = String(m).toLowerCase();
+    const isStrong = /(opus|o3|o1|r1|reasoner|thinking|2\.5-pro|gpt-5|gpt-4\.1|sonnet|claude|235b|glm-5|kimi-k2)/.test(s);
+    const isFast = /(flash|mini|haiku|nano|lite|8b|7b|instant|turbo|air)/.test(s);
+    const isBalanced = /(coder|deepseek|qwen|gpt-4o|gemini|glm-4|minimax|sonnet)/.test(s);
+    return { isStrong, isFast, isBalanced };
+  };
+  const pickSorted = (tier) => {
+    return [...pool].sort((a, b) => {
+      const ta = scoreTier(a.model), tb = scoreTier(b.model);
+      const ma = tier === 'strong' ? (ta.isStrong ? 2 : ta.isBalanced ? 1 : 0)
+        : tier === 'fast' ? (ta.isFast ? 2 : ta.isBalanced ? 1 : 0)
+        : (ta.isBalanced ? 2 : ta.isStrong ? 1 : 0);
+      const mb = tier === 'strong' ? (tb.isStrong ? 2 : tb.isBalanced ? 1 : 0)
+        : tier === 'fast' ? (tb.isFast ? 2 : tb.isBalanced ? 1 : 0)
+        : (tb.isBalanced ? 2 : tb.isStrong ? 1 : 0);
+      if (mb !== ma) return mb - ma;
+      if (a.isDefault !== b.isDefault) return b.isDefault ? 1 : -1;
+      return a.ms - b.ms;
+    });
+  };
+  const profiles = ost?.config?.routing?.profiles || {};
+  const roleKeys = Object.keys(profiles);
+  if (!roleKeys.length) {
+    toast('未检测到角色预设列表', 'err');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '分配中…'; }
+  try {
+    let updated = 0;
+    for (const rk of roleKeys) {
+      const rv = profiles[rk] || {};
+      const tier = /(reasoner|architect|reviewer|triager|security)/.test(rk) ? 'strong'
+        : /(fast|bulk-scan|doc-write)/.test(rk) ? 'fast'
+        : 'balanced';
+      const ranked = pickSorted(tier);
+      const primary = ranked[0];
+      // 容灾链优先挑选不同渠道的模型，其次同渠道次优模型，最多 2 个
+      const fbs = [];
+      const diffProv = ranked.filter(x => x.provider !== primary.provider);
+      const sameProv = ranked.filter(x => x.provider === primary.provider && x.model !== primary.model);
+      for (const cand of [...diffProv, ...sameProv]) {
+        if (fbs.length >= 2) break;
+        fbs.push({ provider: cand.provider, model: cand.model });
+      }
+      const effort = tier === 'strong' ? 'high'
+        : tier === 'fast' ? 'low'
+        : 'medium';
+      await API.orchSaveRole({
+        ...rv,
+        key: rk,
+        primary: `${primary.provider}:${primary.model}`,
+        provider: primary.provider,
+        model: primary.model,
+        reasoningEffort: effort,
+        fallbacks: fbs.map(x => `${x.provider}:${x.model}`),
+      });
+      updated++;
+    }
+    toast(`已为 ${updated} 个角色一键智能分配主力与跨渠道容灾模型`);
+    await refreshModelsHub();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键智能分配模型'; }
+  }
+});
+$('#btn-orch-save-settings')?.addEventListener('click', async () => {
+  await API.orchSaveSettings({
+    worker: {
+      defaultMode: $('#orch-cfg-mode')?.value || 'full',
+      defaultMaxSteps: Number($('#orch-cfg-maxsteps')?.value || 100),
+      maxStepsLimit: Number($('#orch-cfg-limit')?.value || 500),
+      commandTimeoutMs: Number($('#orch-cfg-cmdtimeout')?.value || 60000),
+      allowOutsideWorkspace: !!$('#orch-cfg-outside')?.checked,
+      autoMatchConstraints: !!$('#orch-auto-match-toggle')?.checked,
+    }
+  });
+  toast('已保存执行手沙箱与步数默认配置');
+  refreshModelsHub();
+});
+$('#btn-orch-only-running')?.addEventListener('click', () => {
+  const b = $('#btn-orch-only-running');
+  const next = b.dataset.active !== '1';
+  b.dataset.active = next ? '1' : '0';
+  b.className = 'btn ' + (next ? 'primary' : 'ghost');
+  refreshModelsHub();
+});
+$('#btn-orch-archive-all')?.addEventListener('click', async () => {
+  await API.orchClearRuns();
+  toast('已全部归档近期执行记录');
+  refreshModelsHub();
+});
+const ORCH_PRESETS = {
+  deepseek: { id: 'deepseek', name: 'DeepSeek 官方', protocol: 'openai', url: 'https://api.deepseek.com/v1', models: 'deepseek-chat, deepseek-reasoner' },
+  'local-gateway': { id: 'local-gateway', name: '本地聚合网关', protocol: 'openai', url: 'http://127.0.0.1:8788/v1', models: 'cn/deepseek-v4.1-flash' },
+  openai: { id: 'openai-compat', name: 'OpenAI 兼容', protocol: 'openai', url: 'https://api.openai.com/v1', models: 'gpt-4o, gpt-4.1' },
+  kimi: { id: 'kimi', name: 'Kimi / Moonshot', protocol: 'openai', url: 'https://api.moonshot.cn/v1', models: 'moonshot-v1-8k, kimi-latest' },
+  openrouter: { id: 'openrouter', name: 'OpenRouter', protocol: 'openai', url: 'https://openrouter.ai/api/v1', models: 'anthropic/claude-sonnet-4, google/gemini-2.5-pro' },
+  anthropic: { id: 'anthropic', name: 'Anthropic 兼容', protocol: 'anthropic', url: 'https://api.anthropic.com', models: 'claude-3-7-sonnet-latest' },
+  ollama: { id: 'ollama', name: 'Ollama 本地', protocol: 'openai', url: 'http://127.0.0.1:11434/v1', models: 'qwen2.5-coder:14b' },
+};
+const REASONING_EFFORT_OPTIONS = [
+  { value: '', label: '默认思考档位', short: '默认' },
+  { value: 'none', label: '关闭思考 (none)', short: '关闭' },
+  { value: 'minimal', label: '极简思考 (minimal)', short: '极简' },
+  { value: 'low', label: '低档思考 (low)', short: '低' },
+  { value: 'medium', label: '中档思考 (medium)', short: '中' },
+  { value: 'high', label: '高档思考 (high)', short: '高' },
+  { value: 'xhigh', label: '超高思考 (xhigh)', short: '超高' },
+];
+function effortShortLabel(val) {
+  const s = String(val || '').trim().toLowerCase();
+  const hit = REASONING_EFFORT_OPTIONS.find(o => o.value === s);
+  return hit ? hit.short : (s || '默认');
+}
+function effortOptionsHtml(selected = '', compact = false) {
+  const cur = String(selected || '').trim().toLowerCase();
+  return REASONING_EFFORT_OPTIONS.map(o => `<option value="${esc(o.value)}"${cur === o.value ? ' selected' : ''}>${esc(compact ? o.short : o.label)}</option>`).join('');
+}
+window.stituConfirm = ({ title = '确认操作', message = '', okText = '确认', cancelText = '取消', danger = false } = {}) => {
+  const modal = $('#stitu-confirm-modal');
+  if (!modal) return Promise.resolve(window.confirm(message));
+  $('#stitu-confirm-title').textContent = title;
+  $('#stitu-confirm-msg').textContent = message;
+  const okBtn = $('#stitu-confirm-ok');
+  const cancelBtn = $('#stitu-confirm-cancel');
+  const closeBtn = $('#stitu-confirm-close');
+  okBtn.textContent = okText;
+  cancelBtn.textContent = cancelText;
+  okBtn.className = 'btn ' + (danger ? 'danger' : 'primary');
+  modal.classList.add('open');
+  return new Promise(resolve => {
+    const done = (val) => {
+      modal.classList.remove('open');
+      okBtn.onclick = null; cancelBtn.onclick = null; closeBtn.onclick = null; modal.onclick = null;
+      resolve(val);
+    };
+    okBtn.onclick = () => done(true);
+    cancelBtn.onclick = () => done(false);
+    closeBtn.onclick = () => done(false);
+    modal.onclick = (e) => { if (e.target === modal) done(false); };
+  });
+};
+window._ORCH_MODAL_MODELS = [];
+window._ORCH_MODAL_EFFORTS = {};
+window._ORCH_MODAL_PID = '';
+window._ORCH_MODAL_SELECTED = new Set();
+window._ORCH_MODAL_LATENCY = window._ORCH_MODAL_LATENCY || {};
+function updateOrchModalSelButtons() {
+  const n = window._ORCH_MODAL_SELECTED.size;
+  const total = window._ORCH_MODAL_MODELS.length;
+  const selAllBtn = $('#btn-orch-modal-select-all');
+  if (selAllBtn) selAllBtn.textContent = (total > 0 && n >= total) ? '☐ 取消全选' : '☑ 全选';
+  const mntBtn = $('#btn-orch-modal-mount-selected');
+  if (mntBtn) mntBtn.textContent = `挂载所选 (${n})`;
+}
+window.renderOrchModalChips = () => {
+  const box = $('#orch-modal-models-chips');
+  if (!box) return;
+  const pid = window._ORCH_MODAL_PID || ($('#orch-new-id')?.value || '').trim();
+  const def = $('#orch-new-default-model')?.value || '';
+  const usedSet = new Set();
+  Object.values(window._ORCH_PROFILES_CACHE || {}).forEach(rv => {
+    if (rv?.provider === pid && rv?.model) usedSet.add(rv.model);
+    (rv?.fallbacks || []).forEach(fb => {
+      if (typeof fb === 'string' && fb.startsWith(pid + ':')) usedSet.add(fb.slice(pid.length + 1));
+      else if (fb && fb.provider === pid && fb.model) usedSet.add(fb.model);
+    });
+  });
+  (window._ORBIT_NATIVE_MODELS || []).forEach(nm => {
+    if (nm?._orbitProviderId === pid && nm?.externalModelName) usedSet.add(nm.externalModelName);
+  });
+  if ($('#flow-provider')?.value === pid && $('#flow-model')?.value) usedSet.add($('#flow-model').value);
+  const rank = (m) => (m === def ? 0 : (usedSet.has(m) ? 1 : (window._ORCH_MODAL_EFFORTS?.[m] ? 2 : 3)));
+  const sorted = [...window._ORCH_MODAL_MODELS].sort((a, b) => rank(a) - rank(b));
+  $('#orch-new-models').value = sorted.join(', ');
+  updateOrchModalSelButtons();
+  if (!sorted.length) {
+    box.innerHTML = `<span class="dim" style="font-size:11.5px">暂无模型，可点上方「从接口拉取模型」或手动输入添加。</span>`;
+    return;
+  }
+  const viewMode = window._ORCH_MODAL_VIEW || 'grouped';
+  const filterQ = ($('#orch-modal-filter-q')?.value || '').trim().toLowerCase();
+  let filtered = sorted;
+  if (filterQ) filtered = filtered.filter(m => m.toLowerCase().includes(filterQ));
+  if (viewMode === 'selected') filtered = filtered.filter(m => window._ORCH_MODAL_SELECTED.has(m));
+  else if (viewMode === 'ok') filtered = filtered.filter(m => window._ORCH_MODAL_LATENCY?.[pid]?.[m]?.ok);
+
+  if (!filtered.length) {
+    box.innerHTML = `<span class="dim" style="font-size:11.5px">当前筛选条件下暂无匹配模型。</span>`;
+    return;
+  }
+
+  const renderChip = (m, idx) => {
+    const isDef = m === def || (!def && idx === 0);
+    const isUsed = usedSet.has(m);
+    const isChecked = window._ORCH_MODAL_SELECTED.has(m);
+    const eff = window._ORCH_MODAL_EFFORTS[m] || '';
+    const lat = window._ORCH_MODAL_LATENCY?.[pid]?.[m];
+    const latHtml = lat
+      ? (lat.ok ? `<span style="color:var(--ok-txt);font-size:10.5px;font-family:var(--mono)">✓${lat.latencyMs || 0}ms</span>` : `<span style="color:var(--err-txt);font-size:10.5px" title="${esc(lat.error || '异常')}">✕</span>`)
+      : '';
+    const cls = isDef ? 'ok' : (isUsed ? 'ice' : '');
+    const starTitle = isDef ? '当前渠道默认模型' : '设为该渠道默认模型';
+    const starTxt = isDef ? '★' : (isUsed ? '●' : '☆');
+    const tip = isDef ? '当前渠道默认模型（仅渠道列表，勾选后可挂载到客户端）' : (isUsed ? '已挂载到客户端或已配路由' : '仅在渠道列表（未挂载到客户端），勾选后可批量挂载');
+    const isPicked = ($('#flow-provider')?.value === pid && $('#flow-model')?.value === m);
+    return `<span class="tag ${cls}" style="gap:5px;padding:3px 7px;align-items:center" title="${tip}">
+      <input type="checkbox" class="orch-chip-chk" data-chip-chk="${esc(m)}" ${isChecked ? 'checked' : ''} style="margin:0;cursor:pointer;accent-color:var(--indigo)" />
+      <span data-chip-def="${esc(m)}" title="${starTitle}" style="cursor:pointer;font-weight:700">${starTxt}</span>
+      <span data-chip-toggle="${esc(m)}" style="cursor:pointer">${esc(m)}</span>${latHtml}
+      <button type="button" class="btn ${isPicked ? 'primary' : 'ghost'}" data-chip-pick="${esc(m)}" title="选为「执行控制台」主力执行模型" style="padding:1px 6px;font-size:10px;border-radius:5px">${isPicked ? '✓ 主力' : '选用'}</button>
+      <select data-chip-effort="${esc(m)}" title="该模型单独思考档位" style="background:var(--input-bg);color:inherit;border:1px solid var(--border);border-radius:5px;font-size:10.5px;padding:1px 3px;cursor:pointer">${effortOptionsHtml(eff, true)}</select>
+      <span data-chip-rm-name="${esc(m)}" style="opacity:.7;margin-left:2px;cursor:pointer" title="从本渠道移除">✕</span>
+    </span>`;
+  };
+
+  if (viewMode === 'flat') {
+    box.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:5px">${filtered.map((m, idx) => renderChip(m, idx)).join('')}</div>`;
+  } else if (viewMode === 'prefix') {
+    const buckets = new Map();
+    filtered.forEach(m => {
+      const slash = m.indexOf('/');
+      const key = slash > 0 ? m.slice(0, slash) : '无前缀 / 其他';
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(m);
+    });
+    const sections = [];
+    let gIdx = 0;
+    for (const [gName, items] of buckets.entries()) {
+      const allSel = items.every(m => window._ORCH_MODAL_SELECTED.has(m));
+      sections.push(`<div style="display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--sub);padding:2px 2px;border-bottom:1px dashed var(--border)">
+          <span><b>${esc(gName)}</b> <span class="dim">(${items.length})</span></span>
+          <button type="button" class="btn ghost" data-group-toggle="${esc(gName)}" style="padding:1px 7px;font-size:10.5px">${allSel ? '取消此组' : '全选此组'}</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">${items.map(m => renderChip(m, gIdx++)).join('')}</div>
+      </div>`);
+    }
+    box.innerHTML = sections.join('');
+    box.querySelectorAll('[data-group-toggle]').forEach(btn => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const items = buckets.get(btn.dataset.groupToggle) || [];
+      const allSel = items.length > 0 && items.every(m => window._ORCH_MODAL_SELECTED.has(m));
+      items.forEach(m => { if (allSel) window._ORCH_MODAL_SELECTED.delete(m); else window._ORCH_MODAL_SELECTED.add(m); });
+      window.renderOrchModalChips();
+    }));
+  } else {
+    const GROUPS = [
+      { key: 'DeepSeek', re: /deepseek/i },
+      { key: 'Claude', re: /claude/i },
+      { key: 'Gemini', re: /gemini/i },
+      { key: 'GPT / OpenAI', re: /\b(gpt|o1|o3|o4|chatgpt|openai)\b|gpt-/i },
+      { key: 'Qwen', re: /qwen/i },
+      { key: '月之暗面 (Kimi)', re: /kimi|moonshot/i },
+      { key: '智谱 (GLM)', re: /glm|chatglm/i },
+      { key: 'MiniMax', re: /minimax/i },
+      { key: 'Grok', re: /grok/i },
+      { key: 'Llama', re: /llama/i },
+    ];
+    const buckets = new Map();
+    GROUPS.forEach(g => buckets.set(g.key, []));
+    buckets.set('其他', []);
+    filtered.forEach(m => {
+      const hit = GROUPS.find(g => g.re.test(m));
+      buckets.get(hit ? hit.key : '其他').push(m);
+    });
+    const sections = [];
+    let gIdx = 0;
+    for (const [gName, items] of buckets.entries()) {
+      if (!items.length) continue;
+      const allSel = items.every(m => window._ORCH_MODAL_SELECTED.has(m));
+      sections.push(`<div style="display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--sub);padding:2px 2px;border-bottom:1px dashed var(--border)">
+          <span><b>${esc(gName)}</b> <span class="dim">(${items.length})</span></span>
+          <button type="button" class="btn ghost" data-group-toggle="${esc(gName)}" style="padding:1px 7px;font-size:10.5px">${allSel ? '取消此组' : '全选此组'}</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">${items.map(m => renderChip(m, gIdx++)).join('')}</div>
+      </div>`);
+    }
+    box.innerHTML = sections.join('');
+    box.querySelectorAll('[data-group-toggle]').forEach(btn => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const gName = btn.dataset.groupToggle;
+      const items = buckets.get(gName) || [];
+      const allSel = items.length > 0 && items.every(m => window._ORCH_MODAL_SELECTED.has(m));
+      items.forEach(m => {
+        if (allSel) window._ORCH_MODAL_SELECTED.delete(m);
+        else window._ORCH_MODAL_SELECTED.add(m);
+      });
+      window.renderOrchModalChips();
+    }));
+  }
+  box.querySelectorAll('[data-chip-chk]').forEach(chk => chk.addEventListener('change', (e) => {
+    e.stopPropagation();
+    const m = chk.dataset.chipChk;
+    if (chk.checked) window._ORCH_MODAL_SELECTED.add(m);
+    else window._ORCH_MODAL_SELECTED.delete(m);
+    updateOrchModalSelButtons();
+  }));
+  box.querySelectorAll('[data-chip-toggle]').forEach(sp => sp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = sp.dataset.chipToggle;
+    if (window._ORCH_MODAL_SELECTED.has(m)) window._ORCH_MODAL_SELECTED.delete(m);
+    else window._ORCH_MODAL_SELECTED.add(m);
+    window.renderOrchModalChips();
+  }));
+  box.querySelectorAll('[data-chip-pick]').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = btn.dataset.chipPick;
+    if (typeof setProviderAndModel === 'function') setProviderAndModel('#flow-provider', '#flow-model', pid, m);
+    if ($('#cockpit-model-capsule')) $('#cockpit-model-capsule').textContent = '主力模型 · ' + m;
+    toast(`已选用 ${pid} / ${m} 作为主力执行模型`);
+    window.renderOrchModalChips();
+  }));
+  box.querySelectorAll('[data-chip-def]').forEach(sp => sp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if ($('#orch-new-default-model')) $('#orch-new-default-model').value = sp.dataset.chipDef;
+    window.renderOrchModalChips();
+  }));
+  box.querySelectorAll('[data-chip-effort]').forEach(sel => {
+    sel.addEventListener('click', (e) => e.stopPropagation());
+    sel.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const m = sel.dataset.chipEffort;
+      if (sel.value) window._ORCH_MODAL_EFFORTS[m] = sel.value;
+      else delete window._ORCH_MODAL_EFFORTS[m];
+    });
+  });
+  box.querySelectorAll('[data-chip-rm-name]').forEach(rm => rm.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const target = rm.dataset.chipRmName;
+    const i = window._ORCH_MODAL_MODELS.indexOf(target);
+    if (i >= 0) window._ORCH_MODAL_MODELS.splice(i, 1);
+    window._ORCH_MODAL_SELECTED.delete(target);
+    delete window._ORCH_MODAL_EFFORTS[target];
+    window.renderOrchModalChips();
+  }));
+};
+window.openOrchProviderModal = (p = null) => {
+  const modal = $('#orch-provider-modal');
+  if (!modal) return;
+  window._ORCH_MODAL_PID = p?.id || '';
+  $('#orch-modal-title').textContent = p ? `编辑渠道 · ${p.name || p.id}` : '添加自定义渠道';
+  $('#orch-new-id').value = p?.id || '';
+  $('#orch-new-name').value = p?.name || '';
+  if ($('#orch-new-tag')) $('#orch-new-tag').value = p?.tag || '自定义';
+  $('#orch-new-protocol').value = p?.protocol || 'openai';
+  $('#orch-new-url').value = p?.baseUrl || p?.url || '';
+  $('#orch-new-key').value = '';
+  $('#orch-new-timeout').value = p?.timeoutMs || 120000;
+  if ($('#orch-new-default-effort')) $('#orch-new-default-effort').value = p?.defaultReasoningEffort || '';
+  $('#orch-new-headers').value = p?.headers ? JSON.stringify(p.headers) : '';
+  if ($('#orch-new-clearkey')) $('#orch-new-clearkey').checked = false;
+  const rawModels = Array.isArray(p?.models) ? p.models : (typeof p?.models === 'string' ? p.models.split(',').map(s => s.trim()).filter(Boolean) : []);
+  window._ORCH_MODAL_MODELS = [...new Set(rawModels)];
+  window._ORCH_MODAL_SELECTED = new Set();
+  window._ORCH_MODAL_EFFORTS = (p?.modelReasoningEffort && typeof p.modelReasoningEffort === 'object') ? { ...p.modelReasoningEffort } : {};
+  if ($('#orch-new-default-model')) $('#orch-new-default-model').value = p?.defaultModel || window._ORCH_MODAL_MODELS[0] || '';
+  if ($('#orch-modal-test-summary')) $('#orch-modal-test-summary').textContent = '';
+  const pruneBtn = $('#btn-orch-modal-prune-failed');
+  if (pruneBtn) {
+    const latMap = window._ORCH_MODAL_LATENCY?.[p?.id || ''] || {};
+    const badCnt = Object.values(latMap).filter(x => x && x.ok === false).length;
+    pruneBtn.style.display = badCnt > 0 ? 'inline-flex' : 'none';
+    if (badCnt > 0) pruneBtn.textContent = `🗑 移除不通模型 (${badCnt})`;
+  }
+  window.renderOrchModalChips();
+  modal.classList.add('open');
+};
+$('#btn-open-add-provider')?.addEventListener('click', () => window.openOrchProviderModal(null));
+$('#btn-close-provider-modal')?.addEventListener('click', () => $('#orch-provider-modal')?.classList.remove('open'));
+$('#btn-cancel-provider-modal')?.addEventListener('click', () => $('#orch-provider-modal')?.classList.remove('open'));
+$('#orch-provider-modal')?.addEventListener('click', (e) => { if (e.target.id === 'orch-provider-modal') e.target.classList.remove('open'); });
+$('#btn-orch-modal-add-model')?.addEventListener('click', () => {
+  const v = ($('#orch-modal-add-model-inp')?.value || '').trim();
+  if (!v) return;
+  if (!window._ORCH_MODAL_MODELS.includes(v)) window._ORCH_MODAL_MODELS.push(v);
+  if (!$('#orch-new-default-model')?.value) $('#orch-new-default-model').value = v;
+  $('#orch-modal-add-model-inp').value = '';
+  window.renderOrchModalChips();
+});
+$('#btn-orch-modal-select-all')?.addEventListener('click', () => {
+  const total = window._ORCH_MODAL_MODELS.length;
+  if (!total) return;
+  if (window._ORCH_MODAL_SELECTED.size >= total) window._ORCH_MODAL_SELECTED.clear();
+  else window._ORCH_MODAL_MODELS.forEach(m => window._ORCH_MODAL_SELECTED.add(m));
+  window.renderOrchModalChips();
+});
+$('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
+  const sel = [...window._ORCH_MODAL_SELECTED];
+  if (!sel.length) { toast('请先勾选要挂载的模型', 'err'); return; }
+  const pid = window._ORCH_MODAL_PID || ($('#orch-new-id')?.value || '').trim();
+  if (!pid) { toast('请先填写或保存渠道 ID', 'err'); return; }
+  const btn = $('#btn-orch-modal-mount-selected');
+  btn.disabled = true;
+  try {
+    await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: sel });
+    toast(`已挂载 ${sel.length} 个模型到反重力客户端左下角菜单`);
+    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
+    window.renderOrchModalChips();
+  } catch (e) {
+    toast('挂载失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#btn-orch-modal-unmount-selected')?.addEventListener('click', async () => {
+  const sel = [...window._ORCH_MODAL_SELECTED];
+  if (!sel.length) { toast('请先勾选要卸载的模型', 'err'); return; }
+  const pid = window._ORCH_MODAL_PID || ($('#orch-new-id')?.value || '').trim();
+  const btn = $('#btn-orch-modal-unmount-selected');
+  btn.disabled = true;
+  try {
+    for (const m of sel) {
+      const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm => nm?._orbitProviderId === pid && nm?.externalModelName === m);
+      const mid = matched?.name || matched?.model || matched?.modelId || m;
+      await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+    }
+    toast(`已从客户端卸载 ${sel.length} 个模型`);
+    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
+    window.renderOrchModalChips();
+  } catch (e) {
+    toast('卸载失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#btn-orch-modal-remove-selected')?.addEventListener('click', () => {
+  const sel = [...window._ORCH_MODAL_SELECTED];
+  if (!sel.length) { toast('请先勾选要从渠道列表移除的模型', 'err'); return; }
+  const selSet = new Set(sel);
+  window._ORCH_MODAL_MODELS = window._ORCH_MODAL_MODELS.filter(m => !selSet.has(m));
+  sel.forEach(m => {
+    window._ORCH_MODAL_SELECTED.delete(m);
+    delete window._ORCH_MODAL_EFFORTS[m];
+  });
+  window.renderOrchModalChips();
+  toast(`已从当前渠道列表移除 ${sel.length} 个模型（点「保存渠道」生效）`);
+});
+$('#btn-orch-modal-test-all')?.addEventListener('click', async () => {
+  const id = ($('#orch-new-id')?.value || '').trim();
+  if (!id) { toast('请先保存或填写已存在的渠道 ID 后再测速', 'err'); return; }
+  const btn = $('#btn-orch-modal-test-all');
+  const sum = $('#orch-modal-test-summary');
+  btn.disabled = true; btn.textContent = '测速中…';
+  if (sum) sum.textContent = '正在并发测速全部模型…';
+  try {
+    const tr = await API.orchProviderTestModels(id);
+    const list = Array.isArray(tr.results) ? tr.results : [];
+    const map = {};
+    list.forEach(x => { if (x?.model) map[x.model] = x; });
+    window._ORCH_MODAL_LATENCY[id] = map;
+    if (sum) sum.textContent = `正常 ${tr.passed}/${tr.total}${tr.failed ? ` · 异常 ${tr.failed}` : ''}`;
+    const pruneBtn = $('#btn-orch-modal-prune-failed');
+    if (pruneBtn) {
+      pruneBtn.style.display = tr.failed > 0 ? 'inline-flex' : 'none';
+      if (tr.failed > 0) pruneBtn.textContent = `🗑 移除不通模型 (${tr.failed})`;
+    }
+    window.renderOrchModalChips();
+    toast(tr.failed ? `渠道 [${id}]：${tr.passed}/${tr.total} 正常，${tr.failed} 异常` : `渠道 [${id}] 全部 ${tr.passed}/${tr.total} 模型测速正常`, tr.failed ? 'err' : 'ok');
+  } catch (e) {
+    if (sum) sum.textContent = '测速失败：' + e.message;
+    toast('测速失败：' + e.message, 'err');
+  } finally { btn.disabled = false; btn.textContent = '⚡ 测速全部模型'; }
+});
+$('#btn-orch-modal-prune-failed')?.addEventListener('click', () => {
+  const id = ($('#orch-new-id')?.value || '').trim();
+  const map = window._ORCH_MODAL_LATENCY?.[id] || {};
+  const badSet = new Set(Object.entries(map).filter(([, v]) => v && v.ok === false).map(([k]) => k));
+  if (!badSet.size) { toast('暂无可移除的不通模型'); return; }
+  const before = window._ORCH_MODAL_MODELS.length;
+  window._ORCH_MODAL_MODELS = window._ORCH_MODAL_MODELS.filter(m => !badSet.has(m));
+  for (const m of badSet) {
+    delete window._ORCH_MODAL_EFFORTS?.[m];
+    delete map[m];
+  }
+  const curDef = $('#orch-new-default-model')?.value || '';
+  if (badSet.has(curDef) && $('#orch-new-default-model')) {
+    $('#orch-new-default-model').value = window._ORCH_MODAL_MODELS[0] || '';
+  }
+  const removed = before - window._ORCH_MODAL_MODELS.length;
+  const pruneBtn = $('#btn-orch-modal-prune-failed');
+  if (pruneBtn) pruneBtn.style.display = 'none';
+  if ($('#orch-modal-test-summary')) $('#orch-modal-test-summary').textContent = `已移除 ${removed} 个不通模型，剩余 ${window._ORCH_MODAL_MODELS.length} 个`;
+  window.renderOrchModalChips();
+  toast(`已从当前列表移除 ${removed} 个不通模型（点「保存渠道」生效；随时可点「从接口拉取模型」全量拉回）`);
+});
+$('#btn-orch-modal-fetch')?.addEventListener('click', async () => {
+  const id = ($('#orch-new-id')?.value || '').trim();
+  if (!id) { toast('请先保存或填写已存在的渠道 ID 后再拉取模型', 'err'); return; }
+  const btn = $('#btn-orch-modal-fetch');
+  btn.disabled = true; btn.textContent = '拉取中…';
+  try {
+    const res = await API.orchProviderFetchModels(id);
+    const list = Array.isArray(res.models) ? res.models : [];
+    if (list.length) {
+      window._ORCH_MODAL_MODELS = [...new Set([...window._ORCH_MODAL_MODELS, ...list])];
+      window.renderOrchModalChips();
+      toast(`已拉取 ${list.length} 个模型`);
+    } else { toast('接口未返回模型列表', 'err'); }
+  } catch (e) { toast('拉取失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '↻ 从接口拉取模型'; }
+});
+$$('[data-orch-preset]').forEach(b => b.addEventListener('click', () => {
+  const p = ORCH_PRESETS[b.dataset.orchPreset];
+  if (!p) return;
+  window.openOrchProviderModal(p);
+}));
+
+$('#btn-orch-master-toggle')?.addEventListener('click', async () => {
+  const cur = $('#btn-orch-master-toggle')?.dataset.enabled === '1';
+  await API.orchMasterSwitch(!cur);
+  toast(!cur ? '已开启模型调度总开关' : '已暂停模型调度总开关');
+  refreshModelsHub();
+});
+$('#btn-orbit-clean-demos')?.addEventListener('click', async () => {
+  try {
+    const r = await API.orbitCleanDemos();
+    toast(`已清理演示模型 ${r.removed ?? 0} 个，剩余 ${r.remaining ?? 0} 个`);
+    refreshModelsHub();
+  } catch (e) { toast('清理失败：' + e.message, 'err'); }
+});
+$('#btn-orch-clear-runs')?.addEventListener('click', async () => {
+  await API.orchClearRuns();
+  toast('已归档清空历史执行记录');
+  refreshModelsHub();
+});
+$('#btn-orch-save-provider')?.addEventListener('click', async () => {
+  const id = ($('#orch-new-id')?.value || '').trim();
+  const name = ($('#orch-new-name')?.value || '').trim() || id;
+  const baseUrl = ($('#orch-new-url')?.value || '').trim();
+  const apiKey = ($('#orch-new-key')?.value || '').trim();
+  const models = ($('#orch-new-models')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const protocol = $('#orch-new-protocol')?.value || 'openai';
+  const timeoutMs = Number($('#orch-new-timeout')?.value || 120000);
+  const clearApiKey = !!$('#orch-new-clearkey')?.checked;
+  let headers;
+  const hTxt = ($('#orch-new-headers')?.value || '').trim();
+  if (hTxt) {
+    try { headers = JSON.parse(hTxt); } catch { toast('Headers 必须是合法 JSON', 'err'); return; }
+  }
+  const defaultModel = ($('#orch-new-default-model')?.value || '').trim() || models[0] || '';
+  const defaultReasoningEffort = ($('#orch-new-default-effort')?.value || '').trim();
+  const modelReasoningEffort = {};
+  for (const m of models) {
+    if (window._ORCH_MODAL_EFFORTS?.[m]) modelReasoningEffort[m] = window._ORCH_MODAL_EFFORTS[m];
+  }
+  if (!id || !baseUrl) { toast('请填写渠道 ID 与 Base URL', 'err'); return; }
+  await API.orchProviderSave({ id, name, protocol, baseUrl, timeoutMs, defaultReasoningEffort, modelReasoningEffort, ...(defaultModel ? { defaultModel } : {}), ...(headers ? { headers } : {}), ...(clearApiKey ? { clearApiKey: true } : {}), ...(apiKey ? { apiKey } : {}), ...(models.length ? { models } : {}), enabled: true });
+  $('#orch-provider-modal')?.classList.remove('open');
+  toast(`已保存渠道 [${id}]`);
+  refreshModelsHub();
+});
+function populateRoleModalSelects(preferProv = '', preferModel = '') {
+  const pSel = $('#orch-role-provider'), mSel = $('#orch-role-model'), cInp = $('#orch-role-model-custom');
+  if (!pSel || !mSel) return;
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  const liveProvs = Array.isArray(window._ORCH_LIVE_PROVIDERS) && window._ORCH_LIVE_PROVIDERS.length
+    ? window._ORCH_LIVE_PROVIDERS
+    : (Array.isArray(PROVIDER_CATALOG) ? PROVIDER_CATALOG : []);
+  const enabledProvs = liveProvs.filter(p => p && p.enabled !== false);
+  const list = enabledProvs.length ? enabledProvs : liveProvs;
+  const opts = [`<option value="">${isEn ? '-- Select Channel --' : '-- 请选择渠道 --'}</option>`]
+    .concat(list.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)} (${esc(p.id)})</option>`));
+  if (preferProv && !list.some(p => p.id === preferProv)) {
+    opts.push(`<option value="${esc(preferProv)}">${esc(preferProv)}</option>`);
+  }
+  pSel.innerHTML = opts.join('');
+  pSel.value = preferProv || (list[0]?.id || '');
+
+  const fillModels = (pid, mPrefer) => {
+    const prov = liveProvs.find(p => p.id === pid);
+    const rawModels = prov
+      ? [...new Set([...(Array.isArray(prov.selectedModels) ? prov.selectedModels : []), ...(Array.isArray(prov.models) ? prov.models : []), prov.defaultModel].filter(Boolean))]
+      : [];
+    const mOpts = [`<option value="">${isEn ? '-- Select Model --' : '-- 请选择模型 --'}</option>`]
+      .concat(rawModels.map(m => `<option value="${esc(m)}">${esc(m)}</option>`));
+    mOpts.push(`<option value="__custom__">${isEn ? '✏️ Enter model ID manually…' : '✏️ 手动输入其他模型…'}</option>`);
+    mSel.innerHTML = mOpts.join('');
+    if (mPrefer && rawModels.includes(mPrefer)) {
+      mSel.value = mPrefer;
+      if (cInp) { cInp.style.display = 'none'; cInp.value = ''; }
+    } else if (mPrefer) {
+      mSel.value = '__custom__';
+      if (cInp) { cInp.style.display = 'block'; cInp.value = mPrefer; }
+    } else {
+      mSel.value = rawModels[0] || '';
+      if (cInp) { cInp.style.display = 'none'; cInp.value = ''; }
+    }
+  };
+  fillModels(pSel.value, preferModel);
+  pSel.onchange = () => fillModels(pSel.value, '');
+  mSel.onchange = () => {
+    if (!cInp) return;
+    cInp.style.display = mSel.value === '__custom__' ? 'block' : 'none';
+    if (mSel.value === '__custom__') cInp.focus();
+  };
+}
+$('#btn-orch-new-role')?.addEventListener('click', () => {
+  if ($('#orch-role-modal-title')) $('#orch-role-modal-title').textContent = '新建执行手角色';
+  ['#orch-role-name', '#orch-role-label', '#orch-role-mode', '#orch-role-effort', '#orch-role-sysprompt', '#orch-role-avoid', '#orch-role-model-custom'].forEach(sel => {
+    if ($(sel)) $(sel).value = '';
+  });
+  populateRoleModalSelects('', '');
+  $('#orch-role-modal')?.classList.add('open');
+});
+$('#btn-close-orch-role-modal')?.addEventListener('click', () => $('#orch-role-modal')?.classList.remove('open'));
+$('#btn-cancel-orch-role-modal')?.addEventListener('click', () => $('#orch-role-modal')?.classList.remove('open'));
+$('#orch-role-modal')?.addEventListener('click', (e) => { if (e.target === $('#orch-role-modal')) $('#orch-role-modal')?.classList.remove('open'); });
+$('#btn-orch-save-role')?.addEventListener('click', async () => {
+  const role = $('#orch-role-name')?.value || 'default';
+  const provider = ($('#orch-role-provider')?.value || '').trim();
+  const selModel = ($('#orch-role-model')?.value || '').trim();
+  const model = selModel === '__custom__' ? ($('#orch-role-model-custom')?.value || '').trim() : selModel;
+  const label = ($('#orch-role-label')?.value || '').trim();
+  const mode = $('#orch-role-mode')?.value || '';
+  const reasoningEffort = ($('#orch-role-effort')?.value || '').trim();
+  const systemPrompt = ($('#orch-role-sysprompt')?.value || '').trim();
+  const avoidRaw = ($('#orch-role-avoid')?.value || '').trim();
+  const avoidConditions = avoidRaw ? avoidRaw.split(';').map(s => s.trim()).filter(Boolean) : [];
+  if (!provider || !model) { toast('请填写主渠道 ID 与主模型 ID', 'err'); return; }
+  await API.orchSaveRole({ role, provider, model, reasoningEffort, ...(label ? { label } : {}), ...(mode ? { mode } : {}), ...(systemPrompt ? { systemPrompt } : {}), ...(avoidConditions.length ? { avoidConditions } : {}) });
+  $('#orch-role-modal')?.classList.remove('open');
+  toast(`已更新角色 [${role}] 路由与策略`);
+  refreshModelsHub();
+});
+
+/* ===== 渠道 API -> 具体模型 二级联动核心引擎 ===== */
+let PROVIDER_CATALOG = [];
+const CASCADING_PAIRS = [
+  ['#flow-provider', '#flow-model'],
+];
+
+function populateModelsForProvider(provSel, modelSel, preferModel = '') {
+  const pEl = $(provSel), mEl = $(modelSel);
+  if (!pEl || !mEl) return;
+  const pid = pEl.value;
+  const prov = PROVIDER_CATALOG.find(p => p.id === pid);
+  const models = prov?.models?.length ? prov.models : (preferModel ? [preferModel] : ['cn/deepseek-v4.1-flash']);
+  const curVal = preferModel || mEl.value;
+  mEl.innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  if (curVal && models.includes(curVal)) mEl.value = curVal;
+  else if (prov?.defaultModel && models.includes(prov.defaultModel)) mEl.value = prov.defaultModel;
+}
+
+function setProviderAndModel(provSel, modelSel, pid, mid) {
+  const pEl = $(provSel);
+  if (pEl && pid && [...pEl.options].some(o => o.value === pid)) {
+    pEl.value = pid;
+  }
+  populateModelsForProvider(provSel, modelSel, mid);
+}
+
+function syncAllProviderModelSelectors() {
+  if (!PROVIDER_CATALOG.length) return;
+  const provOpts = PROVIDER_CATALOG.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join('');
+  const allConcreteModels = [...new Set(PROVIDER_CATALOG.flatMap(p => p.models))];
+
+  for (const [pSel, mSel] of CASCADING_PAIRS) {
+    const pEl = $(pSel), mEl = $(mSel);
+    if (!pEl || !mEl) continue;
+    const prevP = pEl.value;
+    const prevM = mEl.value;
+    pEl.innerHTML = provOpts;
+    if (prevP && PROVIDER_CATALOG.some(p => p.id === prevP)) pEl.value = prevP;
+    populateModelsForProvider(pSel, mSel, prevM);
+    if (!pEl.dataset.cascadeBound) {
+      pEl.dataset.cascadeBound = '1';
+      pEl.addEventListener('change', () => {
+        populateModelsForProvider(pSel, mSel);
+        if (mSel === '#flow-model') {
+          $('#cockpit-model-capsule').textContent = '主力模型 · ' + ($('#flow-model')?.value || 'default');
+        }
+      });
+    }
+  }
+
+  // 填充自愈升维模型下拉（跨所有渠道的具体模型）
+  const healEl = $('#flow-heal-model');
+  if (healEl) {
+    const prevH = healEl.value;
+    healEl.innerHTML = '<option value="">（留空沿用当前模型）</option>' +
+      allConcreteModels.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    if (prevH) healEl.value = prevH;
+  }
+}
+
+function renderRoutingAndBreakers(roles, breakers) {
+  const box = $('#routing-roles-grid');
+  if (!box) return;
+  const roleEntries = Object.entries(roles || {});
+  const breakerEntries = Object.entries(breakers || {});
+  const rolesHtml = roleEntries.length
+    ? roleEntries.map(([rName, rCfg]) => `
+        <div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);margin-bottom:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b style="font-size:12.5px">${esc(rName)}</b>
+            <span class="tag ice">${esc(rCfg.provider || 'auto')} · ${esc(rCfg.model || 'default')}</span>
+          </div>
+          ${Array.isArray(rCfg.fallback) && rCfg.fallback.length ? `<div class="dim" style="margin-top:3px">容灾链: ${esc(rCfg.fallback.map(f => typeof f === 'string' ? f : `${f.provider}:${f.model}`).join(' → '))}</div>` : ''}
+        </div>`).join('')
+    : '<div class="muted">使用默认角色路由（fast / coder / reasoner）</div>';
+  const breakersHtml = breakerEntries.length
+    ? breakerEntries.map(([bid, st]) => `
+        <div style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center">
+          <span style="font-family:var(--mono);font-size:12px">${esc(bid)}</span>
+          <span class="tag ${st?.open ? 'err' : 'ok'}">${st?.open ? '熔断中' : '正常'} (失败:${st?.failures ?? 0})</span>
+        </div>`).join('')
+    : '<div class="muted">所有外部渠道断路器均处于健康闭合状态</div>';
+  box.innerHTML = `<div><div class="dim" style="margin-bottom:6px">调度角色首选与容灾链</div>${rolesHtml}</div><div><div class="dim" style="margin-bottom:6px">实时断路器状态</div>${breakersHtml}</div>`;
+}
+$('#btn-refresh-routing')?.addEventListener('click', refreshModelsHub);
+
+async function refreshWorkerHistory() {
+  try {
+    const r = await API.callTool('so_worker_history', {});
+    const txt = extractText(r.result);
+    $('#worker-history-out').textContent = txt || JSON.stringify(r, null, 2);
+    try {
+      const parsed = JSON.parse(txt);
+      const runs = parsed.runs || parsed.history || (Array.isArray(parsed) ? parsed : []);
+      $('#mon-runs').textContent = runs.length + ' 次';
+    } catch {
+      $('#mon-runs').textContent = '已就绪';
+    }
+  } catch (e) {
+    $('#worker-history-out').textContent = '// ' + e.message;
+  }
+}
+
+$('#btn-refresh-models-hub')?.addEventListener('click', refreshModelsHub);
+$('#btn-refresh-history').addEventListener('click', refreshWorkerHistory);
+$('#btn-sync-all-models').addEventListener('click', async () => {
+  const ok = await window.stituConfirm({
+    title: '确认全量同步到反重力菜单？',
+    message: '此操作会把所有已启用渠道里的全部模型一次性挂载到 Antigravity 左下角菜单（可能瞬间挂载上百个模型）。\n\n如果只想挑几个常用模型挂载，请点「取消」并到「模型渠道 → 编辑/管模型」中勾选「挂载所选」。',
+    okText: '确认全量挂载',
+    cancelText: '取消'
+  });
+  if (!ok) return;
+  toast('正在对齐执行渠道模型至 IDE 原生菜单…');
+  const r = await API.callTool('so_orbit_sync_from_orchestrator', {});
+  recordTrace({ tool: 'so_orbit_sync_from_orchestrator', ok: !!r.ok, ms: r.durationMs, traceId: r.traceId, detail: '对齐原生模型菜单', chain: r.causalChain, payload: r });
+  toast(r.ok ? '模型池已对齐同步' : (r.error || '同步完成'), r.ok ? 'ok' : 'err');
+  refreshModelsHub();
+});
+$('#btn-export-config')?.addEventListener('click', async () => {
+  const includeKeys = await window.stituConfirm({
+    title: '导出全插件配置',
+    message: '将导出哈基米工程队全量配置（模型渠道、路由预设、熔断设置、避坑规则库、断点续跑设置、Skills 收藏与界面偏好）。\n\n是否包含各渠道的 API Key？\n• 选「包含 API Key 导出」：适合本人换新电脑一键恢复即用（请妥善保管文件）。\n• 选「脱敏导出」：清空 apiKey，适合分享或跨环境迁移，导入后需手动补填 Key。\n\n⚠ 提示：若渠道使用 127.0.0.1 本地代理地址，新电脑也需启动对应本地网关或修改 Base URL。',
+    okText: '包含 API Key 导出',
+    cancelText: '脱敏导出（不含 Key）'
+  });
+  try {
+    const [ost, rulesRes, acRes] = await Promise.all([
+      API.orchState().catch(() => ({})),
+      API.rules().catch(() => ({})),
+      API.acState().catch(() => ({})),
+    ]);
+    const provs = (ost?.config?.providers || []).map(p => {
+      const copy = { ...p };
+      if (!includeKeys) {
+        copy.apiKey = '';
+        copy._needsKey = true;
+      }
+      return copy;
+    });
+    const chatroomBackup = await fetch('/api/chatrooms/backup').then(r => r.json()).then(j => j?.backup || null).catch(() => null);
+    const bundle = {
+      schema: 'stitu-workbench-full-backup-v2',
+      exportedAt: new Date().toISOString(),
+      includesApiKeys: !!includeKeys,
+      orchestrator: {
+        providers: provs,
+        profiles: ost?.config?.profiles || {},
+        circuitBreaker: ost?.config?.circuitBreaker || {},
+        worker: ost?.config?.worker || {},
+      },
+      rules: Array.isArray(rulesRes?.rules) ? rulesRes.rules : [],
+      autoContinue: acRes?.config || null,
+      chatroom: chatroomBackup,
+      nativeMountedModels: (window._ORBIT_NATIVE_MODELS || []).map(m => m.model || m.externalModelName).filter(Boolean),
+      preferences: {
+        theme: localStorage.getItem('stitu_theme') || 'dark',
+        lang: localStorage.getItem('stitu_lang') || 'zh',
+        workflowMode: $('#hud-workflow-mode')?.value || 'default',
+        flowProvider: $('#flow-provider')?.value || '',
+        flowModel: $('#flow-model')?.value || '',
+        favSkills: (() => { try { return JSON.parse(localStorage.getItem('stitu_fav_skills_v1') || '[]'); } catch { return []; } })(),
+      }
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `stitu-full-config-${new Date().toISOString().slice(0, 10)}${includeKeys ? '-full' : '-sanitized'}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    toast(includeKeys ? '已导出全插件完整配置（含 API Key）' : '已导出全插件脱敏配置（不含 API Key）');
+  } catch (e) {
+    toast('导出配置失败：' + e.message, 'err');
+  }
+});
+$('#btn-import-config')?.addEventListener('click', () => $('#inp-import-config-file')?.click());
+$('#inp-import-config-file')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    const provs = Array.isArray(data?.orchestrator?.providers)
+      ? data.orchestrator.providers
+      : (Array.isArray(data?.providers) ? data.providers : []);
+    const rules = Array.isArray(data?.rules) ? data.rules : [];
+    const prefs = data?.preferences || {};
+    const chatroomData = data?.chatroom || null;
+    if (!provs.length && !rules.length && !Object.keys(prefs).length && !chatroomData) {
+      toast('备份文件中未找到有效配置', 'err');
+      return;
+    }
+    let okCount = 0;
+    const needKeyIds = [];
+    const localUrlIds = [];
+    for (const p of provs) {
+      if (!p || !p.id) continue;
+      if (!p.apiKey) needKeyIds.push(p.name || p.id);
+      if (/127\.0\.0\.1|localhost/.test(String(p.baseUrl || p.url || ''))) localUrlIds.push(p.name || p.id);
+      await API.orchProviderSave({
+        id: p.id,
+        name: p.name || p.id,
+        tag: p.tag || '导入',
+        protocol: p.protocol || 'openai',
+        baseUrl: p.baseUrl || p.url || '',
+        apiKey: p.apiKey || '',
+        models: p.models || [],
+        defaultModel: p.defaultModel || '',
+        defaultReasoningEffort: p.defaultReasoningEffort || '',
+        modelReasoningEffort: p.modelReasoningEffort || {},
+        timeoutMs: p.timeoutMs || 120000,
+        headers: p.headers || {},
+        enabled: p.enabled !== false,
+      });
+      okCount++;
+    }
+    let ruleCount = 0;
+    for (const r of rules) {
+      if (!r || !r.content) continue;
+      try {
+        await API.addRule({ id: r.id || ('imp-' + Date.now().toString(36)), scope: r.scope || ['*'], content: r.content, storage: r.storage || 'project' });
+        ruleCount++;
+      } catch {}
+    }
+    if (Array.isArray(prefs.favSkills)) {
+      localStorage.setItem('stitu_fav_skills_v1', JSON.stringify(prefs.favSkills));
+      if (typeof renderCustomAndFavSkills === 'function') renderCustomAndFavSkills();
+    }
+    if (prefs.theme && typeof applyTheme === 'function') applyTheme(prefs.theme);
+    if (prefs.lang && typeof applyLang === 'function') applyLang(prefs.lang);
+    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
+    if (typeof loadRules === 'function') loadRules();
+    let crRestored = null;
+    if (chatroomData && typeof chatroomData === 'object') {
+      try {
+        const crRes = await fetch('/api/chatrooms/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ backup: chatroomData })
+        }).then(r => r.json());
+        if (crRes?.ok) crRestored = crRes.restored || null;
+        if (window.HaGemiChatroom && typeof window.HaGemiChatroom.refresh === 'function') window.HaGemiChatroom.refresh();
+      } catch {}
+    }
+    const notes = [];
+    if (needKeyIds.length) notes.push(`以下渠道未包含 API Key，请到「模型与协作 → 模型渠道」补填：${needKeyIds.join('、')}`);
+    if (localUrlIds.length) notes.push(`以下渠道指向本机地址（127.0.0.1/localhost），请确认新电脑已启动对应本地网关：${localUrlIds.join('、')}`);
+    const crTxt = crRestored ? `、${crRestored.rooms || 0} 个聊天室、${crRestored.personas || 0} 张自定义人设与 ${crRestored.globalMemories || 0} 条跨房记忆` : '';
+    toast(`已导入 ${okCount} 个模型渠道、${ruleCount} 条规则${crTxt}及本地偏好！`);
+    if (notes.length) {
+      await window.stituConfirm({ title: '全插件配置导入完成 · 环境核对提醒', message: `已恢复 ${okCount} 个模型渠道与 ${ruleCount} 条规则。\n\n` + notes.join('\n'), okText: '我知道了', cancelText: '关闭' });
+    }
+  } catch (err) {
+    toast('导入失败：' + err.message, 'err');
+  }
+});
+$('#btn-check-patch')?.addEventListener('click', async () => {
+  const btn = $('#btn-check-patch');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '检查中…';
+  try {
+    const r = await API.j('/api/orbit/patch/status');
+    const msg = `客户端补丁状态：${r.patched ? '已生效' : '未生效 / 未打补丁'}${r.resourcesDir ? ' · 目录：' + r.resourcesDir : ''}${r.reason ? ' · ' + r.reason : ''}`;
+    setOrbitInlineStatus('#orbit-action-status', msg, !!r.patched);
+    toast(msg, r.patched ? 'ok' : 'err');
+  } catch (e) {
+    const msg = '查看补丁状态失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
+function syncMountBarOptions() {
+  const pSel = $('#mount-provider-select'), dl = $('#mount-model-datalist');
+  const provs = (window._ORCH_LIVE_PROVIDERS || []).filter(p => p && p.enabled !== false);
+  const allProvs = provs.length ? provs : (window._ORCH_LIVE_PROVIDERS || []);
+  if (pSel) {
+    const prev = pSel.value;
+    pSel.innerHTML = allProvs.length
+      ? allProvs.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)} (${esc(p.id)})</option>`).join('')
+      : '<option value="local-gateway">local-gateway</option>';
+    if (prev && [...pSel.options].some(o => o.value === prev)) pSel.value = prev;
+  }
+  if (dl) {
+    const pid = pSel?.value || '';
+    const prov = allProvs.find(p => p.id === pid) || allProvs[0];
+    const provModels = prov ? [...(prov.selectedModels || []), ...(prov.models || []), prov.defaultModel].filter(Boolean) : [];
+    const nativeIds = (window._ORBIT_NATIVE_MODELS || []).map(m => typeof m === 'string' ? m : (m.externalModelName || m.name || m.id || m.model)).filter(Boolean);
+    const merged = [...new Set([...provModels, ...nativeIds])];
+    dl.innerHTML = merged.map(m => `<option value="${esc(m)}"></option>`).join('');
+  }
+}
+$('#mount-provider-select')?.addEventListener('change', syncMountBarOptions);
+$('#btn-mount-model').addEventListener('click', async () => {
+  const m = $('#mount-model-input').value.trim();
+  if (!m) { toast('请先在左侧输入或选择要挂载的模型 ID', 'err'); $('#mount-model-input')?.focus(); return; }
+  const pid = $('#mount-provider-select')?.value || (window._ORCH_LIVE_PROVIDERS || []).find(p => p && p.enabled !== false)?.id || $('#flow-provider')?.value || 'local-gateway';
+  const btn = $('#btn-mount-model');
+  btn.disabled = true;
+  try {
+    const res = await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [m] });
+    const txt = extractText(res?.result);
+    if (res?.isError || res?.result?.isError) throw new Error(txt || '挂载失败');
+    await API.orbitRefreshMenu().catch(() => {});
+    toast(`已挂载 [${m}] 到反重力模型列表并同步菜单`, 'ok');
+    await refreshModelsHub();
+  } catch (e) {
+    toast('挂载失败：' + (e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#btn-unmount-model').addEventListener('click', async () => {
+  const m = $('#mount-model-input').value.trim();
+  if (!m) { toast('请先在左侧输入或选择要卸载的模型 ID', 'err'); $('#mount-model-input')?.focus(); return; }
+  const btn = $('#btn-unmount-model');
+  btn.disabled = true;
+  try {
+    const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm =>
+      nm && (nm.name === m || nm.id === m || nm.model === m || nm.externalModelName === m || nm.displayName === m)
+    );
+    const mid = matched?.name || matched?.id || matched?.model || m;
+    const res = await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+    const txt = extractText(res?.result);
+    if (res?.isError || res?.result?.isError) throw new Error(txt || '卸载失败');
+    await API.orbitRefreshMenu().catch(() => {});
+    toast(`已从列表卸载模型：${m}`, 'ok');
+    await refreshModelsHub();
+  } catch (e) {
+    toast('卸载失败：' + (e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#btn-test-provider').addEventListener('click', async () => {
+  const p = ($('#test-provider-id').value || '').trim();
+  const btn = $('#btn-test-provider');
+  if (!p) {
+    const pids = [...new Set([...document.querySelectorAll('[data-ping-prov]')].map(b => b.dataset.pingProv).filter(Boolean))];
+    if (!pids.length) { toast('暂无可测试渠道', 'err'); return; }
+    btn.disabled = true; btn.textContent = `测试中 (0/${pids.length})…`;
+    try {
+      for (let i = 0; i < pids.length; i++) {
+        btn.textContent = `测试中 (${i + 1}/${pids.length})…`;
+        if (typeof window.runProviderModelDiagnostics === 'function') {
+          await window.runProviderModelDiagnostics(pids[i], document.querySelector(`[data-ping-prov="${CSS.escape(pids[i])}"]`));
+        }
+      }
+    } finally {
+      btn.disabled = false; btn.textContent = '⚡ 全部测速';
+    }
+    return;
+  }
+  if (typeof window.runProviderModelDiagnostics === 'function') {
+    await window.runProviderModelDiagnostics(p, btn);
+  } else {
+    const r = await API.callTool('so_worker_test_provider', { provider: p, providerId: p });
+    toast(r.ok ? `渠道 [${p}] 连通正常` : `渠道 [${p}] 测试异常`, r.ok ? 'ok' : 'err');
+  }
+});
+
+
+(function(){
+  var $id = function(x){ return document.getElementById(x); };
+  var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); };
+  var isEn = function(){ try { var l = (localStorage.getItem("stitu-lang") || localStorage.getItem("stitu_lang") || localStorage.getItem("lang") || document.documentElement.lang || "").toLowerCase(); return l.indexOf("en") === 0 || document.body.classList.contains("lang-en") || document.documentElement.classList.contains("en"); } catch (e) { return false; } };
+  var T = function(zh, en){ return isEn() ? en : zh; };
+  var jf = function(url, opts){ return fetch(url, opts).then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ if (!r.ok) { var e = new Error((d && (d.error || d.message)) || ("HTTP " + r.status)); e.status = r.status; e.data = d; throw e; } return d || {}; }); }); };
+  var lastRuns = [];
+  function progressOf(run){ var steps = Number(run.steps || run.stepsTaken || (run.usage && run.usage.steps) || 0); var max = Number(run.maxSteps || run.maxStepsLimit || 100); var tokens = Number((run.usage && (run.usage.totalTokens || run.usage.tokens)) || run.tokens || 0); return { steps: steps, max: max, tokens: tokens }; }
+  function renderCard(run, idx){
+    var id = run.runId || run.id || ("run-" + idx);
+    var st = run.status || run.state || "unknown";
+    var p = progressOf(run);
+    var pct = p.max > 0 ? Math.min(100, Math.round(p.steps / p.max * 100)) : 0;
+    var digest = run.digest || run.progressDigest || run.summary || run.lastAction || T("等待首个动作", "Awaiting first action");
+    return '<div class="metric-box" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12.5px;word-break:break-all">' + esc(run.task || run.title || run.name || id) + '</b><span class="tag">' + esc(st) + '</span></div>'
+      + '<div class="dim" style="font-size:11.5px">' + esc(id) + (run.model ? " · " + esc(run.model) : "") + '</div>'
+      + '<div class="dim" style="font-size:11.5px">' + T("步数", "Steps") + ": " + p.steps + " / " + p.max + " · Token: " + p.tokens + '</div>'
+      + '<div style="height:6px;border-radius:99px;background:var(--border);overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent,#818cf8)"></div></div>'
+      + '<div class="dim" style="font-size:11.5px;word-break:break-all">' + esc(T("0-LLM 进度摘要", "0-LLM Progress Digest") + ": " + digest) + '</div>'
+      + '<div><button class="btn ghost btn-orch-verify-one" data-run-id="' + esc(id) + '" style="padding:3px 9px;font-size:11px">' + esc(T("一键引用校验", "Verify Citations")) + '</button></div>'
+      + '</div>';
+  }
+  function fillVerifyRuns(list){
+    var sel = $id("orch-verify-run-select"); if (!sel) return;
+    var cur = sel.value;
+    var opts = ['<option value="">' + esc(T("最近一次运行", "Latest run")) + "</option>"];
+    list.forEach(function(r){ var id = r.runId || r.id || ""; if (!id) return; var label = String(r.task || r.title || r.summary || id).slice(0, 42); opts.push('<option value="' + esc(id) + '">' + esc(label + " · " + (r.status || "unknown")) + "</option>"); });
+    sel.innerHTML = opts.join("");
+    if (cur) sel.value = cur;
+  }
+  function loadLiveBoard(){
+    var box = $id("orch-live-board-cards"); if (!box) return;
+    return jf("/api/orch/live-board").then(function(d){
+      var active = Array.isArray(d.activeRuns) ? d.activeRuns : [];
+      var recent = Array.isArray(d.recentRuns) ? d.recentRuns : [];
+      var seen = {}; var list = [];
+      active.concat(recent).forEach(function(r){ if (!r) return; var k = r.runId || r.id || ""; if (k && seen[k]) return; if (k) seen[k] = 1; list.push(r); });
+      lastRuns = list; fillVerifyRuns(list);
+      if (!list.length) box.innerHTML = '<div class="dim">' + esc(T("暂无并发或近期运行记录", "No active or recent runs")) + "</div>";
+      else box.innerHTML = list.slice(0, 12).map(renderCard).join("");
+      var meta = $id("orch-live-board-meta"); if (meta) meta.textContent = T("并发 ", "Active ") + active.length + T(" · 近期 ", " · Recent ") + recent.length + (d.budgetGuard ? " · GUARD" : "");
+      var up = $id("orch-live-board-updated"); if (up) up.textContent = T("刷新于 ", "Updated ") + new Date().toLocaleTimeString();
+    }).catch(function(e){ box.innerHTML = '<div class="dim">' + esc(T("实时看板加载失败：", "Live board load failed: ") + e.message) + "</div>"; });
+  }
+  function setVal(id, v){ var el = $id(id); if (el && document.activeElement !== el) el.value = (v == null ? "" : v); }
+  function loadBudgetCfg(){
+    return jf("/api/orch/state").catch(function(){ return jf("/api/orch/settings"); }).catch(function(){ return {}; }).then(function(d){
+      var w = d.worker || (d.config && d.config.worker) || (d.settings && d.settings.worker) || (d.data && d.data.worker) || {};
+      setVal("orch-budget-hour-tokens", w.budgetMaxTokensPerHour); setVal("orch-budget-fail-cap", w.budgetFailCap);
+    });
+  }
+  function saveBudget(){
+    var hourEl = $id("orch-budget-hour-tokens"), capEl = $id("orch-budget-fail-cap"), st = $id("orch-budget-status");
+    var hour = Number((hourEl && hourEl.value) || 0) || 0; var cap = Number((capEl && capEl.value) || 0) || 0;
+    return jf("/api/orch/settings").catch(function(){ return {}; }).then(function(g){
+      var cur = (g && (g.settings || g.config)) || g || {};
+      var worker = Object.assign({}, cur.worker || {}, { budgetMaxTokensPerHour: hour, budgetFailCap: cap });
+      var body = Object.assign({}, cur, { worker: worker });
+      return jf("/api/orch/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    }).then(function(){ if (st) st.textContent = T("预算已保存", "Budget saved"); }).catch(function(e){ if (st) st.textContent = T("保存失败：", "Save failed: ") + e.message; });
+  }
+  function resetBudget(){
+    var st = $id("orch-budget-status");
+    return jf("/api/orch/budget/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(function(d){ if (st) st.textContent = T("预算熔断已重置", "Budget breaker reset") + (d && d.fallback ? " (" + T("回退熔断器", "fallback breaker") + ")" : ""); loadLiveBoard(); }).catch(function(e){ if (st) st.textContent = T("重置失败：", "Reset failed: ") + e.message; });
+  }
+  function verifyCitations(runId){
+    var out = $id("orch-verify-out"); if (!out) return;
+    var sel = $id("orch-verify-run-select"); var rid = runId || (sel && sel.value) || "";
+    out.textContent = T("正在校验引用…", "Verifying citations...");
+    var body = rid ? { runId: rid } : {};
+    return jf("/api/orch/verify-citations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function(d){
+      var items = Array.isArray(d.results) ? d.results : Array.isArray(d.citations) ? d.citations : Array.isArray(d.items) ? d.items : [];
+      var summary = (d.summary && (typeof d.summary === "string" ? d.summary : JSON.stringify(d.summary))) || (d.ok ? T("校验完成", "Verification complete") : T("校验异常", "Verification issue"));
+      var html = '<div style="margin-bottom:6px"><b>' + esc(summary) + "</b></div>";
+      if (items.length) html += items.map(function(it){ var st2 = it.status || it.result || (it.ok ? "ok" : "invalid"); var ref = it.raw || it.citation || it.ref || ""; var note = it.reason || it.detail || it.message || it.file || ""; return '<div style="padding:4px 0;border-bottom:1px dashed var(--border)"><span class="tag">' + esc(st2) + "</span> " + esc(ref) + ' <span class="dim">' + esc(note) + "</span></div>"; }).join("");
+      else html += '<div class="dim">' + esc(T("未发现需校验的引用条目", "No citation entries to verify")) + "</div>";
+      out.innerHTML = html;
+    }).catch(function(e){ out.textContent = T("引用校验失败：", "Citation verification failed: ") + e.message; });
+  }
+  function init(){
+    var rb = $id("btn-orch-live-board-refresh"); if (rb) rb.addEventListener("click", function(){ loadLiveBoard(); });
+    var hEl = $id("orch-budget-hour-tokens"); if (hEl) hEl.addEventListener("change", saveBudget);
+    var cEl = $id("orch-budget-fail-cap"); if (cEl) cEl.addEventListener("change", saveBudget);
+    var br = $id("btn-orch-budget-reset"); if (br) br.addEventListener("click", resetBudget);
+    var bv = $id("btn-orch-verify-citations"); if (bv) bv.addEventListener("click", function(){ verifyCitations(""); });
+    var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null; if (b) verifyCitations(b.getAttribute("data-run-id") || ""); });
+    loadBudgetCfg(); loadLiveBoard();
+    try { setInterval(function(){ loadLiveBoard(); }, 15000); } catch (e) {}
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();
