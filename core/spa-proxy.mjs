@@ -1466,9 +1466,13 @@ ${rawPrompt}`;
           }
 
           if (sub === '/' && req.method === 'GET') {
+            const rooms = crStore.listRooms().map((r) => ({
+              ...r,
+              messageCount: crStore.listMessages(r.id).length,
+            }));
             return send(200, {
               ok: true,
-              rooms: crStore.listRooms(),
+              rooms,
               templates: storeMod.ROOM_TEMPLATES || [],
               personas: crStore.listPersonas(),
               modePresets: storeMod.MODE_PRESETS || {},
@@ -1635,10 +1639,19 @@ ${rawPrompt}`;
             return send(200, { ok: true, room, matrix: evalStore.getMatrix() });
           }
           if (action === 'memory' && req.method === 'GET') {
+            const cur = crStore.getRoom(roomId);
+            const globalNotes = {};
+            for (const m of (cur?.members || [])) {
+              const gk = m?.personaId || m?.expertId || '';
+              if (gk && typeof crStore.getPersonaGlobalNotes === 'function') {
+                globalNotes[m.memberId || m.id] = { key: gk, notes: crStore.getPersonaGlobalNotes(gk) };
+              }
+            }
             return send(200, {
               ok: true,
               memory: crStore.getRoomMemory(roomId),
               episodes: crStore.listEpisodes(roomId),
+              globalNotes,
             });
           }
           if (action === 'memory' && segs[2] === 'fact' && req.method === 'POST') {
@@ -1653,11 +1666,23 @@ ${rawPrompt}`;
           if (action === 'memory' && segs[2] === 'note' && req.method === 'POST') {
             const body = await readBody(req);
             const memory = crStore.addMemberNote(roomId, body?.memberId || '', body?.text || '');
+            if (body?.crossRoom === true) {
+              const cur = crStore.getRoom(roomId);
+              const mem = (cur?.members || []).find((m) => (m.memberId || m.id) === body?.memberId);
+              const gk = mem?.personaId || mem?.expertId || '';
+              if (gk && typeof crStore.addPersonaGlobalNote === 'function') {
+                crStore.addPersonaGlobalNote(gk, body?.text || '', roomId);
+              }
+            }
             return send(200, { ok: true, memory });
           }
           if (action === 'memory' && segs[2] === 'note' && segs[3] && segs[4] && req.method === 'DELETE') {
             const memory = crStore.removeMemberNote(roomId, decodeURIComponent(segs[3]), decodeURIComponent(segs[4]));
             return send(200, { ok: true, memory });
+          }
+          if (action === 'memory' && segs[2] === 'global-note' && segs[3] && segs[4] && req.method === 'DELETE') {
+            const notes = crStore.removePersonaGlobalNote(decodeURIComponent(segs[3]), decodeURIComponent(segs[4]));
+            return send(200, { ok: true, notes });
           }
           if (action === 'export-md' && req.method === 'GET') {
             const md = crStore.exportRoomMarkdown(roomId);

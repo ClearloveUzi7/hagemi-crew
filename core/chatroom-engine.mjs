@@ -779,21 +779,29 @@ export class ChatroomEngine {
         const mem = this.store.getRoomMemory(room?.id);
         const facts = (mem?.sharedFacts || []).slice(-12);
         const notes = (mem?.memberNotes?.[myId] || []).slice(-8);
+        const globalKey = member?.personaId || member?.expertId || "";
+        const globalNotes = (globalKey && typeof this.store?.getPersonaGlobalNotes === "function")
+          ? (this.store.getPersonaGlobalNotes(globalKey) || []).slice(-8)
+          : [];
         const episodes = typeof this.store?.listEpisodes === "function"
           ? (this.store.listEpisodes(room?.id) || []).slice(-3)
           : [];
-        if (facts.length > 0 || notes.length > 0 || episodes.length > 0) {
-          lines.push(`\n【房间长期记忆（仅供背景参考）】`);
+        if (facts.length > 0 || notes.length > 0 || globalNotes.length > 0 || episodes.length > 0) {
+          lines.push(`\n【长期记忆（仅供背景参考）】`);
           if (facts.length > 0) {
-            lines.push(`- 共同约定与已知事实：`);
+            lines.push(`- 本房间共同约定与已知事实：`);
             for (const f of facts) lines.push(`  · ${f.text}`);
           }
           if (notes.length > 0) {
-            lines.push(`- 你的个人小本本（仅你可见）：`);
+            lines.push(`- 你在本房间的个人小本本（仅你可见）：`);
             for (const n of notes) lines.push(`  · ${n.text}`);
           }
+          if (globalNotes.length > 0) {
+            lines.push(`- 你跨房间记住的长期记忆（来自你与对方之前在其他讨论组的经历）：`);
+            for (const gn of globalNotes) lines.push(`  · ${gn.text}`);
+          }
           if (episodes.length > 0) {
-            lines.push(`- 往期讨论回顾：`);
+            lines.push(`- 本房间往期讨论回顾：`);
             for (const ep of episodes) lines.push(`  · [R${ep.round || 0}] ${ep.summary}`);
           }
         }

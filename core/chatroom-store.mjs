@@ -398,6 +398,7 @@ export class ChatroomStore {
   _indexFile() { return path.join(this.dataDir, "index.json"); }
   _personasFile() { return path.join(this.dataDir, "personas.json"); }
   _userProfileFile() { return path.join(this.dataDir, "user-profile.json"); }
+  _personaMemoryFile() { return path.join(this.dataDir, "persona-memory.json"); }
   _roomDir(roomId) { return path.join(this.roomsDir, sanitizeRoomId(roomId)); }
   _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
   _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
@@ -870,6 +871,54 @@ export class ChatroomStore {
     fs.mkdirSync(this.dataDir, { recursive: true });
     writeJsonAtomic(this._userProfileFile(), next);
     return next;
+  }
+
+  // ---------------- 跨房间角色全局记忆（随同一角色带入后续新房间） ----------------
+
+  _loadPersonaMemoryMap() {
+    const raw = readJsonSafe(this._personaMemoryFile(), null);
+    if (!raw || typeof raw !== "object" || !raw.byKey) return { schemaVersion: 1, byKey: {} };
+    return raw;
+  }
+
+  getPersonaGlobalNotes(key) {
+    const k = String(key || "").trim();
+    if (!k) return [];
+    const data = this._loadPersonaMemoryMap();
+    return Array.isArray(data.byKey[k]) ? data.byKey[k] : [];
+  }
+
+  addPersonaGlobalNote(key, text, sourceRoomId = "") {
+    const k = String(key || "").trim();
+    const clean = String(text || "").trim();
+    if (!k || !clean) throw new Error("角色标识与记忆内容不能为空");
+    const data = this._loadPersonaMemoryMap();
+    const list = Array.isArray(data.byKey[k]) ? data.byKey[k] : [];
+    if (!list.some((n) => String(n?.text || "").trim() === clean)) {
+      list.push({
+        id: `gnote_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        text: clean.slice(0, 400),
+        sourceRoomId: String(sourceRoomId || ""),
+        createdAt: Date.now()
+      });
+    }
+    data.byKey[k] = list.slice(-40);
+    data.updatedAt = Date.now();
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    writeJsonAtomic(this._personaMemoryFile(), data);
+    return data.byKey[k];
+  }
+
+  removePersonaGlobalNote(key, noteId) {
+    const k = String(key || "").trim();
+    if (!k) return [];
+    const data = this._loadPersonaMemoryMap();
+    if (Array.isArray(data.byKey[k])) {
+      data.byKey[k] = data.byKey[k].filter((n) => n?.id !== noteId);
+      data.updatedAt = Date.now();
+      writeJsonAtomic(this._personaMemoryFile(), data);
+    }
+    return data.byKey[k] || [];
   }
 
   // ---------------- 导出 ----------------

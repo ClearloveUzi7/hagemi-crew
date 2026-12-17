@@ -100,11 +100,14 @@
     messages: [],
     summaries: [],
     memory: { sharedFacts: [], memberNotes: {} },
+    globalNotes: {},
     episodes: [],
     evalMatrix: [],
     experts: [],
     expertPickerOpen: false,
     userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
+    lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
+    unreadTimer: null,
     snapshot: null,
     selectedMentions: new Set(),
     atOpen: false,
@@ -118,6 +121,42 @@
 
   function closeSse() {
     if (state.sse) { try { state.sse.close(); } catch {} state.sse = null; }
+  }
+
+  function saveLastSeen() {
+    try { localStorage.setItem('cr_last_seen_v1', JSON.stringify(state.lastSeenCounts || {})); } catch {}
+  }
+
+  function markRoomRead(roomId, msgCount) {
+    if (!roomId) return;
+    state.lastSeenCounts[roomId] = Math.max(Number(msgCount) || 0, Number(state.lastSeenCounts[roomId]) || 0);
+    saveLastSeen();
+    const rm = state.rooms.find(x => x.id === roomId);
+    if (rm) rm.messageCount = state.lastSeenCounts[roomId];
+  }
+
+  function getUnreadCount(rm) {
+    if (!rm || rm.id === state.activeRoomId) return 0;
+    const total = Number(rm.messageCount) || 0;
+    if (state.lastSeenCounts[rm.id] === undefined) {
+      // 首次见到该房间时以当前消息数为基线，只对后续新消息亮红点
+      state.lastSeenCounts[rm.id] = total;
+      saveLastSeen();
+      return 0;
+    }
+    return Math.max(0, total - (Number(state.lastSeenCounts[rm.id]) || 0));
+  }
+
+  function startUnreadPoller() {
+    if (state.unreadTimer) return;
+    state.unreadTimer = setInterval(async () => {
+      if (!state.root || !document.body.contains(state.root)) return;
+      try {
+        const res = await api('/api/chatrooms');
+        state.rooms = res.rooms || [];
+        renderRoomsOnly();
+      } catch {}
+    }, 8000);
   }
 
   function connectSse(roomId) {
@@ -145,11 +184,28 @@
             data.type === 'message_regenerated' || data.type === 'user_message'
           ) {
             if (data.type === 'converged') notify(isEn() ? 'All members passed — discussion converged.' : '全员 [PASS]，观点已收敛，可点击一键总结');
-            if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'round_aborted' || data.type === 'summary_done' || data.type === 'summary_created') state.statusText = '';
-            loadRoomDetail(roomId, false);
+            if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'round_aborted' || data.type === 'summary_done' || data.type === 'summary_created') {
+              state.statusText = '';
+              updateStatusStrip();
+            }
+            // 仅刷新消息区，绝不重绘输入框，避免打断用户打字！
+            refreshMessagesQuietly(roomId);
           }
         } catch {}
       };
+    } catch {}
+  }
+
+  async function refreshMessagesQuietly(roomId) {
+    if (!roomId || roomId !== state.activeRoomId) return;
+    try {
+      const res = await api('/api/chatrooms/' + encodeURIComponent(roomId));
+      if (roomId !== state.activeRoomId) return;
+      state.room = res.room;
+      state.messages = res.messages || [];
+      state.summaries = res.summaries || [];
+      markRoomRead(roomId, state.messages.length);
+      renderMessagesOnly(false);
     } catch {}
   }
 
@@ -189,6 +245,7 @@
     } else {
       render();
     }
+    startUnreadPoller();
   }
 
   async function loadRoomDetail(roomId, quiet) {
@@ -200,20 +257,29 @@
     state.messages = res.messages || [];
     state.summaries = res.summaries || [];
     state.snapshot = res.snapshot || null;
+    markRoomRead(roomId, state.messages.length);
     try {
       const [memRes, evRes] = await Promise.all([
         api('/api/chatrooms/' + encodeURIComponent(roomId) + '/memory').catch(() => null),
         api('/api/chatrooms/eval-matrix').catch(() => null)
       ]);
-      if (memRes) { state.memory = memRes.memory || { sharedFacts: [], memberNotes: {} }; state.episodes = memRes.episodes || []; }
+      if (memRes) {
+        state.memory = memRes.memory || { sharedFacts: [], memberNotes: {} };
+        state.episodes = memRes.episodes || [];
+        state.globalNotes = memRes.globalNotes || {};
+      }
       if (evRes) { state.evalMatrix = evRes.matrix?.entries || []; }
     } catch {}
     if (prevId !== roomId) {
       state.selectedMentions.clear();
       connectSse(roomId);
-    }
-    render();
-    if (!quiet) {
+      render();
+      const box = state.root && state.root.querySelector('#cr-messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    } else if (quiet) {
+      renderMessagesOnly(false);
+    } else {
+      render();
       const box = state.root && state.root.querySelector('#cr-messages');
       if (box) box.scrollTop = box.scrollHeight;
     }
@@ -246,14 +312,36 @@
     ta.value = '';
     const mentions = Array.from(state.selectedMentions);
     state.selectedMentions.clear();
+    // 取消芯片高亮但不重绘输入框
+    state.root.querySelectorAll('[data-cr-mention]').forEach(ch => ch.classList.remove('active'));
+    // 乐观上屏：按回车瞬间立刻在聊天流里渲染用户自己的气泡，无需等模型返回！
+    const roomId = state.room.id;
+    const mentionNames = mentions.map(id => {
+      if (id === '__ALL__' || id === '__all__') return t('mentionAll');
+      const found = (state.room.members || []).find(x => (x.memberId || x.id) === id);
+      return found ? (found.displayName || id) : id;
+    });
+    state.messages.push({
+      id: 'opt_' + Date.now(),
+      role: 'user',
+      senderType: 'user',
+      senderName: state.userProfile?.name || '群主',
+      avatar: state.userProfile?.avatar || '😎',
+      avatarUrl: state.userProfile?.avatarUrl || '',
+      content,
+      mentions,
+      mentionNames,
+      createdAt: Date.now()
+    });
+    renderMessagesOnly(true);
     state.statusText = isEn() ? 'Running discussion round…' : '正在驱动哈基米发言…';
     updateStatusStrip();
     try {
-      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/turn', {
+      await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/turn', {
         method: 'POST',
         body: JSON.stringify({ content, mentions })
       });
-      await loadRoomDetail(state.room.id, false);
+      await refreshMessagesQuietly(roomId);
     } catch (e) {
       notify(e.message, 'err');
     } finally {
@@ -424,8 +512,135 @@
     });
   }
 
+  function buildRoomsHtml() {
+    const modes = t('modes');
+    return state.rooms.length ? state.rooms.map(rm => {
+      const unread = getUnreadCount(rm);
+      return `
+      <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''}" data-cr-room="${esc(rm.id)}">
+        <div style="min-width:0;flex:1">
+          <div class="r-title">${esc(rm.title || rm.id)}</div>
+          <div class="r-meta">${esc(modes[rm.mode] || rm.mode)}</div>
+        </div>
+        ${unread > 0 ? `<span class="cr-unread-dot" title="${unread} 条新消息">${unread > 99 ? '99+' : unread}</span>` : ''}
+        <button class="cr-room-del" data-cr-del="${esc(rm.id)}" title="Delete">✕</button>
+      </div>
+    `;
+    }).join('') : `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
+  }
+
+  function renderRoomsOnly() {
+    const listEl = state.root && state.root.querySelector('#cr-rooms-list');
+    if (!listEl) return;
+    listEl.innerHTML = buildRoomsHtml();
+    listEl.querySelectorAll('[data-cr-room]').forEach(el => el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-cr-del]')) return;
+      loadRoomDetail(el.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
+    }));
+    listEl.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await api('/api/chatrooms/' + encodeURIComponent(b.dataset.crDel), { method: 'DELETE' });
+      await loadOverview();
+    }));
+  }
+
+  function buildMessagesHtml(r) {
+    if (!r) return `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+    return state.messages.length ? state.messages.map(m => {
+      const isUser = m.role === 'user' || m.senderType === 'user';
+      const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
+      const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
+      const senderLabel = isUser
+        ? (m.senderName || state.userProfile?.name || (isEn() ? 'Host' : '群主'))
+        : (m.memberName || m.senderName || memObj?.displayName || m.memberId || '哈基米');
+      if (m.status === 'passed') {
+        return `<div class="cr-msg-row passed"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
+      }
+      const stateCls = m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
+      const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
+      const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
+      const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
+      const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
+      const outTok = m.usage?.outputTokens || m.usage?.completionTokens || 0;
+      const roundTag = m.round ? `R${m.round}` : '';
+      const pLabel = m.personaName || (pObj ? loc(pObj.name) : '');
+      const personaBadge = (!isUser && pLabel && pLabel !== senderLabel)
+        ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(pLabel)}</span>`
+        : '';
+      const accentColor = m.color || memObj?.color || pObj?.color || pickColor(senderLabel);
+      const avatarHtml = renderAvatarHtml({
+        avatarUrl: isUser ? (m.avatarUrl || state.userProfile?.avatarUrl || '') : (m.avatarUrl || memObj?.avatarUrl || ''),
+        avatar: isUser ? (m.avatar || state.userProfile?.avatar || '😎') : (m.avatar || memObj?.avatar || pObj?.avatar || ''),
+        name: senderLabel,
+        color: accentColor,
+        isSelf: isUser
+      });
+      const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
+        ? m.mentionNames
+        : (Array.isArray(m.mentions) ? m.mentions.map(id => {
+            if (id === '__all__' || id === '__ALL__' || id === 'all') return t('mentionAll');
+            const found = (r.members || []).find(x => (x.memberId || x.id) === id);
+            return found ? (found.displayName || id) : id;
+          }) : []);
+      const mentionBadges = mentionList.length
+        ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
+        : '';
+      const bubbleStyle = !isUser ? ` style="border-left-color:${esc(accentColor)}"` : '';
+      return `
+        <div class="cr-msg-row ${isUser ? 'self' : 'other'}">
+          ${avatarHtml}
+          <div class="cr-msg-col">
+            <div class="cr-msg-namebar">
+              <span class="cr-msg-sender">${esc(senderLabel)}</span>
+              ${personaBadge}
+              <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
+            </div>
+            <div class="cr-msg ${stateCls}"${bubbleStyle}>
+              ${mentionBadges}
+              <div class="cr-msg-body">${esc(bodyTxt)}</div>
+              <div class="cr-msg-actions">
+                ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
+                <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+  }
+
+  function renderMessagesOnly(forceScroll) {
+    const box = state.root && state.root.querySelector('#cr-messages');
+    if (!box || !state.room) return;
+    const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 90;
+    box.innerHTML = buildMessagesHtml(state.room);
+    box.querySelectorAll('[data-cr-regen]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crRegen }) });
+        await refreshMessagesQuietly(state.room.id);
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    box.querySelectorAll('[data-cr-trunc]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/truncate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crTrunc }) });
+        await refreshMessagesQuietly(state.room.id);
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    if (forceScroll || nearBottom) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
   function render() {
     if (!state.root) return;
+    // 在完整重绘前保存用户正在输入的内容、光标与焦点，彻底防止打断输入！
+    const prevTa = state.root.querySelector('#cr-input');
+    const savedInput = prevTa ? {
+      val: prevTa.value,
+      start: prevTa.selectionStart,
+      end: prevTa.selectionEnd,
+      focused: document.activeElement === prevTa
+    } : null;
     const r = state.room;
     const modes = t('modes');
 
@@ -436,15 +651,7 @@
       </button>
     `).join('');
 
-    const roomsHtml = state.rooms.length ? state.rooms.map(rm => `
-      <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''}" data-cr-room="${esc(rm.id)}">
-        <div style="min-width:0">
-          <div class="r-title">${esc(rm.title || rm.id)}</div>
-          <div class="r-meta">${esc(modes[rm.mode] || rm.mode)}</div>
-        </div>
-        <button class="cr-room-del" data-cr-del="${esc(rm.id)}" title="Delete">✕</button>
-      </div>
-    `).join('') : `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
+    const roomsHtml = buildRoomsHtml();
 
     let centerHtml = `<div class="cr-empty" style="margin:auto">${esc(t('emptyHint'))}</div>`;
     let rightHtml = `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
@@ -452,67 +659,7 @@
     if (r) {
       const rules = r.rules || {};
       const billingTxt = r.billingMode === 'offload' ? t('billingOffload') : t('billingDirect');
-      const msgHtml = state.messages.length ? state.messages.map(m => {
-        const isUser = m.role === 'user' || m.senderType === 'user';
-        const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
-        const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
-        const senderLabel = isUser
-          ? (m.senderName || state.userProfile?.name || (isEn() ? 'Host' : '群主'))
-          : (m.memberName || m.senderName || memObj?.displayName || m.memberId || '哈基米');
-        if (m.status === 'passed') {
-          return `<div class="cr-msg-row passed"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
-        }
-        const stateCls = m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
-        const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
-        const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
-        const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
-        const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
-        const outTok = m.usage?.outputTokens || m.usage?.completionTokens || 0;
-        const roundTag = m.round ? `R${m.round}` : '';
-        const pLabel = m.personaName || (pObj ? loc(pObj.name) : '');
-        const personaBadge = (!isUser && pLabel && pLabel !== senderLabel)
-          ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(pLabel)}</span>`
-          : '';
-        const accentColor = m.color || memObj?.color || pObj?.color || pickColor(senderLabel);
-        const avatarHtml = renderAvatarHtml({
-          avatarUrl: isUser ? (m.avatarUrl || state.userProfile?.avatarUrl || '') : (m.avatarUrl || memObj?.avatarUrl || ''),
-          avatar: isUser ? (m.avatar || state.userProfile?.avatar || '😎') : (m.avatar || memObj?.avatar || pObj?.avatar || ''),
-          name: senderLabel,
-          color: accentColor,
-          isSelf: isUser
-        });
-        const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
-          ? m.mentionNames
-          : (Array.isArray(m.mentions) ? m.mentions.map(id => {
-              if (id === '__all__' || id === '__ALL__' || id === 'all') return t('mentionAll');
-              const found = (r.members || []).find(x => (x.memberId || x.id) === id);
-              return found ? (found.displayName || id) : id;
-            }) : []);
-        const mentionBadges = mentionList.length
-          ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
-          : '';
-        const bubbleStyle = !isUser ? ` style="border-left-color:${esc(accentColor)}"` : '';
-        return `
-          <div class="cr-msg-row ${isUser ? 'self' : 'other'}">
-            ${avatarHtml}
-            <div class="cr-msg-col">
-              <div class="cr-msg-namebar">
-                <span class="cr-msg-sender">${esc(senderLabel)}</span>
-                ${personaBadge}
-                <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
-              </div>
-              <div class="cr-msg ${stateCls}"${bubbleStyle}>
-                ${mentionBadges}
-                <div class="cr-msg-body">${esc(bodyTxt)}</div>
-                <div class="cr-msg-actions">
-                  ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
-                  <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+      const msgHtml = buildMessagesHtml(r);
 
       const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}">📢 @${esc(t('mentionAll'))}</button>`;
       const mentionChips = allChip + (r.members || []).filter(m => !m.muted).map(m => {
@@ -696,16 +843,29 @@
               <input id="cr-mem-note-inp" placeholder="${esc(t('addNotePh'))}" />
               <button class="btn primary" id="cr-btn-add-note" style="font-size:11px;padding:3px 8px">+</button>
             </div>
+            <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--sub);cursor:pointer">
+              <input type="checkbox" id="cr-mem-note-cross" checked /> 🌐 ${isEn() ? 'Carry into future rooms (cross-room persona memory)' : '同步到跨房间记忆（带入后续新讨论组）'}
+            </label>
             ${members.map(m => {
               const mid = m.memberId || m.id;
               const ns = notesMap[mid] || [];
-              if (!ns.length) return '';
-              return `<div style="font-size:11px;margin-top:4px"><b>${esc(m.displayName || mid)}</b>${ns.map(n => `
-                <div style="display:flex;justify-content:space-between;gap:4px;margin-top:2px;color:var(--sub)">
-                  <span>· ${esc(n.text)}</span>
-                  <button class="cr-mini-btn" data-cr-del-note="${esc(mid)}::${esc(n.id)}">✕</button>
-                </div>
-              `).join('')}</div>`;
+              const gObj = state.globalNotes?.[mid];
+              const gns = gObj?.notes || [];
+              if (!ns.length && !gns.length) return '';
+              return `<div style="font-size:11px;margin-top:4px"><b>${esc(m.displayName || mid)}</b>
+                ${ns.map(n => `
+                  <div style="display:flex;justify-content:space-between;gap:4px;margin-top:2px;color:var(--sub)">
+                    <span>· ${esc(n.text)}</span>
+                    <button class="cr-mini-btn" data-cr-del-note="${esc(mid)}::${esc(n.id)}">✕</button>
+                  </div>
+                `).join('')}
+                ${gns.map(gn => `
+                  <div style="display:flex;justify-content:space-between;gap:4px;margin-top:2px;color:var(--indigo)">
+                    <span>🌐 ${esc(gn.text)}</span>
+                    <button class="cr-mini-btn" data-cr-del-gnote="${esc(gObj.key)}::${esc(gn.id)}">✕</button>
+                  </div>
+                `).join('')}
+              </div>`;
             }).join('')}
           </div>
           <div class="cr-member-card">
@@ -765,7 +925,7 @@
             <div style="font-size:11px;font-weight:700;color:var(--sub)">${esc(t('templates'))}</div>
             <div class="cr-tpl-grid">${tplHtml}</div>
             <div style="font-size:11px;font-weight:700;color:var(--sub);margin-top:4px">${esc(t('rooms'))} (${state.rooms.length})</div>
-            ${roomsHtml}
+            <div id="cr-rooms-list" style="display:flex;flex-direction:column;gap:8px">${roomsHtml}</div>
           </div>
         </div>
         <div class="cr-col cr-center">${centerHtml}</div>
@@ -781,6 +941,17 @@
       </div>
     `;
     bindEvents();
+    // 恢复用户正在输入的草稿与焦点
+    if (savedInput) {
+      const nextTa = state.root.querySelector('#cr-input');
+      if (nextTa) {
+        nextTa.value = savedInput.val;
+        if (savedInput.focused) {
+          nextTa.focus();
+          try { nextTa.setSelectionRange(savedInput.start, savedInput.end); } catch {}
+        }
+      }
+    }
   }
 
   function bindEvents() {
@@ -992,12 +1163,15 @@
     root.querySelector('#cr-btn-add-note')?.addEventListener('click', async () => {
       const mid = root.querySelector('#cr-mem-note-mid')?.value;
       const text = root.querySelector('#cr-mem-note-inp')?.value?.trim();
+      const crossRoom = root.querySelector('#cr-mem-note-cross')?.checked === true;
       if (!mid || !text || !state.room) return;
       try {
-        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/note', { method: 'POST', body: JSON.stringify({ memberId: mid, text }) });
-        state.memory = res.memory;
-        notify(isEn() ? 'Note saved' : '已写入角色小本本');
-        render();
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/note', {
+          method: 'POST',
+          body: JSON.stringify({ memberId: mid, text, crossRoom })
+        });
+        notify(isEn() ? 'Note saved' : (crossRoom ? '已写入角色小本本（同步跨房间）' : '已写入本房间角色小本本'));
+        await loadRoomDetail(state.room.id, false);
       } catch (e) { notify(e.message, 'err'); }
     });
     root.querySelectorAll('[data-cr-del-note]').forEach(b => b.addEventListener('click', async () => {
@@ -1007,6 +1181,14 @@
         const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/note/' + encodeURIComponent(mid) + '/' + encodeURIComponent(nid), { method: 'DELETE' });
         state.memory = res.memory;
         render();
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    root.querySelectorAll('[data-cr-del-gnote]').forEach(b => b.addEventListener('click', async () => {
+      const [gk, nid] = (b.dataset.crDelGnote || '').split('::');
+      if (!gk || !nid) return;
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/global-note/' + encodeURIComponent(gk) + '/' + encodeURIComponent(nid), { method: 'DELETE' });
+        await loadRoomDetail(state.room.id, false);
       } catch (e) { notify(e.message, 'err'); }
     }));
     root.querySelector('#cr-btn-auto-assign')?.addEventListener('click', async () => {
