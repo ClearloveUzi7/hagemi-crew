@@ -8579,6 +8579,16 @@ $('#btn-po-to-rule')?.addEventListener('click', async () => {
   loadAutocontinue();
   refreshModelsHub();
   setInterval(refreshHealth, 8000);
+  setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    const panel = $('#persp-models');
+    if (!panel || !panel.classList.contains('active')) return;
+    const ae = document.activeElement;
+    if (ae && panel.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
+    if (window._modelsHubAutoRefreshing) return;
+    window._modelsHubAutoRefreshing = true;
+    try { await refreshModelsHub(); } catch {} finally { window._modelsHubAutoRefreshing = false; }
+  }, 10000);
 })();
 </script>
 <style id="ui-tip-style">
