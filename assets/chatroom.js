@@ -1,0 +1,603 @@
+/* assets/chatroom.js — HaGemi Chatroom Frontend Module (zero external deps, ZH/EN, Dark/Light) */
+(function () {
+  const I18N = {
+    zh: {
+      rooms: '讨论房间', templates: '一键开房模板', newRoom: '+ 空白房间',
+      emptyHint: '从左侧选择一个模板一键开房，自动异构分配当前已启用模型。',
+      send: '发送 ▶', nextRound: '▶ 再来一轮', pause: '⏹ 暂停本轮',
+      summarize: '📋 一键总结', exportMd: '📄 导出 MD',
+      blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]',
+      autoAssign: '⚡ 一键异构分配', addMember: '+ 添加成员',
+      tabMembers: '成员与模型', tabSummary: '结构化纪要', tabPersonas: '人格卡',
+      placeholder: '输入话题或消息…（Ctrl+Enter 发送）',
+      mentionHint: '@点名：',
+      regen: '🔄 重说', truncate: '🗑 从此撤回',
+      passLabel: '本轮无新增观点，已 [PASS] 跳过',
+      blindPending: '🔒 盲答已交卷，等待全员揭牌…',
+      sendCockpit: '🚀 送入执行控制台', saveRule: '📌 沉淀避坑规则',
+      noSummary: '尚未生成纪要。点击「📋 一键总结」提炼共识、分歧与行动项。',
+      tldr: '一句话结论 (TL;DR)', consensus: '已达成共识', disagreements: '核心分歧',
+      actions: '可执行行动项', ruleCands: '避坑规则候选',
+      createPersona: '+ 新建自定义人格', pName: '人格名称', pTag: '一句话风格', pPrompt: '人格行为指令', save: '保存',
+      modes: { casual: '🛋️ 自由闲聊', debate: '⚔️ 圆桌辩论', warroom: '🏗️ 项目研讨会', brainstorm: '🎭 灵感脑暴' },
+      billingOffload: '计入主脑省流', billingDirect: '仅记外接消耗'
+    },
+    en: {
+      rooms: 'Chatrooms', templates: '1-Click Templates', newRoom: '+ Blank Room',
+      emptyHint: 'Pick a template on the left to start a multi-model room with auto heterogeneous model assignment.',
+      send: 'Send ▶', nextRound: '▶ Next Round', pause: '⏹ Pause',
+      summarize: '📋 Summarize', exportMd: '📄 Export MD',
+      blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]',
+      autoAssign: '⚡ Auto-Assign Models', addMember: '+ Add Member',
+      tabMembers: 'Members', tabSummary: 'Summary', tabPersonas: 'Personas',
+      placeholder: 'Type a topic or message… (Ctrl+Enter to send)',
+      mentionHint: '@Mention:',
+      regen: '🔄 Retry', truncate: '🗑 Truncate',
+      passLabel: 'Skipped with [PASS] (no new points)',
+      blindPending: '🔒 Blind answer submitted, waiting for reveal…',
+      sendCockpit: '🚀 Send to Cockpit', saveRule: '📌 Save as Rule',
+      noSummary: 'No summary yet. Click "Summarize" to extract consensus, disagreements & actions.',
+      tldr: 'TL;DR', consensus: 'Consensus', disagreements: 'Disagreements',
+      actions: 'Action Items', ruleCands: 'Rule Candidates',
+      createPersona: '+ New Persona', pName: 'Persona Name', pTag: 'Tagline', pPrompt: 'Persona System Prompt', save: 'Save',
+      modes: { casual: '🛋️ Casual Lounge', debate: '⚔️ Council Debate', warroom: '🏗️ Project War Room', brainstorm: '🎭 Brainstorm' },
+      billingOffload: 'Counts as Main-Model Savings', billingDirect: 'Direct External Usage'
+    }
+  };
+
+  function isEn() {
+    if (state.lang) return state.lang === 'en';
+    return (document.documentElement.lang === 'en') || (typeof window.CUR_LANG !== 'undefined' && window.CUR_LANG === 'en');
+  }
+  function t(k) { const d = I18N[isEn() ? 'en' : 'zh']; return d[k] || k; }
+  function loc(obj) {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj;
+    return isEn() ? (obj.en || obj.zh || '') : (obj.zh || obj.en || '');
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function notify(msg, type) {
+    if (typeof window.toast === 'function') window.toast(msg, type || 'ok');
+  }
+  async function api(url, opts) {
+    const r = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...(opts || {})
+    });
+    const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+    if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
+    return j;
+  }
+
+  const state = {
+    root: null,
+    lang: null,
+    rooms: [],
+    templates: [],
+    personas: [],
+    modePresets: {},
+    providers: [],
+    activeRoomId: null,
+    room: null,
+    messages: [],
+    summaries: [],
+    snapshot: null,
+    selectedMentions: new Set(),
+    rightTab: 'members',
+    sse: null,
+    statusText: ''
+  };
+
+  function closeSse() {
+    if (state.sse) { try { state.sse.close(); } catch {} state.sse = null; }
+  }
+
+  function connectSse(roomId) {
+    closeSse();
+    if (!roomId) return;
+    try {
+      const es = new EventSource('/api/chatrooms/' + encodeURIComponent(roomId) + '/events');
+      state.sse = es;
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.type === 'member_start') {
+            state.statusText = `⏳ ${data.senderName || data.memberId} (${data.model || ''})…`;
+            updateStatusStrip();
+          } else if (data.type === 'blind_reveal' || data.type === 'round_done' || data.type === 'converged' || data.type === 'aborted' || data.type === 'summary_done' || data.type === 'member_done' || data.type === 'member_pass' || data.type === 'member_error') {
+            if (data.type === 'converged') notify(isEn() ? 'All members passed — discussion converged.' : '全员 [PASS]，观点已收敛，可点击一键总结');
+            if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'summary_done') state.statusText = '';
+            loadRoomDetail(roomId, true);
+          }
+        } catch {}
+      };
+    } catch {}
+  }
+
+  function updateStatusStrip() {
+    const el = state.root && state.root.querySelector('#cr-status-strip');
+    if (!el) return;
+    if (state.statusText) {
+      el.classList.add('show');
+      const sp = el.querySelector('.cr-st-txt');
+      if (sp) sp.textContent = state.statusText;
+    } else {
+      el.classList.remove('show');
+    }
+  }
+
+  async function loadProviders() {
+    try {
+      const st = await fetch('/api/orch/state').then(x => x.json());
+      state.providers = (st?.config?.providers || []).filter(p => p.enabled);
+    } catch { state.providers = []; }
+  }
+
+  async function loadOverview() {
+    await loadProviders();
+    const res = await api('/api/chatrooms');
+    state.rooms = res.rooms || [];
+    state.templates = res.templates || [];
+    state.personas = res.personas || [];
+    state.modePresets = res.modePresets || {};
+    if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
+      state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
+      closeSse();
+    }
+    if (!state.activeRoomId && state.rooms.length) {
+      await loadRoomDetail(state.rooms[0].id, false);
+    } else {
+      render();
+    }
+  }
+
+  async function loadRoomDetail(roomId, quiet) {
+    if (!roomId) return;
+    const prevId = state.activeRoomId;
+    state.activeRoomId = roomId;
+    const res = await api('/api/chatrooms/' + encodeURIComponent(roomId));
+    state.room = res.room;
+    state.messages = res.messages || [];
+    state.summaries = res.summaries || [];
+    state.snapshot = res.snapshot || null;
+    if (prevId !== roomId) {
+      state.selectedMentions.clear();
+      connectSse(roomId);
+    }
+    render();
+    if (!quiet) {
+      const box = state.root && state.root.querySelector('#cr-messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  async function createFromTemplate(templateId) {
+    const res = await api('/api/chatrooms', {
+      method: 'POST',
+      body: JSON.stringify({ templateId, autoAssign: true })
+    });
+    notify(isEn() ? 'Room created with heterogeneous models' : '已按模板开房并完成异构模型分配');
+    await loadOverview();
+    if (res.room?.id) await loadRoomDetail(res.room.id, false);
+  }
+
+  async function createBlankRoom() {
+    const res = await api('/api/chatrooms', {
+      method: 'POST',
+      body: JSON.stringify({ title: isEn() ? 'New Discussion' : '新建讨论组', mode: 'debate', autoAssign: true })
+    });
+    await loadOverview();
+    if (res.room?.id) await loadRoomDetail(res.room.id, false);
+  }
+
+  async function sendTurn() {
+    if (!state.room) return;
+    const ta = state.root.querySelector('#cr-input');
+    const content = (ta?.value || '').trim();
+    if (!content) return;
+    ta.value = '';
+    const mentions = Array.from(state.selectedMentions);
+    state.selectedMentions.clear();
+    state.statusText = isEn() ? 'Running discussion round…' : '正在驱动哈基米发言…';
+    updateStatusStrip();
+    try {
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/turn', {
+        method: 'POST',
+        body: JSON.stringify({ content, mentions })
+      });
+      await loadRoomDetail(state.room.id, false);
+    } catch (e) {
+      notify(e.message, 'err');
+    } finally {
+      state.statusText = '';
+      updateStatusStrip();
+    }
+  }
+
+  async function nextRound() {
+    if (!state.room) return;
+    state.statusText = isEn() ? 'Running next round…' : '正在进行下一轮交锋…';
+    updateStatusStrip();
+    try {
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/next-round', { method: 'POST', body: '{}' });
+      await loadRoomDetail(state.room.id, false);
+    } catch (e) { notify(e.message, 'err'); }
+    finally { state.statusText = ''; updateStatusStrip(); }
+  }
+
+  async function abortCurrent() {
+    if (!state.room) return;
+    try {
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/abort', { method: 'POST', body: '{}' });
+      notify(isEn() ? 'Round paused' : '已立即暂停本轮讨论');
+      state.statusText = '';
+      updateStatusStrip();
+    } catch (e) { notify(e.message, 'err'); }
+  }
+
+  async function doSummarize() {
+    if (!state.room) return;
+    state.statusText = isEn() ? 'Synthesizing summary…' : '主席正在提炼结构化纪要…';
+    updateStatusStrip();
+    try {
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/summarize', { method: 'POST', body: '{}' });
+      state.rightTab = 'summary';
+      notify(isEn() ? 'Summary generated' : '结构化纪要已生成');
+      await loadRoomDetail(state.room.id, true);
+    } catch (e) { notify(e.message, 'err'); }
+    finally { state.statusText = ''; updateStatusStrip(); }
+  }
+
+  async function exportMd() {
+    if (!state.room) return;
+    try {
+      const r = await fetch('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/export-md');
+      const md = await r.text();
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `chatroom-${state.room.id}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) { notify(e.message, 'err'); }
+  }
+
+  async function saveRoomPatch(patch) {
+    if (!state.room) return;
+    const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id), {
+      method: 'PATCH',
+      body: JSON.stringify(patch)
+    });
+    state.room = res.room;
+    render();
+  }
+
+  function render() {
+    if (!state.root) return;
+    const r = state.room;
+    const modes = t('modes');
+
+    const tplHtml = state.templates.map(tp => `
+      <button class="cr-tpl-btn" data-cr-tpl="${esc(tp.id)}">
+        <div class="t-name">${esc(loc(tp.title))}</div>
+        <div class="t-desc">${esc(loc(tp.description || tp.desc))}</div>
+      </button>
+    `).join('');
+
+    const roomsHtml = state.rooms.length ? state.rooms.map(rm => `
+      <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''}" data-cr-room="${esc(rm.id)}">
+        <div style="min-width:0">
+          <div class="r-title">${esc(rm.title || rm.id)}</div>
+          <div class="r-meta">${esc(modes[rm.mode] || rm.mode)}</div>
+        </div>
+        <button class="cr-room-del" data-cr-del="${esc(rm.id)}" title="Delete">✕</button>
+      </div>
+    `).join('') : `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
+
+    let centerHtml = `<div class="cr-empty" style="margin:auto">${esc(t('emptyHint'))}</div>`;
+    let rightHtml = `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
+
+    if (r) {
+      const rules = r.rules || {};
+      const billingTxt = r.billingMode === 'offload' ? t('billingOffload') : t('billingDirect');
+      const msgHtml = state.messages.length ? state.messages.map(m => {
+        if (m.status === 'passed') {
+          return `<div class="cr-msg passed"><span>⏭ <b>${esc(m.senderName || m.memberId)}</b> · ${esc(t('passLabel'))}</span></div>`;
+        }
+        const cls = m.senderType === 'user' ? 'user' : (m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : ''));
+        const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
+        const modelTag = m.model?.model ? `${m.model.providerId || ''}/${m.model.model}` : '';
+        return `
+          <div class="cr-msg ${cls}">
+            <div class="cr-msg-hdr">
+              <span class="cr-msg-sender">${esc(m.senderName || (m.senderType === 'user' ? 'You' : m.memberId))}</span>
+              <span class="cr-msg-meta">${esc(modelTag)} ${m.usage?.outputTokens ? `· ${m.usage.outputTokens} tok` : ''}</span>
+            </div>
+            <div class="cr-msg-body">${esc(bodyTxt)}</div>
+            <div class="cr-msg-actions">
+              ${m.senderType !== 'user' ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
+              <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
+            </div>
+          </div>
+        `;
+      }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+
+      const mentionChips = (r.members || []).filter(m => !m.muted).map(m => `
+        <button type="button" class="cr-mention-chip ${state.selectedMentions.has(m.memberId) ? 'active' : ''}" data-cr-mention="${esc(m.memberId)}">@${esc(m.displayName || m.memberId)}</button>
+      `).join('');
+
+      centerHtml = `
+        <div class="cr-room-bar">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <b style="font-size:13.5px;color:var(--txt)">${esc(r.title)}</b>
+            <select id="cr-mode-sel" class="inp" style="padding:3px 8px;font-size:11.5px">
+              ${Object.entries(modes).map(([k, v]) => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+            </select>
+            <span class="tag ice" style="font-size:10.5px">${esc(billingTxt)}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn ghost" id="cr-btn-next" style="padding:4px 9px;font-size:11.5px">${esc(t('nextRound'))}</button>
+            <button class="btn ghost" id="cr-btn-abort" style="padding:4px 9px;font-size:11.5px;color:var(--err)">${esc(t('pause'))}</button>
+            <button class="btn primary" id="cr-btn-sum" style="padding:4px 9px;font-size:11.5px">${esc(t('summarize'))}</button>
+            <button class="btn ghost" id="cr-btn-md" style="padding:4px 9px;font-size:11.5px">${esc(t('exportMd'))}</button>
+          </div>
+        </div>
+        <div class="cr-rules-bar">
+          <label><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))}</label>
+          <label><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))}</label>
+          <label><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))}</label>
+        </div>
+        <div class="cr-status-strip ${state.statusText ? 'show' : ''}" id="cr-status-strip">
+          <span class="cr-st-txt">${esc(state.statusText)}</span>
+        </div>
+        <div class="cr-messages" id="cr-messages">${msgHtml}</div>
+        <div class="cr-composer">
+          <div class="cr-mentions-row"><span>${esc(t('mentionHint'))}</span>${mentionChips}</div>
+          <div class="cr-compose-row">
+            <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
+            <button class="btn primary" id="cr-btn-send" style="height:40px;padding:0 14px">${esc(t('send'))}</button>
+          </div>
+        </div>
+      `;
+
+      const modelOpts = [];
+      for (const p of state.providers) {
+        const ms = Array.isArray(p.models) && p.models.length ? p.models : [p.defaultModel].filter(Boolean);
+        for (const m of ms) modelOpts.push({ providerId: p.id, model: m, label: `${p.id} / ${m}` });
+      }
+
+      if (state.rightTab === 'members') {
+        const memHtml = (r.members || []).map((m, idx) => {
+          const curVal = m.modelBinding?.providerId && m.modelBinding?.model ? `${m.modelBinding.providerId}::${m.modelBinding.model}` : '';
+          return `
+            <div class="cr-member-card ${m.muted ? 'muted' : ''}">
+              <div class="cr-member-top">
+                <b style="font-size:12px">${esc(m.displayName || m.memberId)}</b>
+                <div style="display:flex;gap:4px">
+                  <button class="cr-mini-btn" data-cr-mute="${idx}">${m.muted ? '🔇' : '🔊'}</button>
+                  <button class="cr-mini-btn" data-cr-rm-mem="${idx}">✕</button>
+                </div>
+              </div>
+              <div class="cr-member-grid">
+                <select data-cr-mem-persona="${idx}">
+                  <option value="">(无独立人格)</option>
+                  ${state.personas.map(p => `<option value="${esc(p.id)}" ${m.personaId === p.id ? 'selected' : ''}>${esc((p.avatar || '') + ' ' + loc(p.name))}</option>`).join('')}
+                </select>
+                <select data-cr-mem-model="${idx}">
+                  <option value="">(默认模型)</option>
+                  ${modelOpts.map(o => {
+                    const v = `${o.providerId}::${o.model}`;
+                    return `<option value="${esc(v)}" ${v === curVal ? 'selected' : ''}>${esc(o.label)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+            </div>
+          `;
+        }).join('');
+        rightHtml = `
+          <div style="display:flex;gap:6px;margin-bottom:6px">
+            <button class="btn ghost" id="cr-btn-auto-assign" style="flex:1;font-size:11.5px;padding:5px 8px">${esc(t('autoAssign'))}</button>
+            <button class="btn ghost" id="cr-btn-add-mem" style="font-size:11.5px;padding:5px 8px">${esc(t('addMember'))}</button>
+          </div>
+          ${memHtml}
+        `;
+      } else if (state.rightTab === 'summary') {
+        const latest = state.summaries[state.summaries.length - 1];
+        if (!latest) {
+          rightHtml = `<div class="cr-empty">${esc(t('noSummary'))}</div>`;
+        } else {
+          rightHtml = `
+            <div class="cr-sum-box">
+              <div><div class="cr-sum-sec-title">${esc(t('tldr'))}</div><div>${esc(latest.tldr || '')}</div></div>
+              ${(latest.consensus || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('consensus'))}</div><ul>${latest.consensus.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+              ${(latest.disagreements || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('disagreements'))}</div>${latest.disagreements.map(d => `<div style="margin-bottom:4px"><b>${esc(d.topic || '')}</b></div>`).join('')}</div>` : ''}
+              ${(latest.actionItems || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('actions'))}</div><ul>${latest.actionItems.map(a => `<li>${esc(typeof a === 'string' ? a : (a.title || ''))}</li>`).join('')}</ul></div>` : ''}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                <button class="btn primary" id="cr-btn-to-cockpit" style="flex:1;font-size:11.5px;padding:5px 8px">${esc(t('sendCockpit'))}</button>
+                <button class="btn ghost" id="cr-btn-to-rule" style="flex:1;font-size:11.5px;padding:5px 8px">${esc(t('saveRule'))}</button>
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        const pList = state.personas.map(p => `
+          <div class="cr-member-card">
+            <div class="cr-member-top">
+              <b style="font-size:12px">${esc((p.avatar || '🎭') + ' ' + loc(p.name))}</b>
+              ${!p.builtin ? `<button class="cr-mini-btn" data-cr-del-persona="${esc(p.id)}">✕</button>` : '<span class="tag ice" style="font-size:10px">内置</span>'}
+            </div>
+            <div style="font-size:11px;color:var(--sub)">${esc(loc(p.tagline))}</div>
+          </div>
+        `).join('');
+        rightHtml = `
+          <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">${esc(t('createPersona'))}</b>
+            <input id="cr-p-name" placeholder="${esc(t('pName'))}" />
+            <input id="cr-p-tag" placeholder="${esc(t('pTag'))}" />
+            <input id="cr-p-prompt" placeholder="${esc(t('pPrompt'))}" />
+            <button class="btn primary" id="cr-btn-save-persona" style="font-size:11.5px;padding:4px 8px">${esc(t('save'))}</button>
+          </div>
+          ${pList}
+        `;
+      }
+    }
+
+    state.root.innerHTML = `
+      <div class="cr-shell">
+        <div class="cr-col cr-left">
+          <div class="cr-col-hdr">
+            <span class="cr-col-title">${esc(t('rooms'))}</span>
+            <button class="cr-mini-btn" id="cr-btn-new-room">${esc(t('newRoom'))}</button>
+          </div>
+          <div class="cr-scroll">
+            <div style="font-size:11px;font-weight:700;color:var(--sub)">${esc(t('templates'))}</div>
+            <div class="cr-tpl-grid">${tplHtml}</div>
+            <div style="font-size:11px;font-weight:700;color:var(--sub);margin-top:4px">${esc(t('rooms'))} (${state.rooms.length})</div>
+            ${roomsHtml}
+          </div>
+        </div>
+        <div class="cr-col cr-center">${centerHtml}</div>
+        <div class="cr-col cr-right">
+          <div class="cr-right-tabs">
+            <button class="cr-rtab ${state.rightTab === 'members' ? 'active' : ''}" data-cr-rtab="members">${esc(t('tabMembers'))}</button>
+            <button class="cr-rtab ${state.rightTab === 'summary' ? 'active' : ''}" data-cr-rtab="summary">${esc(t('tabSummary'))}</button>
+            <button class="cr-rtab ${state.rightTab === 'personas' ? 'active' : ''}" data-cr-rtab="personas">${esc(t('tabPersonas'))}</button>
+          </div>
+          <div class="cr-scroll">${rightHtml}</div>
+        </div>
+      </div>
+    `;
+    bindEvents();
+  }
+
+  function bindEvents() {
+    const root = state.root;
+    if (!root) return;
+    root.querySelectorAll('[data-cr-tpl]').forEach(b => b.addEventListener('click', () => createFromTemplate(b.dataset.crTpl).catch(e => notify(e.message, 'err'))));
+    root.querySelector('#cr-btn-new-room')?.addEventListener('click', () => createBlankRoom().catch(e => notify(e.message, 'err')));
+    root.querySelectorAll('[data-cr-room]').forEach(el => el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-cr-del]')) return;
+      loadRoomDetail(el.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
+    }));
+    root.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await api('/api/chatrooms/' + encodeURIComponent(b.dataset.crDel), { method: 'DELETE' });
+      await loadOverview();
+    }));
+    root.querySelectorAll('[data-cr-rtab]').forEach(b => b.addEventListener('click', () => { state.rightTab = b.dataset.crRtab; render(); }));
+    root.querySelector('#cr-btn-send')?.addEventListener('click', sendTurn);
+    root.querySelector('#cr-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendTurn(); } });
+    root.querySelector('#cr-btn-next')?.addEventListener('click', nextRound);
+    root.querySelector('#cr-btn-abort')?.addEventListener('click', abortCurrent);
+    root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
+    root.querySelector('#cr-btn-md')?.addEventListener('click', exportMd);
+    root.querySelector('#cr-mode-sel')?.addEventListener('change', (e) => saveRoomPatch({ mode: e.target.value }).catch(err => notify(err.message, 'err')));
+    ['blind', 'anti', 'pass'].forEach(k => {
+      const map = { blind: 'blindRound1', anti: 'antiSycophancy', pass: 'allowPass' };
+      root.querySelector('#cr-rule-' + k)?.addEventListener('change', (e) => {
+        saveRoomPatch({ rules: { ...(state.room?.rules || {}), [map[k]]: e.target.checked } }).catch(err => notify(err.message, 'err'));
+      });
+    });
+    root.querySelectorAll('[data-cr-mention]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.crMention;
+      if (state.selectedMentions.has(id)) state.selectedMentions.delete(id); else state.selectedMentions.add(id);
+      render();
+    }));
+    root.querySelectorAll('[data-cr-regen]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crRegen }) });
+        await loadRoomDetail(state.room.id, true);
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    root.querySelectorAll('[data-cr-trunc]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/truncate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crTrunc }) });
+        await loadRoomDetail(state.room.id, true);
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    root.querySelector('#cr-btn-auto-assign')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-assign', { method: 'POST', body: '{}' });
+        state.room = res.room;
+        notify(isEn() ? 'Heterogeneous models assigned' : '已完成一键异构模型分配');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-btn-add-mem')?.addEventListener('click', async () => {
+      const members = [...(state.room?.members || [])];
+      const n = members.length + 1;
+      const p = state.personas[n % state.personas.length];
+      members.push({ memberId: 'm_' + Date.now().toString(36), displayName: loc(p?.name) || ('哈基米 ' + n), role: 'member', personaId: p?.id || null, muted: false });
+      await saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+    });
+    root.querySelectorAll('[data-cr-mute]').forEach(b => b.addEventListener('click', () => {
+      const members = [...(state.room?.members || [])];
+      const idx = Number(b.dataset.crMute);
+      if (members[idx]) members[idx] = { ...members[idx], muted: !members[idx].muted };
+      saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+    }));
+    root.querySelectorAll('[data-cr-rm-mem]').forEach(b => b.addEventListener('click', () => {
+      const members = [...(state.room?.members || [])];
+      members.splice(Number(b.dataset.crRmMem), 1);
+      saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+    }));
+    root.querySelectorAll('[data-cr-mem-persona]').forEach(sel => sel.addEventListener('change', () => {
+      const members = [...(state.room?.members || [])];
+      const idx = Number(sel.dataset.crMemPersona);
+      if (members[idx]) members[idx] = { ...members[idx], personaId: sel.value || null };
+      saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+    }));
+    root.querySelectorAll('[data-cr-mem-model]').forEach(sel => sel.addEventListener('change', () => {
+      const members = [...(state.room?.members || [])];
+      const idx = Number(sel.dataset.crMemModel);
+      const [providerId, model] = (sel.value || '').split('::');
+      if (members[idx]) members[idx] = { ...members[idx], modelBinding: providerId && model ? { providerId, model } : {} };
+      saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+    }));
+    root.querySelector('#cr-btn-save-persona')?.addEventListener('click', async () => {
+      const name = root.querySelector('#cr-p-name')?.value?.trim();
+      const tagline = root.querySelector('#cr-p-tag')?.value?.trim();
+      const prompt = root.querySelector('#cr-p-prompt')?.value?.trim();
+      if (!name || !prompt) return notify(isEn() ? 'Name and prompt required' : '请填写人格名称与行为指令', 'err');
+      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt }) });
+      await loadOverview();
+      notify(isEn() ? 'Persona saved' : '自定义人格卡已保存');
+    });
+    root.querySelectorAll('[data-cr-del-persona]').forEach(b => b.addEventListener('click', async () => {
+      await api('/api/chatrooms/personas/' + encodeURIComponent(b.dataset.crDelPersona), { method: 'DELETE' });
+      await loadOverview();
+    }));
+    root.querySelector('#cr-btn-to-cockpit')?.addEventListener('click', () => {
+      const latest = state.summaries[state.summaries.length - 1];
+      if (!latest) return;
+      const txt = `[来自哈基米聊天室: ${state.room?.title || ''}]\nTL;DR: ${latest.tldr || ''}\n行动项:\n` + (latest.actionItems || []).map(a => '- ' + (typeof a === 'string' ? a : a.title)).join('\n');
+      const taskInp = document.getElementById('flow-task') || document.getElementById('dispatch-task');
+      if (taskInp) taskInp.value = txt;
+      if (typeof window.switchPerspective === 'function') window.switchPerspective('cockpit');
+      notify(isEn() ? 'Filled into Execution Console' : '已将讨论纪要填入执行控制台');
+    });
+    root.querySelector('#cr-btn-to-rule')?.addEventListener('click', async () => {
+      const latest = state.summaries[state.summaries.length - 1];
+      const cand = latest?.ruleCandidates?.[0];
+      const text = cand ? (typeof cand === 'string' ? cand : cand.rule) : latest?.tldr;
+      if (!text) return;
+      try {
+        await fetch('/api/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule: text, scope: 'project', source: 'chatroom:' + state.room?.id }) });
+        notify(isEn() ? 'Saved to project rules' : '已沉淀为项目避坑规则');
+      } catch (e) { notify(e.message, 'err'); }
+    });
+  }
+
+  window.HaGemiChatroom = {
+    mount(el) { state.root = el; loadOverview().catch(e => notify(e.message, 'err')); },
+    refresh() { if (state.root) loadOverview().catch(() => {}); },
+    setLang(lang) { state.lang = lang === 'en' ? 'en' : 'zh'; if (state.root) render(); },
+    async abortAll() {
+      if (state.room) await abortCurrent();
+    }
+  };
+})();

@@ -37,6 +37,19 @@ export function createSpaProxy(options = {}) {
   // 自动续跑真实引擎地址（原 auto-continue 插件 dashboard，默认固定端口 18797）
   const AC_BASE = process.env.STITUO_AUTOCONTINUE_BASE || 'http://127.0.0.1:18797';
   let builtInAcPromise = null;
+  let _chatroomBundle = null;
+  async function getChatroomBundle() {
+    if (_chatroomBundle) return _chatroomBundle;
+    const { pathToFileURL } = await import('node:url');
+    const storeMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-store.mjs')).href);
+    const engineMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-engine.mjs')).href);
+    const orchMod = await import(pathToFileURL(join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib', 'store.mjs')).href);
+    const crStore = new storeMod.ChatroomStore();
+    const orchStore = new orchMod.OrchestratorStore();
+    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore });
+    _chatroomBundle = { storeMod, engineMod, crStore, orchStore, crEngine };
+    return _chatroomBundle;
+  }
   // 内置 dashboard 子进程 stderr/stdout 落盘日志（便于诊断"引擎未起"类故障）
   const AC_LOG_FILE = join(
     process.env.STITUO_DATA_DIR || join(process.env.HOME || process.env.USERPROFILE || '.', '.gemini', 'stitu-o-studio'),
@@ -1426,6 +1439,171 @@ ${rawPrompt}`;
           optPrompt ? runOne(optPrompt).catch(e => `ERROR: ${e.message}`) : Promise.resolve(''),
         ]);
         return send(200, { ok: true, originalOutput: origOut, optimizedOutput: optOut });
+      }
+      // ===== 哈基米聊天室 / 讨论室独立路由：/api/chatrooms/*（零侵入上游，独立命名空间）=====
+      if (path === '/api/chatrooms' || path.startsWith('/api/chatrooms/')) {
+        try {
+          const { storeMod, engineMod, crStore, orchStore, crEngine } = await getChatroomBundle();
+          const sub = path.slice('/api/chatrooms'.length) || '/';
+
+          if (sub === '/' && req.method === 'GET') {
+            return send(200, {
+              ok: true,
+              rooms: crStore.listRooms(),
+              templates: storeMod.ROOM_TEMPLATES || [],
+              personas: crStore.listPersonas(),
+              modePresets: storeMod.MODE_PRESETS || {},
+            });
+          }
+          if (sub === '/' && req.method === 'POST') {
+            const body = await readBody(req);
+            let room;
+            if (body?.templateId && typeof crStore.createRoomFromTemplate === 'function') {
+              room = crStore.createRoomFromTemplate(body.templateId, {
+                title: body.title || undefined,
+                workspacePath: body.workspacePath || resolve(spaDir),
+              });
+            } else {
+              room = crStore.createRoom({
+                title: body?.title || '新建讨论组',
+                mode: body?.mode || 'debate',
+                rules: body?.rules || undefined,
+                members: Array.isArray(body?.members) ? body.members : undefined,
+                workspacePath: body?.workspacePath || resolve(spaDir),
+              });
+            }
+            if (body?.autoAssign !== false && Array.isArray(room.members) && room.members.length) {
+              const assigned = engineMod.autoAssignHeterogeneousModels(room.members, orchStore);
+              room = crStore.updateRoomMeta(room.id, (r) => ({ ...r, members: assigned }));
+            }
+            return send(200, { ok: true, room });
+          }
+          if (sub === '/personas' && req.method === 'POST') {
+            const body = await readBody(req);
+            const persona = crStore.upsertPersona(body || {});
+            return send(200, { ok: true, persona, personas: crStore.listPersonas() });
+          }
+          if (sub.startsWith('/personas/') && req.method === 'DELETE') {
+            const pid = decodeURIComponent(sub.slice('/personas/'.length));
+            const deleted = crStore.deletePersona(pid);
+            return send(200, { ok: true, deleted, personas: crStore.listPersonas() });
+          }
+          if (sub === '/abort-all' && req.method === 'POST') {
+            crEngine.abortAllRooms();
+            return send(200, { ok: true });
+          }
+
+          const segs = sub.replace(/^\/+/, '').split('/');
+          const roomId = decodeURIComponent(segs[0] || '');
+          const action = segs[1] || '';
+          if (!roomId) return send(400, { ok: false, error: 'roomId required' });
+
+          if (!action && req.method === 'GET') {
+            const room = crStore.getRoom(roomId);
+            if (!room) return send(404, { ok: false, error: 'room not found' });
+            return send(200, {
+              ok: true,
+              room,
+              messages: crStore.listMessages(roomId),
+              summaries: crStore.listSummaries(roomId),
+              snapshot: crEngine.getActiveSnapshot(roomId),
+            });
+          }
+          if (!action && req.method === 'PATCH') {
+            const body = await readBody(req);
+            const cur = crStore.getRoom(roomId);
+            if (!cur) return send(404, { ok: false, error: 'room not found' });
+            const nextMode = body?.mode || cur.mode;
+            const preset = (storeMod.MODE_PRESETS || {})[nextMode];
+            const room = crStore.updateRoomMeta(roomId, (r) => ({
+              ...r,
+              title: body?.title !== undefined ? body.title : r.title,
+              mode: nextMode,
+              billingMode: body?.mode && preset ? preset.billingMode : r.billingMode,
+              rules: body?.rules ? { ...(r.rules || {}), ...body.rules } : (body?.mode && preset ? { ...preset.rules } : r.rules),
+              members: Array.isArray(body?.members) ? body.members : r.members,
+              contextRefs: Array.isArray(body?.contextRefs) ? body.contextRefs : r.contextRefs,
+            }));
+            return send(200, { ok: true, room });
+          }
+          if (!action && req.method === 'DELETE') {
+            crEngine.abortRoom(roomId);
+            const deleted = crStore.deleteRoom(roomId);
+            return send(200, { ok: true, deleted });
+          }
+          if (action === 'events' && req.method === 'GET') {
+            res.writeHead(200, {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache',
+              'Connection': 'keep-alive',
+            });
+            const snap = crEngine.getActiveSnapshot(roomId);
+            if (snap) res.write(`data: ${JSON.stringify({ type: 'snapshot', snapshot: snap })}\n\n`);
+            const unsub = crEngine.subscribeEvents(roomId, (ev) => {
+              if (!res.destroyed && !res.writableEnded) {
+                try { res.write(`data: ${JSON.stringify(ev)}\n\n`); } catch {}
+              }
+            });
+            const keepAlive = setInterval(() => {
+              if (!res.destroyed && !res.writableEnded) {
+                try { res.write(': ping\n\n'); } catch {}
+              }
+            }, 25000);
+            req.on('close', () => { clearInterval(keepAlive); try { unsub(); } catch {} });
+            return;
+          }
+          if (action === 'turn' && req.method === 'POST') {
+            const body = await readBody(req);
+            const result = await crEngine.runUserTurn(roomId, {
+              content: String(body?.content || ''),
+              mentions: Array.isArray(body?.mentions) ? body.mentions : [],
+              replyTo: body?.replyTo || null,
+            });
+            return send(200, { ok: true, ...result });
+          }
+          if (action === 'next-round' && req.method === 'POST') {
+            const result = await crEngine.runNextRound(roomId);
+            return send(200, { ok: true, ...result });
+          }
+          if (action === 'abort' && req.method === 'POST') {
+            const aborted = crEngine.abortRoom(roomId);
+            return send(200, { ok: true, aborted });
+          }
+          if (action === 'summarize' && req.method === 'POST') {
+            const body = await readBody(req);
+            const summary = await crEngine.summarizeRoom(roomId, { chairMemberId: body?.chairMemberId || null });
+            return send(200, { ok: true, summary });
+          }
+          if (action === 'regenerate' && req.method === 'POST') {
+            const body = await readBody(req);
+            const message = await crEngine.regenerateMessage(roomId, body?.msgId, {
+              providerId: body?.providerId,
+              model: body?.model,
+            });
+            return send(200, { ok: true, message });
+          }
+          if (action === 'truncate' && req.method === 'POST') {
+            const body = await readBody(req);
+            const resTrunc = crStore.truncateMessagesFrom(roomId, body?.msgId);
+            return send(200, { ok: true, ...resTrunc });
+          }
+          if (action === 'auto-assign' && req.method === 'POST') {
+            const cur = crStore.getRoom(roomId);
+            if (!cur) return send(404, { ok: false, error: 'room not found' });
+            const assigned = engineMod.autoAssignHeterogeneousModels(cur.members || [], orchStore);
+            const room = crStore.updateRoomMeta(roomId, (r) => ({ ...r, members: assigned }));
+            return send(200, { ok: true, room });
+          }
+          if (action === 'export-md' && req.method === 'GET') {
+            const md = crStore.exportRoomMarkdown(roomId);
+            res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+            res.end(md);
+            return;
+          }
+          return send(404, { ok: false, error: `unknown chatroom endpoint: ${sub}` });
+        } catch (e) {
+          return send(Number(e?.statusCode) || 500, { ok: false, error: e.message });
+        }
       }
       // ===== 苍蓝协奏台 (external-orchestrator) 全量功能融合接口：直连 OrchestratorStore + llm-client =====
       if (path === '/api/orch' || path.startsWith('/api/orch/')) {

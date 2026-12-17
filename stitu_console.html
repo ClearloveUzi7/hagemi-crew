@@ -691,6 +691,7 @@
   .toast-msg.ok { border-left: 3px solid var(--ok); }
   .toast-msg.err { border-left: 3px solid var(--err); }
 </style>
+<link rel="stylesheet" href="/assets/chatroom.css" />
 </head>
 <body>
 <canvas id="ambient-canvas"></canvas>
@@ -716,6 +717,10 @@
     <button class="view-tab" data-perspective="experts">
       <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       <span data-i18n="navExperts">哈基米与规则</span>
+    </button>
+    <button class="view-tab" data-perspective="chatroom">
+      <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span data-i18n="navChatroom">哈基米聊天室</span>
     </button>
     <button class="view-tab" data-perspective="skills">
       <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -1988,6 +1993,13 @@
   </section>
 
   <!-- =========================================================
+       域 5.5：哈基米聊天室（多模型多角色讨论组与闲聊室，模块化挂载 assets/chatroom.{css,js}）
+       ========================================================= -->
+  <section class="perspective" id="persp-chatroom">
+    <div class="container" id="chatroom-mount" style="max-width:1440px"></div>
+  </section>
+
+  <!-- =========================================================
        域 6：使用指南（新手教程：教各功能怎么用 | 进阶教程：教六维生态互相赋能与创意玩法）
        ========================================================= -->
   <section class="perspective" id="persp-guide">
@@ -2438,6 +2450,7 @@ const I18N = {
     navSkills: 'Skills 市场',
     navPrompt: '提示词优化',
     navGuard: '保障与回放',
+    navChatroom: '哈基米聊天室',
     navGuide: '新手教程',
     presetDefault: '模式 · 全量默认',
     guardTitle: '保障与因果回放中心',
@@ -2489,6 +2502,7 @@ const I18N = {
     navSkills: 'Skills Market',
     navPrompt: 'Prompt Optimization',
     navGuard: 'Guard & Replay',
+    navChatroom: 'Chatroom',
     navGuide: 'Quick Guide',
     presetDefault: 'Mode · Default All',
     guardTitle: 'Safeguards & Causal Replay Hub',
@@ -2547,6 +2561,7 @@ function applyLang(lang) {
   });
   // 3. 绑定全文双语 DOM 翻译引擎（覆盖所有模块标题、卡片、按钮、输入框与提示文本）
   applyFullDomI18n(lang);
+  if (window.HaGemiChatroom && typeof window.HaGemiChatroom.setLang === 'function') window.HaGemiChatroom.setLang(lang);
   $('#btn-toggle-lang').textContent = lang === 'zh' ? '中 / EN' : 'EN / 中';
 }
 
@@ -3863,6 +3878,11 @@ function switchPerspective(name) {
   if (name === 'experts') { loadRules(); if (!ALL_EXPERTS_CACHE.length) loadExpertsCatalog('', '', 60); }
   if (name === 'skills' && !LAST_SKILLS_LIST.length) searchSkillsRegistry('agent');
   if (name === 'guard') { refreshTraces(); loadAutocontinue(); }
+  if (name === 'chatroom' && window.HaGemiChatroom) {
+    const mountEl = document.getElementById('chatroom-mount');
+    if (mountEl && !mountEl.dataset.mounted) { mountEl.dataset.mounted = '1'; window.HaGemiChatroom.mount(mountEl); }
+    else window.HaGemiChatroom.refresh();
+  }
   if (name === 'guide' && typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) { window.checkSystemUpdate(false, { silent: true }); }
 }
 $$('.view-tab[data-perspective]').forEach(b => b.addEventListener('click', () => switchPerspective(b.dataset.perspective)));
@@ -9379,5 +9399,6 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
 })();
 </script>
 
+<script src="/assets/chatroom.js"></script>
 </body>
 </html>

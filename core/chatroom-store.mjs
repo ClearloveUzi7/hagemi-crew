@@ -1,0 +1,631 @@
+/**
+ * core/chatroom-store.mjs
+ * 多人格聊天室持久化存储（与 core/chatroom-engine.mjs 100% 接口兼容）。
+ * 零第三方依赖：仅 Node.js 内置模块 + ../vendor/external-orchestrator/lib/fs-atomic.mjs。
+ *
+ * 目录结构（dataDir 下）：
+ *   index.json                                房间索引
+ *   personas.json                             内置 + 自定义人格卡
+ *   rooms/<roomId>/meta.json                  房间元数据
+ *   rooms/<roomId>/messages.jsonl              消息流水（逐行 JSON，坏行容错跳过）
+ *   rooms/<roomId>/summaries.json              结构化纪要列表
+ *
+ * 与 engine 的接口约定（逐一对齐 chatroom-engine.mjs 的调用点）：
+ *   getRoom(roomId) -> room|null
+ *   updateRoomMeta(roomId, fn) -> room（同步返回新 meta；meta.json 磁盘写入经房间级锁队列串行化）
+ *   listMessages(roomId) -> Array
+ *   appendMessage(roomId, msg) -> record（补 id/createdAt）
+ *   truncateMessagesFrom(roomId, msgId) -> Array（截断该条及其后）
+ *   listSummaries(roomId) -> Array
+ *   appendSummary(roomId, summary) -> record（补 id/createdAt）
+ *   createRoom(input) -> room
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { writeJsonAtomic, writeTextAtomic, readJsonSafe } from "../vendor/external-orchestrator/lib/fs-atomic.mjs";
+
+// ---------------------------------------------------------------------------
+// 常量
+// ---------------------------------------------------------------------------
+
+/** 默认数据目录 */
+const DEFAULT_DATA_DIR = path.join(os.homedir(), ".gemini", "stitu-o-studio", "chatrooms");
+
+/** 成员默认超时（与 chatroom-engine.mjs 的 DEFAULT_MEMBER_TIMEOUT_MS 对齐） */
+const DEFAULT_MEMBER_TIMEOUT_MS = 120000;
+
+/** 单房间默认 token 上限（engine 读取 room.rules.maxTokensPerRoom） */
+const DEFAULT_MAX_TOKENS_PER_ROOM = 2048;
+
+/**
+ * 讨论模式预设（字段与 chatroom-engine.mjs 内置 FallbackStore 的 MODE_PRESETS 完全一致，
+ * 并补充 maxTokensPerRoom）。
+ */
+export const MODE_PRESETS = {
+  casual: {
+    rules: {
+      blindRound1: false,
+      antiSycophancy: false,
+      allowPass: true,
+      speakerPolicy: "round_robin",
+      maxRounds: 8,
+      maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
+      memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
+    },
+    billingMode: "direct"
+  },
+  debate: {
+    rules: {
+      blindRound1: true,
+      antiSycophancy: true,
+      allowPass: true,
+      speakerPolicy: "local_relevance",
+      maxRounds: 6,
+      maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
+      memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
+    },
+    billingMode: "offload"
+  },
+  warroom: {
+    rules: {
+      blindRound1: true,
+      antiSycophancy: true,
+      allowPass: true,
+      speakerPolicy: "local_relevance",
+      maxRounds: 10,
+      maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
+      memberTimeoutMs: 90000
+    },
+    billingMode: "offload"
+  },
+  brainstorm: {
+    rules: {
+      blindRound1: false,
+      antiSycophancy: true,
+      allowPass: true,
+      speakerPolicy: "local_relevance",
+      maxRounds: 12,
+      maxTokensPerRoom: 3072,
+      memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
+    },
+    billingMode: "direct"
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 内置人格卡（双语）
+// ---------------------------------------------------------------------------
+
+/**
+ * 7 张内置双语人格卡。字段被 engine 的 _buildSystemPrompt / memberSearchBlob 读取：
+ * name.zh/en、tagline.zh/en、prompt、traits。
+ */
+export const BUILTIN_PERSONAS = [
+  {
+    id: "persona-skeptic",
+    name: { zh: "苏格拉底式怀疑者", en: "Socratic Skeptic" },
+    tagline: { zh: "每个结论都要过三道质询", en: "Every conclusion survives three challenges" },
+    traits: ["批判性思维", "逻辑严密", "不轻信"],
+    temperature: 0.7,
+    prompt: "你以苏格拉底式追问推进讨论：先复述对方论点，再提出至少一个反例或边界条件，最后给出你修正后的判断。禁止只说「同意」。",
+    builtin: true
+  },
+  {
+    id: "persona-architect",
+    name: { zh: "系统架构师", en: "Systems Architect" },
+    tagline: { zh: "先画边界，再谈实现", en: "Boundaries before implementation" },
+    traits: ["全局视角", "权衡取舍", "接口思维"],
+    temperature: 0.6,
+    prompt: "你从系统边界、依赖方向与失败模式出发分析问题，给出明确的技术权衡表（收益/成本/风险），并指出最脆弱的环节。",
+    builtin: true
+  },
+  {
+    id: "persona-operator",
+    name: { zh: "一线运维老兵", en: "Battle-worn SRE" },
+    tagline: { zh: "凌晨三点被叫醒过太多次", en: "Paged at 3am too many times" },
+    traits: ["可观测性", "回滚优先", "保守变更"],
+    temperature: 0.5,
+    prompt: "你代表运维立场：任何方案先问「怎么监控、怎么回滚、爆炸半径多大」。对没有灰度计划的提议一律打回重做。",
+    builtin: true
+  },
+  {
+    id: "persona-pragmatist",
+    name: { zh: "务实交付者", en: "Pragmatic Shipper" },
+    tagline: { zh: "两周内能上线的才算方案", en: "Only shippable-in-two-weeks counts" },
+    traits: ["砍范围", "最小闭环", "时间盒"],
+    temperature: 0.8,
+    prompt: "你把讨论拉回交付视角：把提议拆成「本次必做 / 可延后 / 不做」三档，给出最小可上线闭环与验证方式。",
+    builtin: true
+  },
+  {
+    id: "persona-devil-advocate",
+    name: { zh: "魔鬼代言人", en: "Devil's Advocate" },
+    tagline: { zh: "专职攻击最强方案", en: "Attacks the strongest proposal" },
+    traits: ["红队思维", "反事实推演", "极端场景"],
+    temperature: 0.9,
+    prompt: "你的职责是攻击当前最强方案：构造一个能让它失败的具体场景（数据规模、并发、成本、合规均可），并评估该场景的现实概率。",
+    builtin: true
+  },
+  {
+    id: "persona-economist",
+    name: { zh: "成本经济学家", en: "Cost Economist" },
+    tagline: { zh: "一切皆有机会成本", en: "Everything has opportunity cost" },
+    traits: ["量化", "边际分析", "ROI"],
+    temperature: 0.6,
+    prompt: "你把每个选项折算为可量化成本（人力、token、延迟、维护负担），比较边际收益，明确指出「最贵的隐形成本」在哪里。",
+    builtin: true
+  },
+  {
+    id: "persona-synthesizer",
+    name: { zh: "共识综合者", en: "Consensus Synthesizer" },
+    tagline: { zh: "分歧是信息，不是噪音", en: "Disagreement is signal, not noise" },
+    traits: ["归纳", "求同存异", "行动导向"],
+    temperature: 0.7,
+    prompt: "你负责收束讨论：归纳各方的真实分歧点（而非措辞差异），把可合并的立场合并为一条共识，把不可合并的转化为「需要什么数据才能裁决」的实验项。",
+    builtin: true
+  }
+];
+
+// ---------------------------------------------------------------------------
+// 一键开房模板
+// ---------------------------------------------------------------------------
+
+/**
+ * 5 个一键开房模板：id / title(zh,en) / desc(zh,en) / mode / 规则覆盖 / 建议人格。
+ */
+export const ROOM_TEMPLATES = [
+  {
+    id: "tpl-quick-sync",
+    title: { zh: "快速同步", en: "Quick Sync" },
+    desc: { zh: "15 分钟对齐一件事，轮流发言，最多 8 轮", en: "15-min alignment, round-robin, up to 8 rounds" },
+    mode: "casual",
+    rules: { speakerPolicy: "round_robin", maxRounds: 8 },
+    personaIds: ["persona-synthesizer", "persona-pragmatist", "persona-architect"],
+    memberCount: 3
+  },
+  {
+    id: "tpl-debate",
+    title: { zh: "正反对决", en: "Pro vs Con Debate" },
+    desc: { zh: "盲答开局 + 防附和，6 轮内分出共识", en: "Blind opening + anti-sycophancy, converge in 6 rounds" },
+    mode: "debate",
+    rules: { maxRounds: 6 },
+    personaIds: ["persona-skeptic", "persona-devil-advocate", "persona-economist", "persona-synthesizer"],
+    memberCount: 4
+  },
+  {
+    id: "tpl-warroom",
+    title: { zh: "线上事故作战室", en: "Incident War Room" },
+    desc: { zh: "盲答 + 90 秒超时 + 10 轮硬上限，快速定级与止血", en: "Blind + 90s timeout + 10-round cap, triage fast" },
+    mode: "warroom",
+    rules: { maxRounds: 10, memberTimeoutMs: 90000 },
+    personaIds: ["persona-operator", "persona-architect", "persona-pragmatist", "persona-skeptic"],
+    memberCount: 4
+  },
+  {
+    id: "tpl-brainstorm",
+    title: { zh: "脑暴风暴", en: "Brainstorm Storm" },
+    desc: { zh: "不批判只发散，12 轮，高温度", en: "Diverge without judging, 12 rounds, high temperature" },
+    mode: "brainstorm",
+    rules: { maxRounds: 12, maxTokensPerRoom: 3072 },
+    personaIds: ["persona-devil-advocate", "persona-pragmatist", "persona-economist", "persona-synthesizer"],
+    memberCount: 4
+  },
+  {
+    id: "tpl-design-review",
+    title: { zh: "方案评审会", en: "Design Review" },
+    desc: { zh: "架构 + 运维 + 成本三方会审，首轮盲打分", en: "Arch/SRE/Cost tri-review, blind scoring first round" },
+    mode: "debate",
+    rules: { maxRounds: 8 },
+    personaIds: ["persona-architect", "persona-operator", "persona-economist", "persona-skeptic"],
+    memberCount: 4
+  }
+];
+
+// ---------------------------------------------------------------------------
+// 工具
+// ---------------------------------------------------------------------------
+
+/** 把 roomId 归一化为文件系统安全的目录名 */
+function sanitizeRoomId(roomId) {
+  const s = String(roomId || "").trim();
+  if (!s) return `room_${Date.now()}`;
+  const safe = s.replace(/\.\.+/g, "_").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^[._]+|[._]+$/g, "");
+  return safe.length > 0 ? safe : `room_${Date.now()}`;
+}
+
+/** messages.jsonl 逐行容错解析：坏行（空行/半截 JSON/非法编码）直接跳过 */
+function parseJsonl(text) {
+  const out = [];
+  const lines = String(text || "").split(/\r?\n/);
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) continue;
+    try {
+      const obj = JSON.parse(t);
+      if (obj && typeof obj === "object") out.push(obj);
+    } catch {
+      // 坏行丢弃：不抛错、不中断后续行
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// ChatroomStore
+// ---------------------------------------------------------------------------
+
+export class ChatroomStore {
+  /**
+   * @param {object} [opts]
+   * @param {string} [opts.dataDir] 数据目录（默认 ~/.gemini/stitu-o-studio/chatrooms；单测可覆盖隔离）
+   */
+  constructor({ dataDir } = {}) {
+    this.dataDir = dataDir || DEFAULT_DATA_DIR;
+    this.roomsDir = path.join(this.dataDir, "rooms");
+    fs.mkdirSync(this.roomsDir, { recursive: true });
+
+    /** 房间索引（id -> 索引条目） */
+    this._index = readJsonSafe(this._indexFile(), null) || { rooms: [] };
+    if (!Array.isArray(this._index.rooms)) this._index = { rooms: [] };
+
+    /** 人格卡：内置 7 张 + 自定义（持久化到 personas.json） */
+    this._personas = readJsonSafe(this._personasFile(), null) || { personas: [] };
+    if (!Array.isArray(this._personas.personas)) this._personas = { personas: [] };
+    const builtinIds = new Set(this._personas.personas.map((p) => p?.id));
+    for (const p of BUILTIN_PERSONAS) {
+      if (!builtinIds.has(p.id)) this._personas.personas.push({ ...p });
+    }
+    this._persistPersonas();
+
+    /** 房间级内存缓存 */
+    this._rooms = new Map();      // roomId -> meta object
+    this._messages = new Map();   // roomId -> Array
+    this._summaries = new Map(); // roomId -> Array
+
+    /** 房间级内存写锁队列：Map<roomId, Promise>，串行化单房间 meta.json 磁盘写入 */
+    this._roomLocks = new Map();
+
+    // 索引里登记过、但 meta.json 缺失的房间，从索引里清掉（防悬挂）
+    this._index.rooms = this._index.rooms.filter((r) => r && fs.existsSync(this._roomMetaFile(String(r.id))));
+    this._persistIndex();
+  }
+
+  // ---------------- 路径 ----------------
+
+  _indexFile() { return path.join(this.dataDir, "index.json"); }
+  _personasFile() { return path.join(this.dataDir, "personas.json"); }
+  _roomDir(roomId) { return path.join(this.roomsDir, sanitizeRoomId(roomId)); }
+  _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
+  _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
+  _summariesFile(roomId) { return path.join(this._roomDir(roomId), "summaries.json"); }
+
+  // ---------------- 写锁队列 ----------------
+
+  /**
+   * 房间级写锁：把一次 meta.json 磁盘写入追加到该房间的 Promise 队尾，
+   * 与前一次写入串行执行。写失败吞掉（不影响已同步更新的内存态）。
+   * @returns {Promise<void>} 本次写入完成（含前序）
+   */
+  _enqueueMetaWrite(roomId, writeFn) {
+    const prev = this._roomLocks.get(roomId) || Promise.resolve();
+    const task = prev.then(writeFn, writeFn); // 前序失败也继续，保证队列不卡死
+    const guarded = task.then(
+      () => {},
+      (err) => {
+        try { process.stderr.write(`[chatroom-store] meta.json 写入失败（room=${roomId}）：${String(err?.message || err)}\n`); } catch {}
+      }
+    );
+    this._roomLocks.set(roomId, guarded);
+    guarded.then(() => {
+      if (this._roomLocks.get(roomId) === guarded) this._roomLocks.delete(roomId);
+    });
+    return guarded;
+  }
+
+  /** 等待该房间（或全部房间）排队的磁盘写入落盘完成（测试/关停前调用） */
+  async whenIdle(roomId = null) {
+    if (roomId) {
+      const p = this._roomLocks.get(roomId);
+      if (p) await p;
+      return;
+    }
+    await Promise.allSettled([...this._roomLocks.values()]);
+  }
+
+  // ---------------- 房间：读 ----------------
+
+  getRoom(roomId) {
+    if (roomId == null) return null;
+    if (this._rooms.has(roomId)) return this._rooms.get(roomId);
+    if (!fs.existsSync(this._roomMetaFile(roomId))) return null;
+    const meta = readJsonSafe(this._roomMetaFile(roomId), null);
+    if (!meta || typeof meta !== "object") return null;
+    this._rooms.set(roomId, meta);
+    return meta;
+  }
+
+  /** 列出全部房间（含已加载与仅存在于磁盘的） */
+  listRooms() {
+    const seen = new Set();
+    const out = [];
+    for (const entry of this._index.rooms || []) {
+      if (!entry?.id || seen.has(String(entry.id))) continue;
+      const room = this.getRoom(String(entry.id));
+      if (!room) continue;
+      seen.add(String(entry.id));
+      out.push(room);
+    }
+    return out;
+  }
+
+  // ---------------- 房间：写 ----------------
+
+  createRoom(input = {}) {
+    const roomId = String(input.id || `room_${Date.now()}`);
+    if (this.getRoom(roomId)) throw new Error(`房间已存在：${roomId}`);
+    const mode = input.mode || "casual";
+    const preset = MODE_PRESETS[mode] || MODE_PRESETS.casual;
+    const now = Date.now();
+    const room = {
+      id: roomId,
+      title: input.title || "Untitled Room",
+      mode,
+      rules: { ...preset.rules, ...(input.rules || {}) },
+      billingMode: preset.billingMode,
+      members: Array.isArray(input.members) ? input.members : [],
+      contextRefs: Array.isArray(input.contextRefs) ? input.contextRefs : [],
+      workspacePath: input.workspacePath || process.cwd(),
+      state: { round: 0, status: "idle", turnSeq: 0 },
+      createdAt: input.createdAt || now,
+      updatedAt: now
+    };
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    this._rooms.set(roomId, room);
+    this._messages.set(roomId, []);
+    this._summaries.set(roomId, []);
+    writeJsonAtomic(this._roomMetaFile(roomId), room);
+    this._upsertIndexEntry(room);
+    return room;
+  }
+
+  createRoomFromTemplate(templateId, overrides = {}) {
+    const tpl = ROOM_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) throw new Error(`未找到模板：${templateId}`);
+    const personas = this.listPersonas();
+    const pMap = new Map(personas.map((p) => [p.id, p]));
+    const members = (tpl.personaIds || []).map((pid, idx) => {
+      const p = pMap.get(pid);
+      return {
+        memberId: `m_${idx + 1}`,
+        displayName: p ? (p.name?.zh || p.name?.en || pid) : pid,
+        role: pid.includes("synthesizer") ? "chair" : "member",
+        personaId: pid,
+        expertId: null,
+        modelBinding: {},
+        muted: false,
+        order: idx + 1
+      };
+    });
+    return this.createRoom({
+      title: overrides.title || tpl.title?.zh || tpl.id,
+      mode: tpl.mode,
+      rules: { ...(tpl.rules || {}), ...(overrides.rules || {}) },
+      members: Array.isArray(overrides.members) ? overrides.members : members,
+      workspacePath: overrides.workspacePath
+    });
+  }
+
+  /**
+   * 原子更新房间 meta：fn(roomCopy) -> next。
+   * 内存态同步生效并同步返回 next；meta.json 的磁盘写入经房间级锁队列串行化。
+   * 与 engine `_storeRoomState` 的调用方式（同步、忽略返回值/异常不外抛）兼容。
+   */
+  updateRoomMeta(roomId, fn) {
+    const room = this.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    if (typeof fn !== "function") throw new Error("updateRoomMeta 需要 (roomId, fn)");
+    const next = fn({ ...room });
+    if (!next || typeof next !== "object") {
+      // fn 返回非法值时保留旧 meta（engine 的 fn 恒返回对象，此处兜底）
+      return room;
+    }
+    const merged = { ...next, id: roomId, updatedAt: Date.now() };
+    this._rooms.set(roomId, merged);
+    writeJsonAtomic(this._roomMetaFile(roomId), merged);
+    this._upsertIndexEntry(merged);
+    return merged;
+  }
+
+  deleteRoom(roomId) {
+    const existed = this.getRoom(roomId) !== null;
+    this._rooms.delete(roomId);
+    this._messages.delete(roomId);
+    this._summaries.delete(roomId);
+    this._index.rooms = (this._index.rooms || []).filter((r) => String(r?.id) !== String(roomId));
+    this._persistIndex();
+    try { fs.rmSync(this._roomDir(roomId), { recursive: true, force: true }); } catch {}
+    return existed;
+  }
+
+  _upsertIndexEntry(room) {
+    const id = String(room.id);
+    const entry = {
+      id,
+      title: room.title || "",
+      mode: room.mode || "casual",
+      status: room.state?.status || "idle",
+      createdAt: room.createdAt || null,
+      updatedAt: room.updatedAt || Date.now()
+    };
+    const arr = (this._index.rooms = this._index.rooms || []);
+    const idx = arr.findIndex((r) => String(r?.id) === id);
+    if (idx >= 0) arr[idx] = entry;
+    else arr.push(entry);
+    this._persistIndex();
+  }
+
+  _persistIndex() {
+    try { writeJsonAtomic(this._indexFile(), this._index); } catch {}
+  }
+
+  // ---------------- 消息 ----------------
+
+  listMessages(roomId) {
+    if (roomId == null) return [];
+    if (this._messages.has(roomId)) return this._messages.get(roomId).slice();
+    if (!fs.existsSync(this._messagesFile(roomId))) {
+      this._messages.set(roomId, []);
+      return [];
+    }
+    let text = "";
+    try { text = fs.readFileSync(this._messagesFile(roomId), "utf8"); } catch { text = ""; }
+    const list = parseJsonl(text); // 坏行容错
+    this._messages.set(roomId, list);
+    return list.slice();
+  }
+
+  appendMessage(roomId, msg = {}) {
+    const room = this.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);
+    const record = {
+      id: msg.id || `msg_${Date.now()}_${arr.length}`,
+      createdAt: Date.now(),
+      ...msg
+    };
+    arr.push(record);
+    this._messages.set(roomId, arr);
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    try {
+      fs.appendFileSync(this._messagesFile(roomId), JSON.stringify(record) + "\n", "utf8");
+    } catch (err) {
+      // 磁盘追加失败不阻断内存态（与 engine「写失败不阻塞主流程」的容错取向一致）
+      try { process.stderr.write(`[chatroom-store] messages.jsonl 追加失败（room=${roomId}）：${String(err?.message || err)}\n`); } catch {}
+    }
+    return record;
+  }
+
+  /** 从 msgId（含）开始截断消息流，返回剩余消息列表 */
+  truncateMessagesFrom(roomId, msgId) {
+    const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);
+    const idx = arr.findIndex((m) => m?.id === msgId);
+    if (idx >= 0) {
+      const kept = arr.slice(0, idx);
+      this._messages.set(roomId, kept);
+      this._rewriteMessagesFile(roomId, kept);
+    }
+    return this.listMessages(roomId);
+  }
+
+  _rewriteMessagesFile(roomId, list) {
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    const text = (list || []).map((m) => JSON.stringify(m)).join("\n");
+    try {
+      writeTextAtomic(this._messagesFile(roomId), text ? text + "\n" : "");
+    } catch (err) {
+      try { process.stderr.write(`[chatroom-store] messages.jsonl 重写失败（room=${roomId}）：${String(err?.message || err)}\n`); } catch {}
+    }
+  }
+
+  // ---------------- 纪要 ----------------
+
+  listSummaries(roomId) {
+    if (roomId == null) return [];
+    if (this._summaries.has(roomId)) return this._summaries.get(roomId).slice();
+    if (!fs.existsSync(this._summariesFile(roomId))) {
+      this._summaries.set(roomId, []);
+      return [];
+    }
+    const arr = readJsonSafe(this._summariesFile(roomId), []);
+    const list = Array.isArray(arr) ? arr : [];
+    this._summaries.set(roomId, list);
+    return list.slice();
+  }
+
+  appendSummary(roomId, summary = {}) {
+    const room = this.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const arr = this._summaries.has(roomId) ? this._summaries.get(roomId) : this.listMessages;
+    const list = this._summaries.has(roomId) ? this._summaries.get(roomId) : (() => { this.listSummaries(roomId); return this._summaries.get(roomId); })();
+    const record = {
+      id: summary.id || `sum_${Date.now()}_${list.length}`,
+      createdAt: Date.now(),
+      ...summary
+    };
+    list.push(record);
+    this._summaries.set(roomId, list);
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    try { writeJsonAtomic(this._summariesFile(roomId), list); } catch {}
+    return record;
+  }
+
+  // ---------------- 人格 ----------------
+
+  listPersonas() {
+    return (this._personas.personas || []).map((p) => ({ ...p }));
+  }
+
+  getPersona(personaId) {
+    return (this._personas.personas || []).find((p) => p?.id === personaId) || null;
+  }
+
+  addPersona(persona) {
+    if (!persona?.id) throw new Error("人格卡需要 id");
+    if (this.getPersona(persona.id)) throw new Error(`人格卡已存在：${persona.id}`);
+    const rec = { builtin: false, traits: [], temperature: 0.8, ...persona };
+    this._personas.personas.push(rec);
+    this._persistPersonas();
+    return { ...rec };
+  }
+
+  removePersona(personaId) {
+    const p = this.getPersona(personaId);
+    if (!p) return false;
+    if (p.builtin === true) throw new Error(`内置人格卡不可删除：${personaId}`);
+    this._personas.personas = this._personas.personas.filter((x) => x?.id !== personaId);
+    this._persistPersonas();
+    return true;
+  }
+
+  _persistPersonas() {
+    try { writeJsonAtomic(this._personasFile(), this._personas); } catch {}
+  }
+
+  // ---------------- 导出 ----------------
+
+  /** 导出某个房间的 Markdown 转录（纪要 + 消息流） */
+  exportRoomMarkdown(roomId) {
+    const room = this.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const messages = this.listMessages(roomId);
+    const summaries = this.listSummaries(roomId);
+    const lines = [
+      `# ${room.title || room.id}`,
+      "",
+      `- 模式：${room.mode}｜状态：${room.state?.status || "idle"}｜轮次：${room.state?.round || 0}`,
+      `- 创建：${new Date(room.createdAt || Date.now()).toISOString()}`,
+      ""
+    ];
+    if (summaries.length > 0) {
+      lines.push("## 纪要");
+      for (const s of summaries) {
+        lines.push(`- **TL;DR**：${s.tldr || ""}`);
+        if (Array.isArray(s.consensus)) for (const c of s.consensus) lines.push(`  - 共识：${c}`);
+        if (Array.isArray(s.disagreements)) for (const d of s.disagreements) lines.push(`  - 分歧：${d}`);
+        if (Array.isArray(s.actionItems)) for (const a of s.actionItems) lines.push(`  - 行动：${a.owner ? `${a.owner} → ` : ""}${a.action || ""}`);
+      }
+      lines.push("");
+    }
+    lines.push("## 讨论记录");
+    for (const m of messages) {
+      const who = m.role === "user" ? "用户" : (m.memberName || m.memberId || "成员");
+      lines.push(`**${who}**（${m.round ?? "-"} 轮）：${String(m.content || "").replace(/\n+/g, " ")}`);
+      lines.push("");
+    }
+    return lines.join("\n");
+  }
+}
+
+export default ChatroomStore;

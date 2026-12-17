@@ -1,0 +1,1019 @@
+/**
+ * core/chatroom-engine.mjs
+ * 多人格聊天室讨论引擎（盲答首轮 / 常规轮 / 0-LLM 选麦 / 异构模型分配 / 急停 / 结构化纪要）
+ * 仅依赖 Node.js 内置模块；不改动 vendor/ 下任何文件。
+ * 与 core/chatroom-store.mjs（ChatroomStore）配套，但在缺失该模块时自动降级为「自带最小存储」，
+ * 保证单测与独立使用不受影响。
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { callSingleProvider } from "../vendor/external-orchestrator/lib/llm-client.mjs";
+
+// ---------------------------------------------------------------------------
+// 常量
+// ---------------------------------------------------------------------------
+
+/** 单文件上下文默认截断长度 */
+const DEFAULT_CONTEXT_MAX_CHARS = 16000;
+
+/** 受保护的敏感文件名模式（相对路径的 basename 与整段路径都参与匹配） */
+const BLOCKED_FILE_PATTERNS = [
+  /^\.env/i,          // .env / .env.local / .env.production ...
+  /secret/i,          // *secret*
+  /credential/i,      // *credential*
+  /^id_rsa(?:\..+)?$/i, // id_rsa / id_rsa.pub 之外的私钥变体
+  /\.pem$/i,
+  /\.key$/i
+];
+
+/** basename 精确匹配集合 */
+const BLOCKED_FILE_NAMES = new Set([
+  "id_rsa",
+  "id_dsa",
+  "id_ed25519",
+  "id_ecdsa"
+]);
+
+/** 文本中的敏感令牌脱敏模式 */
+const TEXT_MASK_PATTERNS = [
+  /\bsk-[A-Za-z0-9_\-]{6,}/g,                 // sk-xxxx
+  /\{\{SECRET_[A-Za-z0-9_\-]*\}\}[^\s}]*/g, // {{SECRET_xxx}}（凭据型注入令牌）
+  /\bgho_[A-Za-z0-9_\-]+/g,                   // gho_...
+  /\bBearer\s+[A-Za-z0-9._\-+/=]+/gi         // Bearer ...
+];
+
+const MASK = "[REDACTED]";
+
+/** 默认成员超时（毫秒） */
+const DEFAULT_MEMBER_TIMEOUT_MS = 120000;
+
+// ---------------------------------------------------------------------------
+// 脱敏 / 文件拦截
+// ---------------------------------------------------------------------------
+
+/**
+ * 对文本做敏感令牌掩码脱敏：
+ * - sk-...
+ * - gho_...
+ * - Bearer xxx
+ * 幂等：已脱敏文本不会再变化。
+ * @param {string} text
+ * @returns {string}
+ */
+export function sanitizeContextText(text) {
+  if (text === null || text === undefined) return "";
+  let out = String(text);
+  for (const re of TEXT_MASK_PATTERNS) {
+    out = out.replace(re, (m) => (m.includes(MASK) ? m : MASK));
+  }
+  return out;
+}
+
+/**
+ * 判断给定文件路径是否属于隐私/凭据类文件，应被上下文加载拦截。
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+export function isBlockedContextFile(filePath) {
+  if (!filePath || typeof filePath !== "string") return true; // 无法判定即视为敏感
+  const normalized = filePath.replace(/\\/g, "/");
+  const base = normalized.split("/").filter(Boolean).pop() || "";
+  if (!base) return true;
+  if (BLOCKED_FILE_NAMES.has(base.toLowerCase())) return true;
+  for (const re of BLOCKED_FILE_PATTERNS) {
+    if (re.test(base)) return true;
+    // secret/credential 可能出现在目录名中：如 configs/secret-backup.txt
+    if (re.source === "secret" || re.source === "credential") {
+      const asRegex = new RegExp(re.source, "i");
+      if (asRegex.test(normalized)) return true;
+    }
+  }
+  // 兜底：整段路径含 .env / secret / credential 词根
+  if (/(^|[\\/])(\.env|secret|credential)([\\/.]|$)/i.test(normalized)) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// 只读上下文加载
+// ---------------------------------------------------------------------------
+
+/**
+ * 把 ref 解析为绝对路径（带路径穿越检查）。
+ * @returns {string|null} 失败返回 null
+ */
+function resolveContextPath(ref, workspacePath) {
+  const raw = typeof ref === "string" ? ref : String(ref?.path || ref?.file || "");
+  if (!raw) return null;
+  const ws = workspacePath || process.cwd();
+  const abs = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(ws, raw);
+  // 限制在 workspace 内（避免逃逸到任意盘符）
+  const wsAbs = path.resolve(ws);
+  const rel = path.relative(wsAbs, abs);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return abs;
+}
+
+/**
+ * 只读加载 warroom 挂载的文件摘要或 .agy/rules/rules.json。
+ * - 逐个 ref：敏感文件拦截（isBlockedContextFile）→ 路径安全检查 → 读取 → 截断 → 脱敏。
+ * - 默认若无 ref 且 workspace 存在 .agy/rules/rules.json，则加载它。
+ * @param {Array<string|{path:string}>} contextRefs
+ * @param {string} workspacePath
+ * @param {number} maxChars 单文件截断上限
+ * @returns {{ text: string, files: Array<{path,status,chars,masked}>, blocked: string[] }}
+ */
+export function loadReadOnlyContext(contextRefs, workspacePath, maxChars = DEFAULT_CONTEXT_MAX_CHARS) {
+  const limit = Math.max(0, Number(maxChars) || DEFAULT_CONTEXT_MAX_CHARS);
+  const files = [];
+  const blocked = [];
+  let refs = Array.isArray(contextRefs) ? contextRefs : [];
+  if (refs.length === 0) {
+    const defaultRules = path.join(workspacePath || process.cwd(), ".agy", "rules", "rules.json");
+    if (fs.existsSync(defaultRules)) refs = [defaultRules];
+  }
+  const parts = [];
+  for (const ref of refs) {
+    const abs = resolveContextPath(ref, workspacePath);
+    if (!abs) {
+      blocked.push(String(ref));
+      files.push({ path: String(ref), status: "rejected", chars: 0, masked: true });
+      continue;
+    }
+    if (isBlockedContextFile(abs)) {
+      blocked.push(abs);
+      files.push({ path: abs, status: "blocked", chars: 0, masked: true });
+      continue;
+    }
+    let stat = null;
+    try {
+      stat = fs.statSync(abs);
+    } catch {
+      files.push({ path: abs, status: "missing", chars: 0, masked: false });
+      continue;
+    }
+    if (stat.isDirectory()) {
+      files.push({ path: abs, status: "directory", chars: 0, masked: false });
+      continue;
+    }
+    let content = "";
+    try {
+      content = fs.readFileSync(abs, "utf8");
+    } catch {
+      files.push({ path: abs, status: "unreadable", chars: 0, masked: false });
+      continue;
+    }
+    const truncated = content.length > limit ? content.slice(0, limit) + "\n…[truncated]" : content;
+    const masked = sanitizeContextText(truncated);
+    files.push({ path: abs, status: "loaded", chars: masked.length, masked: masked !== truncated });
+    parts.push(`----- ${path.basename(abs)} -----\n${masked}`);
+  }
+  const text = parts.join("\n\n");
+  return { text, files, blocked };
+}
+
+// ---------------------------------------------------------------------------
+// 0-LLM 发言调度器
+// ---------------------------------------------------------------------------
+
+function isSpeakerEligible(m) {
+  if (!m) return false;
+  if (m.muted === true) return false;
+  if (m.disabled === true) return false;
+  if (m.role === "chair" || m.isChair === true) return false; // chair 由 summarize 承担
+  return true;
+}
+
+function normalizeMentions(mentions) {
+  if (!mentions) return [];
+  const arr = Array.isArray(mentions) ? mentions : [mentions];
+  return arr
+    .map((x) => {
+      if (typeof x === "string") return x.replace(/^@/, "").toLowerCase();
+      const id = x?.memberId || x?.id || x?.displayName || x?.name || "";
+      return String(id).replace(/^@/, "").toLowerCase();
+    })
+    .filter(Boolean);
+}
+
+/** 提取近 N 条消息的关键词（简单中文友好分词 + 小写化） */
+function extractKeywords(messages, recentCount = 8) {
+  const corpus = (Array.isArray(messages) ? messages : [])
+    .slice(-recentCount)
+    .map((m) => String(m?.content || m?.text || ""))
+    .join(" ");
+  if (!corpus) return [];
+  const en = corpus.toLowerCase().match(/[a-z][a-z0-9_+#.\-]{1,}/g) || [];
+  const zhRuns = corpus.match(/[\u4e00-\u9fff]{2,}/g) || [];
+  const zh = [];
+  for (const run of zhRuns) {
+    zh.push(run);
+    // 中文连续段额外切出 2 字滑动窗口，便于与成员简介做本地相关度匹配
+    for (let i = 0; i + 2 <= run.length; i++) zh.push(run.slice(i, i + 2));
+  }
+  const stop = new Set([
+    "the", "and", "for", "that", "this", "with", "you", "are", "not", "but", "have",
+    "from", "was", "were", "has", "can", "will", "would", "should", "there", "their",
+    "关于", "我们", "你们", "他们", "可以", "一个", "这个", "那个", "如果", "就是", "还是", "然后", "什么"
+  ]);
+  const all = [...en, ...zh].map((w) => w.trim()).filter((w) => w && !stop.has(w));
+  const freq = new Map();
+  for (const w of all) freq.set(w, (freq.get(w) || 0) + 1);
+  return [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([w]) => w);
+}
+
+function memberSearchBlob(member, personaStore) {
+  const parts = [
+    member?.displayName || member?.name || "",
+    member?.expertSnapshot || member?.expert || "",
+    member?.intro || member?.title || "",
+  ];
+  const persona = personaStore?.get?.(member?.personaId) || personaStore?.[member?.personaId];
+  if (persona) {
+    parts.push(String(persona?.name?.zh || persona?.name?.en || ""));
+    parts.push(String(persona?.tagline?.zh || persona?.tagline?.en || ""));
+    parts.push(String(persona?.prompt || ""));
+    parts.push(Array.isArray(persona?.traits) ? persona.traits.join(" ") : "");
+  } else if (member?.persona) {
+    const p = member.persona;
+    parts.push(String(p?.name?.zh || p?.name?.en || ""));
+    parts.push(String(p?.tagline?.zh || p?.tagline?.en || ""));
+    parts.push(String(p?.prompt || ""));
+  }
+  return parts.filter(Boolean).join(" ").toLowerCase();
+}
+
+/**
+ * 0-LLM 发言调度器（无任何 LLM 调用）。
+ * @param {object} room 房间对象（含 rules / speakerPolicy 等）
+ * @param {Array} messages 已有消息（用于关键词打分）
+ * @param {{mentions?:Array, isBlindRound1?:boolean, personaStore?:object}} opts
+ * @returns {Array} 被选中发言的成员对象列表
+ */
+export function selectSpeakers(room, messages, { mentions, isBlindRound1, personaStore } = {}) {
+  const members = Array.isArray(room?.members) ? room.members.filter(Boolean) : [];
+  if (members.length === 0) return [];
+  const rules = room?.rules || {};
+  const mentionSet = normalizeMentions(mentions);
+
+  // 1) @mentions 优先：被点名的未静音成员
+  if (mentionSet.length > 0) {
+    const hit = members.filter((m) => {
+      if (!isSpeakerEligible(m)) return false;
+      const ids = [
+        String(m.id || "").toLowerCase(),
+        String(m.memberId || "").toLowerCase(),
+        String(m.displayName || m.name || "").toLowerCase(),
+      ];
+      return ids.some((id) => mentionSet.includes(id));
+    });
+    if (hit.length > 0) return hit;
+    // 点名全部落空（点名了 chair 或静音成员）→ 继续走后续策略
+  }
+
+  // 2) 首轮盲答：所有非 chair 未静音成员并发
+  if (isBlindRound1 === true) {
+    return members.filter(isSpeakerEligible);
+  }
+
+  const policy = String(rules.speakerPolicy || room?.speakerPolicy || "round_robin");
+
+  // 3) local_relevance：本地关键词打分，最多 2 位，保底 1 位
+  if (policy === "local_relevance") {
+    const keywords = extractKeywords(messages);
+    const scored = members
+      .filter(isSpeakerEligible)
+      .map((m) => {
+        const blob = memberSearchBlob(m, personaStore);
+        let score = 0;
+        for (const kw of keywords) {
+          if (blob.includes(kw)) score += 1 + Math.min(2, kw.length / 4);
+        }
+        return { m, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    const positive = scored.filter((s) => s.score > 0);
+    const pool = positive.length > 0 ? positive : scored; // 保底：全员 0 分时仍取第一位
+    return pool.slice(0, 2).map((s) => s.m);
+  }
+
+  // 4) round_robin：按房间内最近一次 AI 发言者轮换
+  const eligible = members.filter(isSpeakerEligible);
+  if (eligible.length === 0) return [];
+  const lastSpeakerId = findLastSpeakerId(messages);
+  let startIdx = 0;
+  if (lastSpeakerId) {
+    const idx = eligible.findIndex((m) => String(m.id) === String(lastSpeakerId));
+    if (idx >= 0) startIdx = (idx + 1) % eligible.length;
+  }
+  return [eligible[startIdx]];
+}
+
+function findLastSpeakerId(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if ((m?.role === "assistant" || m?.role === "member" || m?.speaker === true) && m?.memberId) {
+      return String(m.memberId);
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// 异构模型分配
+// ---------------------------------------------------------------------------
+
+/**
+ * 从已启用渠道 / 模型中尽量为不同成员分配不同模型（渠道+模型组合去重，不足时轮转复用）。
+ * @param {Array} members
+ * @param {object} orchStore OrchestratorStore（可用 getPublicConfig / getProviderWithSecret）
+ * @returns {Array} 新的成员数组（含 modelBinding），原地未定义 id 时自动补 id。
+ */
+export function autoAssignHeterogeneousModels(members, orchStore) {
+  const list = (Array.isArray(members) ? members : []).filter(Boolean).map((m, i) => ({
+    ...m,
+    id: m.id || m.memberId || `member_${i + 1}`
+  }));
+  if (list.length === 0) return list;
+
+  let providers = [];
+  try {
+    const cfg = orchStore?.getPublicConfig?.();
+    providers = (cfg?.providers || []).filter((p) => p && p.enabled !== false);
+  } catch {
+    providers = [];
+  }
+  if (providers.length === 0) return list;
+
+  // 候选池：渠道 × 模型（模型缺省取 defaultModel）
+  const candidates = [];
+  for (const p of providers) {
+    const models = Array.isArray(p.models) && p.models.length > 0 ? p.models : [p.defaultModel].filter(Boolean);
+    for (const model of models) {
+      if (model) candidates.push({ providerId: p.id, model: String(model), stabilityTier: p.stabilityTier || "standard" });
+    }
+  }
+  if (candidates.length === 0) return list;
+
+  // 稳定渠道优先、同渠道内不重复选同一模型
+  candidates.sort((a, b) => {
+    const rank = { high: 0, standard: 1, low: 2 };
+    return (rank[a.stabilityTier] ?? 1) - (rank[b.stabilityTier] ?? 1);
+  });
+
+  const used = new Set();
+  const result = [];
+  for (const member of list) {
+    let pick = candidates.find((c) => !used.has(`${c.providerId}::${c.model}`));
+    if (!pick) pick = candidates[0]; // 候选耗尽则轮转复用第一个
+    used.add(`${pick.providerId}::${pick.model}`);
+    result.push({
+      ...member,
+      modelBinding: {
+        providerId: pick.providerId,
+        model: pick.model,
+        fallbackProviderId: findFallback(pick, candidates, used)?.providerId || "",
+        fallbackModel: findFallback(pick, candidates, used)?.model || ""
+      }
+    });
+  }
+  return result;
+}
+
+function findFallback(primary, candidates, used) {
+  // 备选优先取不同渠道（真容灾），再退到同渠道不同模型
+  const alt =
+    candidates.find((c) => c.providerId !== primary.providerId && !used.has(`${c.providerId}::${c.model}`)) ||
+    candidates.find((c) => c.providerId === primary.providerId && c.model !== primary.model);
+  return alt || null;
+}
+
+// ---------------------------------------------------------------------------
+// 内置降级存储（当 core/chatroom-store.mjs 不可用时）
+// ---------------------------------------------------------------------------
+
+const MODE_PRESETS = {
+  casual: { rules: { blindRound1: false, antiSycophancy: false, allowPass: true, speakerPolicy: "round_robin", maxRounds: 8, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "direct" },
+  debate: { rules: { blindRound1: true, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 6, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "offload" },
+  warroom: { rules: { blindRound1: true, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 10, memberTimeoutMs: 90000 }, billingMode: "offload" },
+  brainstorm: { rules: { blindRound1: false, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 12, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "direct" }
+};
+
+class FallbackStore {
+  constructor(dataDir) {
+    this.dataDir = dataDir || path.join(os.tmpdir(), "chatroom-engine-fallback-" + Date.now());
+    fs.mkdirSync(path.join(this.dataDir, "rooms"), { recursive: true });
+    this._rooms = new Map();
+    this._messages = new Map();
+    this._summaries = new Map();
+  }
+  getRoom(roomId) { return this._rooms.get(roomId) || null; }
+  updateRoomMeta(roomId, fn) {
+    const room = this._rooms.get(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const next = fn({ ...room });
+    this._rooms.set(roomId, next);
+    return next;
+  }
+  listMessages(roomId) { return this._messages.get(roomId) || []; }
+  appendMessage(roomId, msg) {
+    const arr = this._messages.get(roomId) || [];
+    const record = { id: msg.id || `msg_${Date.now()}_${arr.length}`, createdAt: Date.now(), ...msg };
+    arr.push(record);
+    this._messages.set(roomId, arr);
+    return record;
+  }
+  truncateMessagesFrom(roomId, msgId) {
+    const arr = this._messages.get(roomId) || [];
+    const idx = arr.findIndex((m) => m.id === msgId);
+    if (idx >= 0) this._messages.set(roomId, arr.slice(0, idx));
+    return this.listMessages(roomId);
+  }
+  listSummaries(roomId) { return this._summaries.get(roomId) || []; }
+  appendSummary(roomId, summary) {
+    const arr = this._summaries.get(roomId) || [];
+    arr.push({ id: `sum_${Date.now()}_${arr.length}`, createdAt: Date.now(), ...summary });
+    this._summaries.set(roomId, arr);
+    return arr[arr.length - 1];
+  }
+  createRoom(input) {
+    const roomId = input.id || `room_${Date.now()}`;
+    const mode = input.mode || "casual";
+    const preset = MODE_PRESETS[mode] || MODE_PRESETS.casual;
+    const room = {
+      id: roomId,
+      title: input.title || "Fallback Room",
+      mode,
+      rules: { ...preset.rules, ...(input.rules || {}) },
+      billingMode: preset.billingMode,
+      members: input.members || [],
+      contextRefs: input.contextRefs || [],
+      workspacePath: input.workspacePath || process.cwd(),
+      state: { round: 0, status: "idle", turnSeq: 0 },
+      createdAt: Date.now()
+    };
+    this._rooms.set(roomId, room);
+    return room;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ChatroomEngine
+// ---------------------------------------------------------------------------
+
+/**
+ * 讨论引擎。构造参数：
+ * @param {object} opts
+ * @param {object} opts.store ChatroomStore（缺省时自动启用 FallbackStore）
+ * @param {object|null} opts.orchStore OrchestratorStore（渠道配置 / 预算熔断）
+ * @param {Function|null} opts.callLlm 自定义 LLM 调用器（单测注入 mock）；
+ *   签名 ({ provider, model, messages, temperature, maxTokens, signal }) => Promise<{content, usage}>
+ */
+export class ChatroomEngine {
+  constructor({ store, orchStore, callLlm } = {}) {
+    this.store = store || new FallbackStore();
+    this.orchStore = orchStore || null;
+    this.callLlm = callLlm || null;
+    this._listeners = new Map();   // roomId -> Set<listener>
+    this._eventLog = new Map();   // roomId -> Array<event>（快照回放）
+    this._eventLogLimit = 500;
+    this._abortControllers = new Map(); // roomId -> AbortController
+    this._runningTurns = new Map();     // roomId -> Promise
+    this._personaCache = null;
+  }
+
+  // ---------------- 事件订阅与快照 ----------------
+
+  subscribeEvents(roomId, listener) {
+    if (typeof listener !== "function") return () => {};
+    if (!this._listeners.has(roomId)) this._listeners.set(roomId, new Set());
+    this._listeners.get(roomId).add(listener);
+    return () => this._listeners.get(roomId)?.delete(listener);
+  }
+
+  _emit(roomId, event) {
+    const payload = { roomId, at: Date.now(), ...event };
+    const log = this._eventLog.get(roomId) || [];
+    log.push(payload);
+    if (log.length > this._eventLogLimit) log.splice(0, log.length - this._eventLogLimit);
+    this._eventLog.set(roomId, log);
+    const set = this._listeners.get(roomId);
+    if (set) {
+      for (const fn of set) {
+        try { fn(payload); } catch { /* listener 异常不影响主流程 */ }
+      }
+    }
+  }
+
+  /** 断线重连快照回放：返回该房间近期事件 + 当前消息列表 */
+  getActiveSnapshot(roomId) {
+    const room = this.store.getRoom(roomId);
+    return {
+      roomId,
+      room: room ? { ...room } : null,
+      messages: this.store.listMessages(roomId),
+      events: (this._eventLog.get(roomId) || []).slice(),
+      running: this._runningTurns.has(roomId),
+      abortedAt: this._abortControllers.get(roomId)?.signal.aborted ? Date.now() : null
+    };
+  }
+
+  // ---------------- 急停 ----------------
+
+  abortRoom(roomId) {
+    const ctrl = this._abortControllers.get(roomId);
+    if (ctrl && !ctrl.signal.aborted) {
+      ctrl.abort(new Error("room aborted by user"));
+      this._emit(roomId, { type: "aborted", reason: "user" });
+    }
+    return { roomId, aborted: Boolean(ctrl) };
+  }
+
+  abortAllRooms() {
+    const ids = [...this._abortControllers.keys()];
+    for (const id of ids) this.abortRoom(id);
+    return { aborted: ids };
+  }
+
+  // ---------------- LLM 调用（含 fallback 容灾） ----------------
+
+  async _invokeMember(room, member, messages, controller) {
+    const timeoutMs = Math.max(1000, Number(room?.rules?.memberTimeoutMs) || DEFAULT_MEMBER_TIMEOUT_MS);
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    // 组合信号：房间级急停或成员超时，任一触发即中断
+    const onTimeout = () => controller?.abort(new Error("member timeout"));
+    timeoutSignal.addEventListener("abort", onTimeout, { once: true });
+    const signal = controller ? AbortSignal.any([controller.signal, timeoutSignal]) : timeoutSignal;
+
+    const binding = member?.modelBinding || {};
+    const primary = {
+      providerId: binding.providerId || "",
+      model: binding.model || ""
+    };
+    const fallback = {
+      providerId: binding.fallbackProviderId || "",
+      model: binding.fallbackModel || ""
+    };
+    const attempts = [primary, fallback].filter((a) => a.providerId || a.model);
+    let lastErr = null;
+    for (const attempt of attempts) {
+      try {
+        return await this._callProvider(room, member, attempt, messages, signal);
+      } catch (err) {
+        if (signal.aborted && !timeoutSignal.aborted) throw err; // 房间级急停：立即终止，不再容灾
+        lastErr = err;
+        this._emit(room.id, {
+          type: "member_fallback",
+          memberId: member?.id,
+          from: `${primary.providerId}/${primary.model}`,
+          to: `${attempt.providerId}/${attempt.model}`,
+          error: String(err?.message || err)
+        });
+      }
+    }
+    throw lastErr || new Error("no provider available");
+  }
+
+  async _callProvider(room, member, attempt, messages, signal) {
+    const temperature = Number(member?.persona?.traits?.temperature ?? member?.temperature ?? 0.8) || 0.8;
+    const maxTokens = Math.max(256, Number(room?.rules?.maxTokensPerRoom) || 2048);
+    if (typeof this.callLlm === "function") {
+      const res = await this.callLlm({
+        providerId: attempt.providerId,
+        model: attempt.model,
+        memberId: member?.id,
+        messages,
+        temperature,
+        maxTokens,
+        signal
+      });
+      const content = String(res?.content ?? res?.text ?? "");
+      return { content, usage: res?.usage || { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
+    }
+    if (!this.orchStore) throw new Error("未提供 orchStore 或 callLlm，无法调用 LLM");
+    const provider = this.orchStore.getProviderWithSecret(attempt.providerId);
+    if (!provider) throw new Error(`未找到渠道：${attempt.providerId}`);
+    const result = await callSingleProvider({
+      provider,
+      model: attempt.model || provider.defaultModel,
+      messages,
+      temperature,
+      maxTokens,
+      signal
+    });
+    return {
+      content: String(result?.content ?? ""),
+      usage: result?.usage || { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    };
+  }
+
+  // ---------------- 消息构造 ----------------
+
+  _personaOf(member) {
+    return member?.persona || this._personaCache?.get?.(member?.personaId) || null;
+  }
+
+  _buildSystemPrompt(room, member, contextText, antiSycophancy, blind) {
+    const persona = this._personaOf(member);
+    const lines = [];
+    lines.push(`你是多人格讨论室「${room?.title || room?.id}」中的成员。`);
+    if (member?.displayName) lines.push(`你的名字：${member.displayName}。`);
+    if (member?.expertSnapshot) lines.push(`你的专业定位：${member.expertSnapshot}`);
+    if (persona) {
+      const pname = persona?.name?.zh || persona?.name?.en || "";
+      if (pname) lines.push(`你的人格卡：${pname}`);
+      const tag = persona?.tagline?.zh || persona?.tagline?.en || "";
+      if (tag) lines.push(tag);
+      if (persona?.prompt) lines.push(persona.prompt);
+    }
+    if (blind) lines.push("本轮为盲答：你看不到其他成员本轮流内的回答，独立作答，不要等待他人。");
+    if (antiSycophancy) lines.push("防附和模式：请给出独立判断，禁止无脑附和他人观点；有不同意见必须明确说出。");
+    lines.push('若无话可说或同意收敛，可只回复 [PASS]。');
+    if (contextText) lines.push(`\n[只读上下文（已脱敏）]\n${contextText}`);
+    return lines.join("\n");
+  }
+
+  _buildChatMessages(room, messages, member, { blind, contextText }) {
+    const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind);
+    const visible = [];
+    for (const m of messages) {
+      if (blind && m?.visibility === "blind" && m?.memberId && String(m.memberId) !== String(member?.id)) {
+        continue; // 同轮盲答互不可见
+      }
+      visible.push(m);
+    }
+    const chat = visible.slice(-30).map((m) => ({
+      role: m.role === "user" ? "user" : "assistant",
+      content: String(m.content || "")
+    }));
+    return [{ role: "system", content: sys }, ...chat];
+  }
+
+  _extractPassStatus(content) {
+    const text = String(content || "").trim();
+    return text === "[PASS]" || /^(\[[^\]]*\]\s*)*[\s\n]*\[PASS\][\s\n]*$/i.test(text);
+  }
+
+  _usageOf(result) {
+    const u = result?.usage || {};
+    return {
+      promptTokens: Math.max(0, Math.floor(Number(u.promptTokens) || 0)),
+      completionTokens: Math.max(0, Math.floor(Number(u.completionTokens) || 0)),
+      totalTokens: Math.max(0, Math.floor(Number(u.totalTokens) || 0)) ||
+        (Math.max(0, Math.floor(Number(u.promptTokens) || 0)) + Math.max(0, Math.floor(Number(u.completionTokens) || 0)))
+    };
+  }
+
+  // ---------------- 用户回合 ----------------
+
+  async runUserTurn(roomId, { content, mentions, replyTo } = {}) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+
+    // 预算熔断检查
+    if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
+      const guard = this.orchStore.checkBudgetGuard();
+      if (guard?.open) {
+        this._emit(roomId, { type: "budget_blocked", reason: guard.reason });
+        throw new Error(`预算熔断开启，拒绝执行本回合：${guard.reason}`);
+      }
+    }
+
+    const pending = this._runningTurns.get(roomId);
+    if (pending) return pending; // 同房间回合串行
+
+    const promise = this._runUserTurnInner(roomId, { content, mentions, replyTo });
+    this._runningTurns.set(roomId, promise.finally(() => this._runningTurns.delete(roomId)));
+    return this._runningTurns.get(roomId);
+  }
+
+  async _runUserTurnInner(roomId, { content, mentions, replyTo }) {
+    const room = this.store.getRoom(roomId);
+    const turnSeq = (room?.state?.turnSeq || 0) + 1;
+
+    // 追加用户消息
+    const userMsg = this.store.appendMessage(roomId, {
+      role: "user",
+      content: sanitizeContextText(String(content || "")),
+      mentions: normalizeMentions(mentions),
+      replyTo: replyTo || null,
+      turn: turnSeq,
+      createdAt: Date.now()
+    });
+    this._emit(roomId, { type: "user_message", message: userMsg });
+
+    const controller = new AbortController();
+    this._abortControllers.set(roomId, controller);
+
+    const blindRound1 = room?.rules?.blindRound1 === true && (room?.state?.round || 0) === 0;
+    try {
+      const result = await this._executeRound(roomId, {
+        turnSeq,
+        blind: blindRound1,
+        mentions,
+        contextRefs: room?.contextRefs,
+        workspacePath: room?.workspacePath
+      });
+      return result;
+    } finally {
+      this._abortControllers.delete(roomId);
+    }
+  }
+
+  // ---------------- 下一轮 ----------------
+
+  async runNextRound(roomId) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
+      const guard = this.orchStore.checkBudgetGuard();
+      if (guard?.open) throw new Error(`预算熔断开启：${guard.reason}`);
+    }
+    const pending = this._runningTurns.get(roomId);
+    if (pending) return pending;
+
+    const turnSeq = (room?.state?.turnSeq || 0) + 1;
+    const promise = this._executeRound(roomId, {
+      turnSeq,
+      blind: false,
+      mentions: [],
+      contextRefs: room?.contextRefs,
+      workspacePath: room?.workspacePath
+    });
+    this._runningTurns.set(roomId, promise.finally(() => this._runningTurns.delete(roomId)));
+    return promise;
+  }
+
+  // ---------------- 单轮执行核心 ----------------
+
+  async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath }) {
+    const room = this.store.getRoom(roomId);
+    const round = (room?.state?.round || 0) + 1;
+    const messages = this.store.listMessages(roomId);
+
+    const ctx = loadReadOnlyContext(contextRefs, workspacePath || room?.workspacePath);
+    if (ctx.blocked.length > 0) {
+      this._emit(roomId, { type: "context_blocked", blocked: ctx.blocked });
+    }
+
+    const speakers = selectSpeakers(room, messages, { mentions, isBlindRound1: blind === true });
+    this._emit(roomId, { type: "round_started", round, blind, speakers: speakers.map((s) => s.id) });
+    if (speakers.length === 0) {
+      this._storeRoomState(roomId, round, "idle", turnSeq);
+      return { round, speakers: [], messages: this.store.listMessages(roomId), converged: false };
+    }
+
+    const controller = this._abortControllers.get(roomId) || new AbortController();
+    this._abortControllers.set(roomId, controller);
+
+    const results = [];
+    const errors = [];
+    const concurrency = blind ? 4 : 2; // 盲答并发更激进
+    const queue = [...speakers];
+    const worker = async () => {
+      while (queue.length > 0 && !controller.signal.aborted) {
+        const member = queue.shift();
+        try {
+          const chatMessages = this._buildChatMessages(room, messages, member, { blind, contextText: ctx.text });
+          const started = Date.now();
+          const res = await this._invokeMember(room, member, chatMessages, controller);
+          const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
+          const record = this.store.appendMessage(roomId, {
+            role: "assistant",
+            memberId: member.id,
+            memberName: member.displayName || member.name || "",
+            content: sanitizeContextText(res.content),
+            status: passed ? "passed" : "ok",
+            visibility: blind ? "blind" : "public",
+            round,
+            turn: turnSeq,
+            model: member.modelBinding?.model || "",
+            providerId: member.modelBinding?.providerId || "",
+            latencyMs: Date.now() - started,
+            usage: this._usageOf(res),
+            createdAt: Date.now()
+          });
+          results.push(record);
+          this._emit(roomId, { type: "member_message", message: record });
+          // 按 billingMode 记录用量
+          this._recordUsage(roomId, member, res, record.status);
+        } catch (err) {
+          const aborted = controller.signal.aborted;
+          errors.push({ memberId: member.id, error: String(err?.message || err), aborted });
+          this._emit(roomId, {
+            type: aborted ? "member_aborted" : "member_error",
+            memberId: member.id,
+            error: String(err?.message || err)
+          });
+          if (aborted) break;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, speakers.length) }, worker));
+
+    // 盲答统一 reveal：本轮流全部完成后把 blind 消息升级为 public
+    if (blind) {
+      const revealed = this._revealBlindMessages(roomId, turnSeq);
+      this._emit(roomId, { type: "blind_revealed", count: revealed });
+    }
+
+    // 收敛检测：本轮全员 [PASS]（且没有错误）
+    const roundMessages = this.store.listMessages(roomId).filter((m) => m.round === round && m.role === "assistant");
+    const allPassed = roundMessages.length > 0 && roundMessages.every((m) => m.status === "passed");
+    const converged = allPassed && errors.length === 0;
+
+    this._storeRoomState(roomId, round, controller.signal.aborted ? "aborted" : (converged ? "converged" : "discussing"), turnSeq);
+
+    if (converged) {
+      this._emit(roomId, { type: "converged", round });
+    }
+    if (controller.signal.aborted) {
+      this._emit(roomId, { type: "round_aborted", round });
+    }
+
+    return {
+      round,
+      speakers: speakers.map((s) => s.id),
+      messages: this.store.listMessages(roomId),
+      converged,
+      aborted: controller.signal.aborted,
+      errors
+    };
+  }
+
+  _revealBlindMessages(roomId, turnSeq) {
+    const all = this.store.listMessages(roomId);
+    let count = 0;
+    for (const m of all) {
+      if (m?.visibility === "blind" && m?.turn === turnSeq) {
+        this.store.truncateMessagesFrom(roomId, m.id);
+        this.store.appendMessage(roomId, { ...m, visibility: "public" });
+        count++;
+      }
+    }
+    return count;
+  }
+
+  _storeRoomState(roomId, round, status, turnSeq) {
+    try {
+      this.store.updateRoomMeta(roomId, (room) => ({
+        ...room,
+        state: { ...(room.state || {}), round, status, turnSeq }
+      }));
+    } catch { /* 状态写入失败不阻塞主流程 */ }
+  }
+
+  _recordUsage(roomId, member, res, status) {
+    try {
+      const billingMode = this.store.getRoom(roomId)?.billingMode || "direct";
+      const usage = this._usageOf(res);
+      this._emit(roomId, {
+        type: "usage",
+        billingMode,
+        memberId: member?.id,
+        providerId: member?.modelBinding?.providerId || "",
+        model: member?.modelBinding?.model || "",
+        status,
+        usage
+      });
+      if (billingMode === "offload" && this.orchStore && typeof this.orchStore.recordBudgetSample === "function") {
+        this.orchStore.recordBudgetSample({ tokens: usage.totalTokens, failed: status === "error" });
+      }
+    } catch { /* 用量记录失败不阻塞 */ }
+  }
+
+  // ---------------- 单条重说 ----------------
+
+  async regenerateMessage(roomId, msgId, { providerId, model } = {}) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const messages = this.store.listMessages(roomId);
+    const target = messages.find((m) => m.id === msgId);
+    if (!target) throw new Error(`未找到消息：${msgId}`);
+
+    const member = room.members?.find((m) => String(m.id) === String(target.memberId)) || null;
+    const binding = member?.modelBinding || {};
+    const attempt = {
+      providerId: providerId || binding.providerId || binding.fallbackProviderId || "",
+      model: model || binding.model || binding.fallbackModel || ""
+    };
+
+    const context = messages.filter((m) => m.id !== msgId);
+    const chatMessages = this._buildChatMessages(room, context, member || { id: target.memberId }, { blind: false, contextText: "" });
+    const res = await this._callProvider(room, member, attempt, chatMessages, null);
+
+    const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
+    this.store.truncateMessagesFrom(roomId, msgId);
+    const record = this.store.appendMessage(roomId, {
+      ...target,
+      id: target.id,
+      role: "assistant",
+      memberId: target.memberId,
+      memberName: target.memberName,
+      content: sanitizeContextText(res.content),
+      status: passed ? "passed" : "regenerated",
+      visibility: "public",
+      round: target.round,
+      turn: target.turn,
+      model: attempt.model,
+      providerId: attempt.providerId,
+      usage: this._usageOf(res),
+      regeneratedAt: Date.now(),
+      createdAt: Date.now()
+    });
+    this._emit(roomId, { type: "message_regenerated", message: record });
+    return record;
+  }
+
+  // ---------------- 结构化纪要 ----------------
+
+  async summarizeRoom(roomId, { chairMemberId } = {}) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const messages = this.store.listMessages(roomId);
+    if (messages.length === 0) throw new Error("房间暂无消息，无法总结");
+
+    const chair =
+      room.members?.find((m) => String(m.id) === String(chairMemberId)) ||
+      room.members?.find((m) => m.role === "chair" || m.isChair === true) ||
+      room.members?.find((m) => m.id) || null;
+
+    const transcript = messages
+      .map((m) => `[${m.role === "user" ? "用户" : (m.memberName || m.memberId || "成员")}] ${String(m.content || "").replace(/\s+/g, " ").slice(0, 400)}`)
+      .join("\n");
+
+    const system = [
+      "你是讨论室主席，负责输出结构化会议纪要。",
+      "必须只输出一个 JSON 对象，字段如下：",
+      "tldr (string) 一句话结论；",
+      "consensus (array of string) 已达成共识；",
+      "disagreements (array of string) 尚存分歧；",
+      "actionItems (array of {owner,action}) 行动项；",
+      "ruleCandidates (array of string) 可沉淀为避坑规则的建议。"
+    ].join("\n");
+
+    const attempt = {
+      providerId: chair?.modelBinding?.providerId || "",
+      model: chair?.modelBinding?.model || ""
+    };
+    const res = await this._callProvider(room, chair, attempt, [
+      { role: "system", content: system },
+      { role: "user", content: `请总结以下讨论记录：\n\n${transcript}` }
+    ], null);
+
+    const summary = this._parseSummary(res.content, messages);
+    const saved = this.store.appendSummary(roomId, {
+      ...summary,
+      roomId,
+      chairMemberId: chair?.id || null,
+      round: room?.state?.round || 0,
+      createdAt: Date.now()
+    });
+    this._emit(roomId, { type: "summary_created", summaryId: saved.id });
+    return saved;
+  }
+
+  _parseSummary(content, messages) {
+    let parsed = null;
+    const text = String(content || "");
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      try { parsed = JSON.parse(jsonMatch[0]); } catch { parsed = null; }
+    }
+    if (!parsed) parsed = this._localSummary(messages);
+    const asArr = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))) : []);
+    const asActions = (v) => (Array.isArray(v)
+      ? v.map((x) => (x && typeof x === "object" ? { owner: String(x.owner || ""), action: String(x.action || x.text || JSON.stringify(x)) } : { owner: "", action: String(x) }))
+      : []);
+    return {
+      tldr: String(parsed.tldr || parsed.tlDr || "（无结论）").slice(0, 2000),
+      consensus: asArr(parsed.consensus),
+      disagreements: asArr(parsed.disagreements),
+      actionItems: asActions(parsed.actionItems),
+      ruleCandidates: asArr(parsed.ruleCandidates)
+    };
+  }
+
+  /** LLM 输出不可解析时的 0-LLM 兜底纪要 */
+  _localSummary(messages) {
+    const userMsgs = messages.filter((m) => m.role === "user");
+    const aiMsgs = messages.filter((m) => m.role === "assistant");
+    const passed = aiMsgs.filter((m) => m.status === "passed");
+    const tldr = userMsgs.length > 0
+      ? `围绕「${String(userMsgs[0].content || "").slice(0, 60)}」等 ${userMsgs.length} 个议题，共 ${aiMsgs.length} 条成员发言${passed.length > 0 ? `，其中 ${passed.length} 条 [PASS] 收敛` : ""}。`
+      : `共 ${aiMsgs.length} 条成员发言。`;
+    return {
+      tldr,
+      consensus: passed.length === aiMsgs.length && aiMsgs.length > 0
+        ? ["全员 [PASS]，讨论已收敛。"]
+        : [],
+      disagreements: aiMsgs.length > 1 ? ["各成员立场详见原文（自动兜底纪要，未启用 LLM 解析）。"] : [],
+      actionItems: [],
+      ruleCandidates: []
+    };
+  }
+}
+
+export default ChatroomEngine;
