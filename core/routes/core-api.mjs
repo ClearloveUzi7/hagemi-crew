@@ -119,13 +119,16 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         for (const [k, v] of store.entries()) traces.push({ traceId: k, nodes: v });
         { send(200, { traces, count: traces.length }); return true; }
       }
-      // POST /api/preset 闂?bus.activatePreset
+      // POST /api/preset — bus.activatePreset / deactivatePreset
       if (path === '/api/preset') {
         if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
         if (!bus) { send(503, { error: 'bus not injected' }); return true; }
         const body = await readBody(req);
-        const preset = body?.preset || body?.name;
-        if (!preset) { send(400, { error: 'preset required' }); return true; }
+        const preset = String(body?.preset ?? body?.name ?? '').trim();
+        if (!preset || preset === 'none' || preset === 'default' || body?.clear === true) {
+          const r = typeof bus.deactivatePreset === 'function' ? bus.deactivatePreset() : { ok: true };
+          { send(200, { ...r, ok: true, preset: '', cleared: true }); return true; }
+        }
         const r = bus.activatePreset(preset);
         { send(r.ok ? 200 : 400, r); return true; }
       }

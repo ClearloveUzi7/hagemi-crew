@@ -1,5 +1,5 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.6): /api/orbit*
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function createOrbitRoutes({ spaDir, orbitBase }) {

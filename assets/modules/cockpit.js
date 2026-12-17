@@ -294,25 +294,37 @@ const PRESET_DEFS = [
   { id: 'security-audit', label: '安全审计', tier: 'strong-reasoning', desc: '强制只读模式拦截写盘，仅保留安全与凭据红线规则' },
 ];
 
+let ACTIVE_PRESET_ID = '';
 function renderPresetTiles(activeId) {
+  ACTIVE_PRESET_ID = activeId || '';
   $('#preset-grid').innerHTML = PRESET_DEFS.map(p => `
-    <div class="preset-tile ${activeId === p.id ? 'active' : ''}" data-preset-id="${p.id}">
+    <div class="preset-tile ${ACTIVE_PRESET_ID === p.id ? 'active' : ''}" data-preset-id="${p.id}">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
         <b style="font-size:13px">${p.label}</b>
-        <span class="tag ${activeId === p.id ? 'ice' : ''}">${p.tier}</span>
+        <span class="tag ${ACTIVE_PRESET_ID === p.id ? 'ice' : ''}">${p.tier}</span>
       </div>
       <div class="muted">${p.desc}</div>
     </div>`).join('');
-  $$('[data-preset-id]').forEach(el => el.addEventListener('click', () => applyPreset(el.dataset.presetId)));
+  $$('[data-preset-id]').forEach(el => el.addEventListener('click', () => {
+    const pid = el.dataset.presetId;
+    applyPreset(ACTIVE_PRESET_ID === pid ? '' : pid);
+  }));
 }
 
 async function applyPreset(id) {
   try {
-    const r = await API.preset(id);
-    renderPresetTiles(id);
-    $('#hud-preset-select').value = id;
-    $('#preset-status').textContent = `已激活：${r.label || id}（裁切 ${r.cutRules ?? 0} 条规则 · 剩余 ${r.remainingRules ?? '-'} 条）`;
-    toast(`场景模式已切换：${r.label || id}（已自动裁剪 ${r.cutRules ?? 0} 条无关规则）`);
+    const r = await API.preset(id || '');
+    if (!id || r.cleared) {
+      renderPresetTiles('');
+      if ($('#hud-preset-select')) $('#hud-preset-select').value = '';
+      if ($('#preset-status')) $('#preset-status').textContent = '全量默认（未激活场景裁剪，保留全部规则）';
+      toast('已取消场景工作流模式，恢复全量默认规则');
+    } else {
+      renderPresetTiles(id);
+      if ($('#hud-preset-select')) $('#hud-preset-select').value = id;
+      if ($('#preset-status')) $('#preset-status').textContent = `已激活：${r.label || id}（裁切 ${r.cutRules ?? 0} 条规则 · 剩余 ${r.remainingRules ?? '-'} 条）`;
+      toast(`场景模式已切换：${r.label || id}（已自动裁剪 ${r.cutRules ?? 0} 条无关规则）`);
+    }
     await refreshHealth();
     loadRules();
   } catch (e) {
