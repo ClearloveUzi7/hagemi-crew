@@ -979,13 +979,25 @@ export class ChatroomEngine {
           : (Array.isArray(m.mentions) ? m.mentions : []);
         const tag = mNames.length ? `（@点名：${mNames.map((n) => "@" + n).join(" ")}）` : "";
         let attText = "";
+        const msgImages = [];
         if (Array.isArray(m.attachments) && m.attachments.length) {
-          attText = "\n" + m.attachments.map((a) => `[附件: ${a.name}]\n${String(a.content || "").slice(0, 6000)}`).join("\n\n");
+          const textAtts = [];
+          for (const a of m.attachments) {
+            if (a && a.type === "image" && typeof a.dataUrl === "string" && a.dataUrl.startsWith("data:image/")) {
+              if (msgImages.length < 3) msgImages.push({ name: a.name || "image.png", mimeType: a.mimeType || "image/png", dataUrl: a.dataUrl });
+              textAtts.push(`[图片附件: ${a.name || "image.png"}]`);
+            } else if (a) {
+              textAtts.push(`[附件: ${a.name}]\n${String(a.content || "").slice(0, 6000)}`);
+            }
+          }
+          if (textAtts.length) attText = "\n" + textAtts.join("\n\n");
         }
-        return {
+        const outMsg = {
           role: "user",
           content: `[${uName}]${tag}：${String(m.content || "")}${attText}`
         };
+        if (msgImages.length) outMsg.images = msgImages;
+        return outMsg;
       }
       const speakerName = m.memberName || m.senderName || m.memberId || "成员";
       const isSelf = m.memberId && String(m.memberId) === myId;
@@ -1081,13 +1093,25 @@ export class ChatroomEngine {
     }
     this._checkRoomBudget(room, roomId);
 
-    // 脱敏并清洗用户附件（拦截 .env / 私钥等敏感文件）
+    // 脱敏并清洗用户附件（支持多模态图片 dataUrl，拦截 .env / 私钥等敏感文件）
     const safeAttachments = [];
     for (const att of (Array.isArray(attachments) ? attachments.slice(0, 5) : [])) {
       const fname = String(att?.name || "file.txt").trim();
       if (isBlockedContextFile(fname)) continue;
+      if (att?.type === "image" && typeof att?.dataUrl === "string" && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(att.dataUrl)) {
+        if (att.dataUrl.length <= 2 * 1024 * 1024) {
+          safeAttachments.push({
+            type: "image",
+            name: fname,
+            mimeType: String(att.mimeType || "image/png"),
+            size: Number(att.size) || att.dataUrl.length,
+            dataUrl: att.dataUrl
+          });
+        }
+        continue;
+      }
       const body = sanitizeContextText(String(att?.content || "").slice(0, 20000));
-      safeAttachments.push({ name: fname, size: Number(att?.size) || body.length, content: body });
+      safeAttachments.push({ type: "text", name: fname, size: Number(att?.size) || body.length, content: body });
     }
 
     // 无论成员当前是否在思考，先把用户消息立刻落盘并广播！绝不吞掉用户插话或 @所有人

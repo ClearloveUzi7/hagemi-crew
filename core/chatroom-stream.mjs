@@ -42,7 +42,14 @@ export function estimateTokens(text) {
 
 export function estimateMessagesTokens(messages) {
   return (Array.isArray(messages) ? messages : [])
-    .reduce((sum, m) => sum + 4 + estimateTokens(m?.content || ""), 0);
+    .reduce((sum, m) => sum + 4 + estimateTokens(m?.content || "") + (Array.isArray(m?.images) ? m.images.length * 256 : 0), 0);
+}
+
+function stripImagesForFallback(messages) {
+  return (Array.isArray(messages) ? messages : []).map((m) => ({
+    role: m?.role,
+    content: String(m?.content || "")
+  }));
 }
 
 /**
@@ -60,7 +67,7 @@ export async function callProviderStreaming({
   fallbackFn = callSingleProvider
 }) {
   if (!provider || typeof onDelta !== "function") {
-    const res = await fallbackFn({ provider, model, messages, temperature, maxTokens, signal });
+    const res = await fallbackFn({ provider, model, messages: stripImagesForFallback(messages), temperature, maxTokens, signal });
     return { ...res, streamed: false };
   }
 
@@ -73,10 +80,21 @@ export async function callProviderStreaming({
   let bodyObj;
   if (anthropic) {
     const sysMsg = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-    const nonSys = messages.filter((m) => m.role !== "system").map((m) => ({
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: String(m.content || "")
-    }));
+    const nonSys = messages.filter((m) => m.role !== "system").map((m) => {
+      const role = m.role === "assistant" ? "assistant" : "user";
+      if (Array.isArray(m.images) && m.images.length > 0 && role === "user") {
+        const blocks = [];
+        for (const img of m.images) {
+          const match = String(img?.dataUrl || "").match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+          if (match) {
+            blocks.push({ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } });
+          }
+        }
+        blocks.push({ type: "text", text: String(m.content || "") });
+        return { role, content: blocks };
+      }
+      return { role, content: String(m.content || "") };
+    });
     bodyObj = {
       model: model || provider.defaultModel,
       max_tokens: maxTokens,
@@ -86,9 +104,19 @@ export async function callProviderStreaming({
       messages: nonSys
     };
   } else {
+    const oaiMessages = messages.map((m) => {
+      if (Array.isArray(m.images) && m.images.length > 0 && m.role === "user") {
+        const parts = [{ type: "text", text: String(m.content || "") }];
+        for (const img of m.images) {
+          if (img?.dataUrl) parts.push({ type: "image_url", image_url: { url: img.dataUrl } });
+        }
+        return { role: m.role, content: parts };
+      }
+      return { role: m.role, content: String(m.content || "") };
+    });
     bodyObj = {
       model: model || provider.defaultModel,
-      messages,
+      messages: oaiMessages,
       temperature,
       max_tokens: maxTokens,
       stream: true,
@@ -114,11 +142,11 @@ export async function callProviderStreaming({
         throw e;
       }
       // 400/404/405/5xx 等可能是网关不兼容 stream_options 或流式协议 → 降级非流式
-      const fallbackRes = await fallbackFn({ provider, model, messages, temperature, maxTokens, signal });
+      const fallbackRes = await fallbackFn({ provider, model, messages: stripImagesForFallback(messages), temperature, maxTokens, signal });
       return { ...fallbackRes, streamed: false };
     }
     if (!resp.body || (!ct.includes("text/event-stream") && !ct.includes("application/x-ndjson"))) {
-      const fallbackRes = await fallbackFn({ provider, model, messages, temperature, maxTokens, signal });
+      const fallbackRes = await fallbackFn({ provider, model, messages: stripImagesForFallback(messages), temperature, maxTokens, signal });
       return { ...fallbackRes, streamed: false };
     }
 

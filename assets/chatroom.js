@@ -580,10 +580,14 @@
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
     return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
   }
-  function renderAvatarHtml({ avatarUrl, avatar, name, color, isSelf, size }) {
+  function renderAvatarHtml({ avatarUrl, avatar, name, color, isSelf, size, personaId }) {
     const cls = `cr-avatar${isSelf ? ' self' : ''}${size === 'sm' ? ' sm' : ''}`;
     if (avatarUrl) {
       return `<div class="${cls}" title="${esc(name || '')}"><img src="${esc(avatarUrl)}" alt="${esc(name || '')}" /></div>`;
+    }
+    if (!isSelf && personaId && window.HagemiVisuals && typeof window.HagemiVisuals.getPersonaSvg === 'function') {
+      const svg = window.HagemiVisuals.getPersonaSvg(personaId, color || pickColor(name));
+      if (svg) return `<div class="${cls} cr-avatar-svg" title="${esc(name || '')}">${svg}</div>`;
     }
     const glyph = isSelf
       ? (avatar || state.userProfile?.avatar || (isEn() ? 'Me' : '我'))
@@ -726,7 +730,8 @@
         avatar: isUser ? (m.avatar || state.userProfile?.avatar || '😎') : (m.avatar || memObj?.avatar || pObj?.avatar || ''),
         name: senderLabel,
         color: accentColor,
-        isSelf: isUser
+        isSelf: isUser,
+        personaId: !isUser ? (memObj?.personaId || pObj?.id || '') : ''
       });
       const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
         ? m.mentionNames
@@ -739,7 +744,9 @@
         ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
         : '';
       const attBadges = Array.isArray(m.attachments) && m.attachments.length
-        ? `<div class="cr-att-list">${m.attachments.map(a => `<span class="cr-att-chip">📎 ${esc(a.name)} (${Math.max(1, Math.round((a.size || 0) / 1024))}KB)</span>`).join('')}</div>`
+        ? `<div class="cr-att-list">${m.attachments.map(a => (a.type === 'image' && a.dataUrl)
+            ? `<div class="cr-att-img-wrap"><img class="cr-att-img" src="${esc(a.dataUrl)}" data-cr-lightbox="1" alt="${esc(a.name || 'image')}" title="${esc(a.name || 'image')}" /></div>`
+            : `<span class="cr-att-chip">📎 ${esc(a.name)} (${Math.max(1, Math.round((a.size || 0) / 1024))}KB)</span>`).join('')}</div>`
         : '';
       const replyQuoteHtml = m.replyTo
         ? `<div class="cr-reply-quote">↩ <b>${esc(m.replyTo.senderName || '')}</b>: ${esc(m.replyTo.snippet || '')}</div>`
@@ -781,6 +788,7 @@
     if (forceScroll || nearBottom) {
       box.scrollTop = box.scrollHeight;
     }
+    window.HagemiApp?.emit('chatroom:messages', { root: state.root, room: state.room, messages: state.messages, personas: state.personas, isEn: isEn() });
   }
 
   function render() {
@@ -902,10 +910,12 @@
           <div class="cr-at-popup" id="cr-at-popup"></div>
           <div id="cr-reply-bar">${state.replyTo ? `<div class="cr-reply-bar"><span>↩ ${esc(state.replyTo.senderName || '')}: ${esc(String(state.replyTo.content || '').slice(0, 60))}</span><button type="button" class="cr-mini-btn" id="cr-btn-clear-reply">✕</button></div>` : ''}</div>
           <div class="cr-mentions-row"><span>${esc(t('mentionHint'))}</span>${mentionChips}</div>
-          <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
+          <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => (a.type === 'image' && a.dataUrl)
+            ? `<span class="cr-att-chip cr-att-chip-img"><img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span><button type="button" data-cr-rm-att="${i}">✕</button></span>`
+            : `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
           <div class="cr-compose-row">
-            <input type="file" id="cr-file-inp" multiple style="display:none" />
-            <button type="button" class="btn ghost" id="cr-btn-attach" title="附加文本/代码/文档文件" style="height:40px;padding:0 10px">📎</button>
+            <input type="file" id="cr-file-inp" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.js,.mjs,.ts,.py,.css,.html,.xml,.yaml,.yml,.log,.csv" style="display:none" />
+            <button type="button" class="btn ghost" id="cr-btn-attach" title="附加图片/文本/代码文件（也支持直接 Ctrl+V 粘贴截图）" style="height:40px;padding:0 10px">📎/🖼️</button>
             <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
             <button class="btn primary" id="cr-btn-send" style="height:40px;padding:0 14px">${esc(t('send'))}</button>
           </div>
@@ -1243,6 +1253,22 @@
     root.querySelector('#cr-file-inp')?.addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []).slice(0, 5);
       for (const f of files) {
+        if (/^image\/(png|jpeg|jpg|webp|gif)$/i.test(f.type || '')) {
+          if (f.size > 2 * 1024 * 1024) {
+            notify(`${f.name} 超过 2MB 图片上限，已跳过`, 'err');
+            continue;
+          }
+          try {
+            const dataUrl = await new Promise((resolve, reject) => {
+              const fr = new FileReader();
+              fr.onload = () => resolve(String(fr.result || ''));
+              fr.onerror = reject;
+              fr.readAsDataURL(f);
+            });
+            if (dataUrl) state.pendingAttachments.push({ type: 'image', name: f.name, size: f.size, mimeType: f.type, dataUrl });
+          } catch {}
+          continue;
+        }
         if (f.size > 200 * 1024) {
           notify(`${f.name} 超过 200KB，已跳过`, 'err');
           continue;
@@ -1913,6 +1939,7 @@
         notify(isEn() ? 'Saved to project rules' : '已沉淀为项目避坑规则');
       } catch (e) { notify(e.message, 'err'); }
     });
+    window.HagemiApp?.emit('chatroom:rendered', { root: state.root, room: state.room, messages: state.messages, personas: state.personas, rightTab: state.rightTab, isEn: isEn() });
   }
 
   function ensureDelegatedListeners() {
@@ -2015,6 +2042,8 @@
     mount(el) { state.root = el; ensureDelegatedListeners(); loadOverview().catch(e => notify(e.message, 'err')); },
     refresh() { if (state.root) loadOverview().catch(() => {}); },
     setLang(lang) { state.lang = lang === 'en' ? 'en' : 'zh'; if (state.root) render(); },
+    getState() { return { room: state.room, messages: state.messages, personas: state.personas, rightTab: state.rightTab, isEn: isEn() }; },
+    addPendingAttachment(att) { if (!att) return; state.pendingAttachments.push(att); render(); },
     async abortAll() {
       if (state.room) await abortCurrent();
     }

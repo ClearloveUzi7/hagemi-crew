@@ -4,6 +4,7 @@
  */
 import { resolve } from 'node:path';
 import { callSingleProvider } from '../../vendor/external-orchestrator/lib/llm-client.mjs';
+import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, personaToCard } from '../character-card.mjs';
 
 export async function handleChatroomRoutes(ctx) {
   const { req, res, path, url, send, readBody, spaDir, adapter, traceId, getChatroomBundle } = ctx;
@@ -116,6 +117,53 @@ export async function handleChatroomRoutes(ctx) {
             const body = await readBody(req);
             const persona = crStore.upsertPersona(body || {});
             send(200, { ok: true, persona, personas: crStore.listPersonas() }); return true;
+          }
+          if (sub === '/personas/import-card' && req.method === 'POST') {
+            const body = await readBody(req, 8 * 1024 * 1024);
+            let card = null;
+            let avatarDataUrl = String(body?.avatarDataUrl || '');
+            if (body?.pngBase64) {
+              const rawB64 = String(body.pngBase64).replace(/^data:image\/png;base64,/i, '');
+              const pngBuf = Buffer.from(rawB64, 'base64');
+              const parsed = parseCharacterCardFromPng(pngBuf);
+              if (!parsed.ok) { send(400, { ok: false, error: parsed.error }); return true; }
+              card = parsed.card;
+              if (!avatarDataUrl && rawB64.length <= 1.5 * 1024 * 1024) {
+                avatarDataUrl = `data:image/png;base64,${rawB64}`;
+              }
+            } else if (body?.card && typeof body.card === 'object') {
+              card = body.card;
+            } else if (typeof body?.jsonText === 'string') {
+              try { card = JSON.parse(body.jsonText); } catch (e) { send(400, { ok: false, error: `JSON 解析失败: ${e.message}` }); return true; }
+            } else {
+              send(400, { ok: false, error: '请提供 pngBase64 或 card JSON' }); return true;
+            }
+            const mapped = cardToPersona(card, avatarDataUrl);
+            const saved = crStore.upsertPersona(mapped);
+            send(200, { ok: true, persona: saved, personas: crStore.listPersonas() }); return true;
+          }
+          const expCardMatch = sub.match(/^\/personas\/([^/]+)\/export-card$/);
+          if (expCardMatch && req.method === 'GET') {
+            const pid = decodeURIComponent(expCardMatch[1]);
+            const target = crStore.listPersonas().find((p) => p.id === pid);
+            if (!target) { send(404, { ok: false, error: 'persona not found' }); return true; }
+            const sp = new URL('http://localhost' + url).searchParams;
+            const fmt = String(sp.get('format') || 'json').toLowerCase();
+            const cardObj = personaToCard(target);
+            if (fmt === 'png') {
+              let basePng = null;
+              if (typeof target.avatarUrl === 'string' && /^data:image\/png;base64,/i.test(target.avatarUrl)) {
+                try { basePng = Buffer.from(target.avatarUrl.replace(/^data:image\/png;base64,/i, ''), 'base64'); } catch {}
+              }
+              const outPng = embedCharacterCardInPng(basePng, cardObj);
+              res.writeHead(200, {
+                'Content-Type': 'image/png',
+                'Content-Disposition': `attachment; filename="${pid}.png"`
+              });
+              res.end(outPng);
+              return true;
+            }
+            send(200, { ok: true, card: cardObj }); return true;
           }
           if (sub === '/personas/trash' && req.method === 'GET') {
             send(200, { ok: true, trash: crStore.listTrashPersonas() }); return true;

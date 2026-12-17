@@ -17,6 +17,9 @@ const steps = [
       "core/chatroom-engine.test.mjs",
       "core/chatroom-eval.test.mjs",
       "core/chatroom-stream.test.mjs",
+      "core/roi-engine.test.mjs",
+      "core/character-card.test.mjs",
+      "core/auto-pipeline.test.mjs",
       "core/spa-proxy.smoke.test.mjs"
     ]
   ]

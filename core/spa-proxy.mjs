@@ -21,6 +21,8 @@ import { createOrbitRoutes } from './routes/orbit.mjs';
 import { createCoreApiRoutes } from './routes/core-api.mjs';
 import { createAgencyRoutes } from './routes/agency.mjs';
 import { createSkillsRoutes } from './routes/skills.mjs';
+import { createRoiRoutes } from './routes/roi.mjs';
+import { createPipelineRoutes } from './routes/pipeline.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -86,6 +88,8 @@ export function createSpaProxy(options = {}) {
   const handleOrchRoutes = createOrchRoutes({ spaDir, orchBase: ORCH_BASE });
   const handleOrbitRoutes = createOrbitRoutes({ spaDir, orbitBase: ORBIT_BASE });
   const handleAgencyRoutes = createAgencyRoutes({ spaDir, agencyBase: AGENCY_BASE });
+  const handleRoiRoutes = createRoiRoutes({ getChatroomBundle });
+  const handlePipelineRoutes = createPipelineRoutes({ spaDir, getChatroomBundle });
 
   function log(event, detail) {
     const traceId = Math.random().toString(36).slice(2, 10);
@@ -172,6 +176,8 @@ async function handleApi(req, res, url) {
       if (await handleOrchRoutes({ req, path, url, send, readBody })) return;
       if (await handleOrbitRoutes({ req, path, url, send, readBody })) return;
       if (await handleAgencyRoutes({ req, path, url, send, readBody })) return;
+      if (await handleRoiRoutes({ req, res, path, url, send, readBody })) return;
+      if (await handlePipelineRoutes({ req, res, path, url, send, readBody })) return;
       // POST /api/system/open-url — 使用系统默认浏览器或邮件客户端打开安全外链
       if (await handleSystemRoutes({ req, path, url, send, readBody })) return;
       return send(404, { error: `unknown endpoint: ${url}` });

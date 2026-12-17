@@ -25,6 +25,7 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
 
     for (const p of [
       "/assets/console.css",
+      "/assets/visuals.css",
       "/assets/modules/app-core.js",
       "/assets/modules/i18n.js",
       "/assets/modules/models-ledger.js",
@@ -33,11 +34,16 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/assets/modules/skills.js",
       "/assets/modules/guard.js",
       "/assets/modules/system-ops.js",
+      "/assets/modules/roi-viz.js",
+      "/assets/modules/pipeline-ui.js",
+      "/assets/modules/chatroom-visuals.js",
       "/assets/chatroom.js",
       "/assets/chatroom.css",
       "/api/chatrooms",
       "/api/chatrooms/memory/search?q=test",
-      "/api/agency/eval-index"
+      "/api/agency/eval-index",
+      "/api/roi/summary",
+      "/api/pipelines"
     ]) {
       const r = await fetch(`${base}${p}`);
       assert.equal(r.status, 200, `Expected 200 for ${p}, got ${r.status}`);
