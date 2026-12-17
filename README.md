@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Google Antigravity Plugin" />
-  <img src="https://img.shields.io/badge/MCP_Tools-24-8b5cf6?style=flat-square" alt="24 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP_Tools-25-8b5cf6?style=flat-square" alt="25 MCP Tools" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Dark & Light Theme" />
 </p>
@@ -45,7 +45,7 @@
 | **🎓 哈基米与规则** | **442 位领域哈基米**（含行为纪律 A/B/C/F 测评评分）× **7 大跨职能哈基米大队**，支持一键召唤、独立多轮会话、挂载到当前会话，以及 `.agy/rules/rules.json` 避坑规则库 |
 | **🛒 Skills 市场** | 聚合四生态（Skills / MCP Servers / Workflows / Tools）、`S/A/B` 质量评级筛选、弹窗选指定模型精译、本地收藏、GitHub 自定义仓库导入与本地全局/项目一键扫描装卸 |
 | **✨ 提示词优化** | 内置同源 Prompt Optimizer（适配深浅双色与中英双语）+ Gemini / Antigravity 专属模板 + 双栏 A/B 对比试跑沙盒，一键流转执行控制台或存为规则 |
-| **🛡️ 保障与回放** | 断点续跑、`/compact` 压缩后续跑、安全工具自动确认（CDP 页面重载 2 秒自愈重注）、Fake-green 假绿守卫、预算硬熔断、全链路 Trace 因果回放与 24 项 MCP 能力直通台 |
+| **🛡️ 保障与回放** | 断点续跑、`/compact` 压缩后续跑、安全工具自动确认（CDP 页面重载 2 秒自愈重注）、Fake-green 假绿守卫、预算硬熔断、全链路 Trace 因果回放与 25 项 MCP 能力直通台 |
 
 ---
 

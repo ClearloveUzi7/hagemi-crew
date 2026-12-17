@@ -496,7 +496,7 @@
       const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
       return [
         '【哈基米工程队 / HaGemi Crew 诊断信息】',
-        '- 版本：v1.9.0',
+        '- 版本：v2.0.0',
         `- 外观与语言：theme=${theme}, lang=${lang}`,
         `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
         `- 平台 UA：${navigator.userAgent}`,
@@ -514,7 +514,7 @@
       }
     });
     document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
-      const subj = encodeURIComponent('[HaGemi Crew v1.9.0] 问题反馈 / 功能建议');
+      const subj = encodeURIComponent('[HaGemi Crew v2.0.0] 问题反馈 / 功能建议');
       const body = encodeURIComponent(buildDiagText());
       openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
     });

@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Google Antigravity Plugin" />
-  <img src="https://img.shields.io/badge/MCP_Tools-24-8b5cf6?style=flat-square" alt="24 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP_Tools-25-8b5cf6?style=flat-square" alt="25 MCP Tools" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Dark & Light Theme" />
 </p>
@@ -45,7 +45,7 @@
 | **🎓 HaGemi & Rules** | **442 domain HaGemi specialists** (with A/B/C/F behavioral discipline scores) × **7 cross-functional squads**; one-click summon, standalone chat, session mounting, and `.agy/rules/rules.json` guardrail library |
 | **🛒 Skills Market** | Aggregates 4 ecosystems (Skills / MCP Servers / Workflows / Tools), `S/A/B` quality grading, model-selectable translation, local favorites, custom GitHub repo import, and one-click local install/uninstall |
 | **✨ Prompt Optimization** | Built-in Prompt Optimizer (dark/light + ZH/EN), Gemini/Antigravity presets, and a side-by-side A/B sandbox — send directly to Cockpit or save as a rule |
-| **🛡️ Safeguards & Replay** | Auto-resume, post-`/compact` resume, safe-tool auto-confirm (auto-reinstalls within 2s after CDP reload), Fake-green guard, budget circuit breaker, Trace causal replay, and 24 MCP tools |
+| **🛡️ Safeguards & Replay** | Auto-resume, post-`/compact` resume, safe-tool auto-confirm (auto-reinstalls within 2s after CDP reload), Fake-green guard, budget circuit breaker, Trace causal replay, and 25 MCP tools |
 
 ---
 
