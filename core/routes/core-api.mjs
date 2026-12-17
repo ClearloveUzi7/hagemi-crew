@@ -237,7 +237,7 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         const sub = path.slice('/api/autocontinue'.length) || '/state';
         if (sub === '/config' && req.method === 'GET') {
           try {
-            const r = await fetch(AC_BASE + '/api/state');
+            const r = await fetch(AC_BASE + '/api/state', { headers: { Origin: AC_BASE } });
             const st = await r.json();
             { send(r.status, { ok: r.ok, config: st.config || {} }); return true; }
           } catch (e) {
@@ -262,7 +262,7 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         if (!targetPath) { send(404, { error: `unknown autocontinue endpoint: ${sub}` }); return true; }
         const qs = url.includes('?') ? url.slice(url.indexOf('?')) : '';
         try {
-          const init = { method: req.method, headers: {} };
+          const init = { method: req.method, headers: { Origin: AC_BASE } };
           if (req.method === 'POST') {
             const body = await readBody(req);
             init.headers['Content-Type'] = 'application/json';

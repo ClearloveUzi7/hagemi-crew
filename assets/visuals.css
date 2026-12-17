@@ -69,7 +69,6 @@
 .roi-chart-box svg {
   width: 100%;
   height: auto;
-  max-height: 195px;
   display: block;
 }
 .roi-side-box {
@@ -264,11 +263,15 @@
 /* ===== Guard: Trace Waterfall & Dual Gauges ===== */
 .guard-viz-row {
   display: grid;
-  grid-template-columns: minmax(200px, 0.85fr) minmax(260px, 1.35fr);
-  gap: 10px;
-  margin-bottom: 10px;
+  grid-template-columns: minmax(210px, 0.78fr) minmax(300px, 1.42fr);
+  gap: 12px;
+  margin-bottom: 12px;
 }
-.guard-viz-row svg { max-height: 145px; }
+.guard-viz-row svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
 @media (max-width: 900px) {
   .guard-viz-row { grid-template-columns: 1fr; }
 }

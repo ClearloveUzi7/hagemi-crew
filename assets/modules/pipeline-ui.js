@@ -125,12 +125,13 @@
   function render() {
     const persp = document.getElementById('persp-cockpit');
     if (!persp) return;
+    const container = persp.querySelector('.container') || persp;
     let host = document.getElementById('hagemi-auto-pipeline');
     if (!host) {
       host = document.createElement('div');
       host.id = 'hagemi-auto-pipeline';
       host.className = 'viz-card';
-      persp.prepend(host);
+      container.prepend(host);
     }
     const en = isEn();
     const pipe = uiState.current;

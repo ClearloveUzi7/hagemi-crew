@@ -13,7 +13,7 @@
 
   /* ===================== 1. Model ROI Cockpit (#persp-models) ===================== */
   function buildScatterSvg(models, en) {
-    const W = 520, H = 290, padL = 46, padR = 20, padT = 22, padB = 34;
+    const W = 580, H = 256, padL = 54, padR = 24, padT = 30, padB = 38;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const maxCost = Math.max(10, ...models.map(m => Number(m.costIndex || 1)));
@@ -23,25 +23,39 @@
     const midY = padT + plotH * 0.4;
 
     const qLabels = [
-      { x: padL + 8, y: padT + 14, txt: en ? 'Sweet Spot (High Q / Low Cost)' : '⭐ 甜点主力区（高质低价）', fill: 'var(--ok)' },
-      { x: midX + 8, y: padT + 14, txt: en ? 'Flagship Heavy' : '💎 旗舰攻坚区', fill: 'var(--indigo)' },
+      { x: padL + 8, y: padT + 15, txt: en ? 'Sweet Spot (High Q / Low Cost)' : '⭐ 甜点主力区（高质低价）', fill: 'var(--ok)' },
+      { x: midX + 8, y: padT + 15, txt: en ? 'Flagship Heavy' : '💎 旗舰攻坚区', fill: 'var(--indigo)' },
       { x: padL + 8, y: padT + plotH - 8, txt: en ? 'Budget Fast' : '⚡ 经济快车道', fill: 'var(--cyan)' },
       { x: midX + 8, y: padT + plotH - 8, txt: en ? 'Avoid / Unstable' : '⚠️ 慎用/降级区', fill: 'var(--err)' }
     ];
 
-    const dots = models.map(m => {
-      const cx = xOf(m.costIndex).toFixed(1);
-      const cy = yOf(m.qualityScore).toFixed(1);
-      const r = Math.min(15, Math.max(5.5, 5.5 + Math.sqrt(Number(m.calls || 0)) * 1.4)).toFixed(1);
+    const placedLabels = [];
+    const sortedModels = [...models].sort((a, b) => Number(a.costIndex || 0) - Number(b.costIndex || 0));
+    const dots = sortedModels.map(m => {
+      const cxNum = xOf(m.costIndex);
+      const cyNum = yOf(m.qualityScore);
+      const rNum = Math.min(13, Math.max(5.5, 5.5 + Math.sqrt(Number(m.calls || 0)) * 1.2));
+      const cx = cxNum.toFixed(1);
+      const cy = cyNum.toFixed(1);
+      const r = rNum.toFixed(1);
       const col = QUAD_COLOR[m.quadrant] || 'var(--indigo)';
       const tip = `${m.providerId}/${m.model} | ROI: ${m.roiScore} | Q: ${m.qualityScore} | Cost: ${m.costIndex}x | ${m.avgLatencyMs}ms | Calls: ${m.calls}${m.circuitOpen ? ' [CIRCUIT OPEN]' : ''}`;
       const shortName = String(m.model || '').slice(0, 14);
+      let ly = Math.max(padT + 30, cyNum - rNum - 5);
+      let showLabel = true;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const hit = placedLabels.some(p => Math.abs(p.x - cxNum) < 82 && Math.abs(p.y - ly) < 14);
+        if (!hit) break;
+        ly = (attempt % 2 === 0) ? cyNum + rNum + 13 + attempt * 7 : ly + 15;
+        if (ly > padT + plotH - 18) { showLabel = false; break; }
+      }
+      if (showLabel) placedLabels.push({ x: cxNum, y: ly });
       return `
         <g class="roi-dot" style="cursor:pointer">
           <title>${esc(tip)}</title>
-          ${m.circuitOpen ? `<circle cx="${cx}" cy="${cy}" r="${(Number(r) + 3.5).toFixed(1)}" fill="none" stroke="var(--err)" stroke-width="1.5" stroke-dasharray="3 2" />` : ''}
-          <circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" fill-opacity="${m.enabled ? '0.82' : '0.28'}" stroke="var(--bg)" stroke-width="1.4" />
-          <text x="${cx}" y="${(Number(cy) - Number(r) - 3).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="var(--txt)" opacity="0.88">${esc(shortName)}</text>
+          ${m.circuitOpen ? `<circle cx="${cx}" cy="${cy}" r="${(rNum + 3.5).toFixed(1)}" fill="none" stroke="var(--err)" stroke-width="1.5" stroke-dasharray="3 2" />` : ''}
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" fill-opacity="${m.enabled ? '0.85' : '0.3'}" stroke="var(--bg)" stroke-width="1.4" />
+          ${showLabel ? `<text x="${cx}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--txt)" style="paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round">${esc(shortName)}</text>` : ''}
         </g>`;
     }).join('');
 
@@ -50,14 +64,14 @@
         <rect x="${padL}" y="${padT}" width="${(midX - padL).toFixed(1)}" height="${(midY - padT).toFixed(1)}" fill="var(--ok-soft)" opacity="0.45" />
         <rect x="${midX.toFixed(1)}" y="${padT}" width="${(padL + plotW - midX).toFixed(1)}" height="${(midY - padT).toFixed(1)}" fill="var(--brand-soft)" opacity="0.35" />
         <rect x="${midX.toFixed(1)}" y="${midY.toFixed(1)}" width="${(padL + plotW - midX).toFixed(1)}" height="${(padT + plotH - midY).toFixed(1)}" fill="var(--err-soft)" opacity="0.38" />
-        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="var(--border-top)" stroke-width="1" />
-        <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="var(--border-top)" stroke-width="1" />
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="var(--border-top)" stroke-width="1.2" />
+        <line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="var(--border-top)" stroke-width="1.2" />
         <line x1="${midX.toFixed(1)}" y1="${padT}" x2="${midX.toFixed(1)}" y2="${padT + plotH}" stroke="var(--border)" stroke-dasharray="4 3" />
         <line x1="${padL}" y1="${midY.toFixed(1)}" x2="${padL + plotW}" y2="${midY.toFixed(1)}" stroke="var(--border)" stroke-dasharray="4 3" />
-        ${qLabels.map(q => `<text x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" font-size="10" font-weight="600" fill="${q.fill}" opacity="0.9">${esc(q.txt)}</text>`).join('')}
-        <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--sub)">${en ? 'Relative Cost Index (Low → High) →' : '相对成本指数（低 → 高）→'}</text>
-        <text x="14" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="var(--sub)" transform="rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})">${en ? 'Quality Score (0-100)' : '综合质量分 (0-100)'}</text>
-        ${dots || `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="12" fill="var(--dim)">${en ? 'No model telemetry yet' : '暂无模型评测/调用数据'}</text>`}
+        ${qLabels.map(q => `<text x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" font-size="11.5" font-weight="700" fill="${q.fill}" opacity="0.95">${esc(q.txt)}</text>`).join('')}
+        <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--sub)">${en ? 'Relative Cost Index (Low → High) →' : '相对成本指数（低 → 高）→'}</text>
+        <text x="16" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--sub)" transform="rotate(-90 16 ${(padT + plotH / 2).toFixed(1)})">${en ? 'Quality Score (0-100)' : '综合质量分 (0-100)'}</text>
+        ${dots || `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="13" fill="var(--dim)">${en ? 'No model telemetry yet' : '暂无模型评测/调用数据'}</text>`}
       </svg>`;
   }
 
@@ -88,12 +102,13 @@
   async function renderRoiCockpit() {
     const persp = document.getElementById('persp-models');
     if (!persp) return;
+    const container = persp.querySelector('.container') || persp;
     let host = document.getElementById('hagemi-roi-cockpit');
     if (!host) {
       host = document.createElement('div');
       host.id = 'hagemi-roi-cockpit';
       host.className = 'viz-card' + (roiCollapsed ? ' viz-collapsed' : '');
-      persp.prepend(host);
+      container.prepend(host);
     }
     const en = isEn();
     host.innerHTML = `<div class="viz-card-head"><div class="viz-card-title">📊 ${en ? 'Model ROI Cockpit & Failover Chains' : '模型 ROI 驾驶舱 & 容灾链路图'}</div><span class="viz-pill">${en ? 'Loading…' : '加载中…'}</span></div>`;
@@ -182,9 +197,9 @@
   }
 
   function buildWaterfallSvg(items, en) {
-    const W = 480, rowH = 26, padL = 110, padR = 54, padT = 16;
+    const W = 560, rowH = 30, padL = 138, padR = 72, padT = 10;
     const list = items.slice(0, 7);
-    const H = Math.max(100, padT + list.length * rowH + 14);
+    const H = Math.max(110, padT + list.length * rowH + 10);
     const maxMs = Math.max(500, ...list.map(x => Number(x.ms || 0)));
     const barW = W - padL - padR;
 
@@ -192,28 +207,29 @@
       <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Execution Latency Waterfall">
         ${list.map((it, idx) => {
           const y = padT + idx * rowH;
-          const w = Math.max(6, (Number(it.ms || 0) / maxMs) * barW).toFixed(1);
+          const w = Math.max(8, (Number(it.ms || 0) / maxMs) * barW).toFixed(1);
           const col = it.ok === false ? 'var(--err)' : (Number(it.ms) > maxMs * 0.75 ? 'var(--warn)' : 'var(--cyan)');
           return `
-            <text x="${padL - 8}" y="${y + 14}" text-anchor="end" font-size="10.5" fill="var(--sub)">${esc(String(it.label || '').slice(0, 15))}</text>
-            <rect x="${padL}" y="${y + 4}" width="${barW}" height="12" rx="4" fill="var(--border)" opacity="0.45" />
-            <rect x="${padL}" y="${y + 4}" width="${w}" height="12" rx="4" fill="${col}" opacity="0.88">
+            <text x="${padL - 10}" y="${y + 17}" text-anchor="end" font-size="12.5" fill="var(--txt)">${esc(String(it.label || '').slice(0, 16))}</text>
+            <rect x="${padL}" y="${y + 5}" width="${barW}" height="15" rx="5" fill="var(--border)" opacity="0.45" />
+            <rect x="${padL}" y="${y + 5}" width="${w}" height="15" rx="5" fill="${col}" opacity="0.9">
               <title>${esc(`${it.label}: ${it.ms}ms`)}</title>
             </rect>
-            <text x="${padL + Number(w) + 6}" y="${y + 14}" font-size="10" font-family="var(--mono)" fill="var(--txt)">${Math.round(Number(it.ms || 0))}ms</text>`;
-        }).join('') || `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="12" fill="var(--dim)">${en ? 'No trace spans recorded yet' : '暂无近期执行耗时记录'}</text>`}
+            <text x="${padL + barW + 10}" y="${y + 17}" font-size="12.5" font-weight="700" font-family="var(--mono)" letter-spacing="0.3" fill="var(--txt)">${Math.round(Number(it.ms || 0))}ms</text>`;
+        }).join('') || `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="13" fill="var(--dim)">${en ? 'No trace spans recorded yet' : '暂无近期执行耗时记录'}</text>`}
       </svg>`;
   }
 
   async function renderGuardVisuals() {
     const persp = document.getElementById('persp-guard');
     if (!persp) return;
+    const container = persp.querySelector('.container') || persp;
     let host = document.getElementById('hagemi-guard-viz');
     if (!host) {
       host = document.createElement('div');
       host.id = 'hagemi-guard-viz';
       host.className = 'guard-viz-row';
-      persp.prepend(host);
+      container.prepend(host);
     }
     const en = isEn();
     try {
@@ -312,12 +328,13 @@
   function renderPromptRadar() {
     const persp = document.getElementById('persp-prompt');
     if (!persp) return;
+    const container = persp.querySelector('.container') || persp;
     let host = document.getElementById('hagemi-prompt-radar');
     if (!host) {
       host = document.createElement('div');
       host.id = 'hagemi-prompt-radar';
       host.className = 'viz-card';
-      persp.appendChild(host);
+      container.appendChild(host);
     }
     const en = isEn();
     const defaultA = '帮我重构一下这个模块的代码，让它更好维护。';
