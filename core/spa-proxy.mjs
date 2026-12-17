@@ -154,7 +154,7 @@ export function createSpaProxy(options = {}) {
     });
   }
 
-  // 4 闂佹椿浜為崰鎰暜閹绢喖鐭楅柨婵嗙箳缁愭鏌?bus 闂佹椿浜為崰搴ㄦ偪閸曨垱鍋愰柤鍝ヮ暯閸嬫挻绗熸繝鍕槱婵烇絽娴傞崰鏍敆濠靛棛鏆嗘繛鎴濈－缁愭鈽夐幘宕囆㈤柛鐔插亾闁哄鏅滈弻銊ッ洪弽顓炵倞闁告繂瀚弳?JSON 闂佸憡顨堟慨宕囩礊閸涘瓨鏅?
+  // 统一 API 路由分发（只读/只写按模块委托至 core/routes/*.mjs）
 
 async function handleApi(req, res, url) {
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -263,7 +263,7 @@ async function handleApi(req, res, url) {
       server.listen(port, '127.0.0.1', () => {
         actualPort = server.address().port;
         log('START', `127.0.0.1:${actualPort} instance=${instanceId}`);
-        // 闂?runtime.json闂佹寧绋掗鐠穇agency_open_ui / 闂佸憡鎸哥粔鍫曨敂椤掑嫬绀傞柕澶堝劚缂嶆捇鏌涘▎妯虹仴妞ゆ洑鍗冲畷锝夊冀椤愵偂绱撻梺?
+        // 落盘 runtime.json 供外部探活与端口发现使用
         try {
           const runtimePath = join(spaDir, 'runtime.json');
           writeFileSync(runtimePath, JSON.stringify({
@@ -282,7 +282,7 @@ async function handleApi(req, res, url) {
     });
   }
 
-  // 闂佺顑嗙划宥夘敆濞戙垹瀚夌€广儱鎳庨～銈夋煕?
+  // 优雅关闭 HTTP 服务与 SQLite 记忆索引句柄
   function stop() {
     if (_chatroomBundle?.memoryIndex?.close) {
       try { _chatroomBundle.memoryIndex.close(); } catch {}
@@ -295,7 +295,7 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // 闂佺顑冮崕閬嶅箖瀹ュ憘娑㈠焵椤掑嫬钃?
+  // 代理健康状态与实例校验信息
   function health() {
     return {
       running: !!server,

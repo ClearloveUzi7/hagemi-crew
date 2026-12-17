@@ -99,7 +99,7 @@
 
 ### 环境要求
 - **Google Antigravity** 桌面端 / IDE
-- **Node.js `>= 18`**（零外部运行时依赖）
+- **Node.js `>= 22.5`**（推荐 **Node.js 24+**，内置 `node:sqlite` 支持长期记忆索引，零外部 npm 运行时依赖）
 
 ### 方式一：通过 AGY Market 或 GitHub Releases 安装（推荐）
 1. 前往 [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases) 下载最新发行包 `hagemi-crew.tar.gz`；

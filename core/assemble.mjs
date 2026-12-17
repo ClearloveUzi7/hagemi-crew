@@ -228,7 +228,7 @@ export async function assemble(options = {}) {
         step('COPY-FILE', f);
       }
     }
-    const copyFilter = (src) => !/(\.test\.mjs|\.bak|\.backup|\.tmp)$/i.test(src);
+    const copyFilter = (src) => !/(\.test\.mjs$|\.bak|\.backup|\.tmp$)/i.test(src);
     // 复制 assets/ 目录（含专属双轨棱晶 Logo assets/logo.svg）
     const assetsSrc = join(ROOT, 'assets');
     if (existsSync(assetsSrc)) {

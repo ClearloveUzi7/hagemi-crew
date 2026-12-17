@@ -11,8 +11,8 @@ plugin/
 .tmp.drivedownload/
 .tmp.driveupload/
 *.bak
-*.bak-*
-*.backup-*
+*.bak*
+*.backup*
 stitu_console.before-rename-*
 Simple Addition.pdf
 
