@@ -113,4 +113,44 @@ export function verifyRunReport(run, cwd) {
   };
 }
 
-export default { buildAdversarialPrompt, verifyRunReport };
+export function buildCrossFixPrompt({ finding = {}, fixerRole = "cross-fixer" } = {}) {
+  const f = finding && typeof finding === "object" ? finding : {};
+  return [
+    "[交叉修复剧本 · Cross-Fix Duel]",
+    `你是修复手（${fixerRole}），负责修复由「${f.finder || "另一路审计员"}」发现的缺陷，严禁由原发现者自修自审。`,
+    "",
+    `## 待修复缺陷 ${f.id || ""}`,
+    `- **位置**：\`${f.file || "unknown"}:${f.line || 0}\`（严重度：${f.severity || "medium"}）`,
+    `- **标题**：${f.title || "（未提供）"}`,
+    `- **详情**：${f.description || "（未提供）"}`,
+    `- **原发现证据**：${f.evidence || "（未提供）"}`,
+    "",
+    "## 修复与交付要求",
+    "1. 修复前先读取目标文件上下文，确认根因与影响面（含同类镜像副本），不得只做表面掩盖。",
+    "2. 修改后必须运行可复现的自检命令（`node --check` / `node --test` / Playwright 等），并记录真实命令与退出码。",
+    "3. 汇报必须包含真实 `文件:行号` 引用与实测输出，完成后交由原发现者发起互验。"
+  ].join("\n");
+}
+
+export function buildChallengerVerifyPrompt({ finding = {}, fixSummary = "", verifyCmd = "", verifyOutput = "" } = {}) {
+  const f = finding && typeof finding === "object" ? finding : {};
+  return [
+    "[原发现者互验剧本 · Challenger Verify]",
+    `你是该缺陷的原发现者（${f.finder || "finder"}），现在由「${f.fixer || "修复手"}」提交修复，你负责挑刺终验。`,
+    "",
+    `## 原始缺陷 ${f.id || ""}`,
+    `- **位置**：\`${f.file || "unknown"}:${f.line || 0}\``,
+    `- **问题**：${f.title || ""} — ${f.description || ""}`,
+    "",
+    "## 修复方提交说明",
+    `- **修复摘要**：${fixSummary || f.fixSummary || "（未提供）"}`,
+    `- **自检命令**：\`${verifyCmd || f.verifyCmd || "（未提供）"}\``,
+    `- **自检输出**：${verifyOutput || "（未提供）"}`,
+    "",
+    "## 互验裁决标准",
+    "- 若根因未除、引入新回归、缺少真实 `文件:行号` 证据或测试未实跑 → 给出 `REJECT_WITH_HISS`（打回重修）。",
+    "- 若根因已消除、边界安全且实测命令通过 → 给出 `PASS` 或 `PERFECT`。"
+  ].join("\n");
+}
+
+export default { buildAdversarialPrompt, verifyRunReport, buildCrossFixPrompt, buildChallengerVerifyPrompt };

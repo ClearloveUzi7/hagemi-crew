@@ -61,11 +61,10 @@ export function createSpaProxy(options = {}) {
       clearTimeout(t);
     }
   }
-  async function ensureBuiltInAcServer() {
-    // 已在跑（含上一次 spawn 后才起来的）：直接复用，不重复 spawn
-    if (await acHealthy()) return true;
+  function ensureBuiltInAcServer() {
     if (builtInAcPromise) return builtInAcPromise;
     builtInAcPromise = (async () => {
+      if (await acHealthy()) return true;
       let child = null;
       const acServer = join(resolve(spaDir), 'vendor', 'auto-continue', 'sidecars', 'dashboard', 'server.mjs');
       if (!existsSync(acServer)) {
@@ -348,12 +347,41 @@ export function createSpaProxy(options = {}) {
     return rt === rd || rt.startsWith(rd + sep);
   }
 
-  // 闁荤姴娲﹀Σ鎺楊敋椤掆偓鏁堥柛灞剧懅缁?
-  function readBody(req) {
+  function sanitizeSkillSlug(raw) {
+    const cleaned = String(raw || '').trim().replace(/[^a-zA-Z0-9._-]/g, '');
+    if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('..')) return '';
+    return cleaned;
+  }
+
+  function readBody(req, maxBytes = 4 * 1024 * 1024) {
     return new Promise((res, rej) => {
-      let data = '';
-      req.on('data', (chunk) => { data += chunk; });
-      req.on('end', () => { try { res(data ? JSON.parse(data) : {}); } catch (e) { rej(e); } });
+      const chunks = [];
+      let total = 0;
+      let aborted = false;
+      req.on('data', (chunk) => {
+        if (aborted) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        total += buf.length;
+        if (total > maxBytes) {
+          aborted = true;
+          const err = new Error('request body too large');
+          err.statusCode = 413;
+          rej(err);
+          return;
+        }
+        chunks.push(buf);
+      });
+      req.on('end', () => {
+        if (aborted) return;
+        try {
+          const text = chunks.length ? Buffer.concat(chunks).toString('utf8') : '';
+          res(text ? JSON.parse(text) : {});
+        } catch (e) {
+          const err = new Error('invalid JSON body: ' + e.message);
+          err.statusCode = 400;
+          rej(err);
+        }
+      });
       req.on('error', rej);
     });
   }
@@ -904,7 +932,7 @@ ${rawPrompt}`;
       if (path === '/api/skills/install') {
         if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
         const body = await readBody(req);
-        const slug = String(body?.slug || body?.name || '').replace(/[^a-zA-Z0-9._-]/g, '');
+        const slug = sanitizeSkillSlug(body?.slug || body?.name);
         const source = String(body?.source || 'vercel-labs/skills').trim();
         const scope = body?.scope === 'global' ? 'global' : 'project';
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
@@ -1081,7 +1109,7 @@ ${rawPrompt}`;
       if (path === '/api/skills/uninstall') {
         if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
         const body = await readBody(req);
-        const slug = String(body?.slug || '').replace(/[^a-zA-Z0-9._-]/g, '');
+        const slug = sanitizeSkillSlug(body?.slug);
         const scope = body?.scope === 'global' ? 'global' : 'project';
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
         if (!slug) return send(400, { ok: false, error: 'skill slug required' });
@@ -1133,7 +1161,7 @@ ${rawPrompt}`;
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
 
         let repoPart = urlOrRepo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
-        if (!slug && repoPart) slug = repoPart.split('/').pop().replace(/[^a-zA-Z0-9._-]/g, '');
+        slug = sanitizeSkillSlug(slug || (repoPart ? repoPart.split('/').pop() : ''));
         if (!name) name = slug;
         if (!slug) return send(400, { ok: false, error: '请填写 Skill 名称/Slug 或 GitHub 仓库' });
 
@@ -1514,6 +1542,40 @@ ${rawPrompt}`;
             try { result = await citeMod.verifyCitations(text, cwd); }
             catch (e) { result = { ok: false, error: e.message }; }
             return send(200, { ok: true, runId, cwd, result });
+          }
+          // /api/orch/findings/* — 对抗捉虫防重登记板、文件软锁与交叉修验
+          if (sub.startsWith('/findings/')) {
+            const fbMod = await safeImport('findings-board.mjs');
+            if (!fbMod || typeof fbMod.FindingsBoard !== 'function') {
+              return send(501, { ok: false, error: 'findings-board.mjs not available' });
+            }
+            const fb = new fbMod.FindingsBoard();
+            if (sub === '/findings/board' && req.method === 'GET') {
+              const boardId = urlObj.searchParams.get('boardId') || 'default';
+              return send(200, { ok: true, ...fb.getBoard({ boardId }) });
+            }
+            if (sub === '/findings/register' && req.method === 'POST') {
+              const r = fb.registerFinding(body || {});
+              return send(r.accepted ? 200 : (r.duplicate ? 409 : 400), { ok: !!r.accepted, ...r });
+            }
+            if (sub === '/findings/claim' && req.method === 'POST') {
+              const r = fb.claimFiles(body || {});
+              return send(r.ok ? 200 : 409, r);
+            }
+            if (sub === '/findings/release' && req.method === 'POST') {
+              return send(200, fb.releaseFiles(body || {}));
+            }
+            if (sub === '/findings/fix' && req.method === 'POST') {
+              const r = fb.markFixed(body || {});
+              return send(r.ok ? 200 : 400, r);
+            }
+            if (sub === '/findings/verify' && req.method === 'POST') {
+              const r = fb.verifyFix(body || {});
+              return send(r.ok ? 200 : 400, r);
+            }
+            if (sub === '/findings/reset' && req.method === 'POST') {
+              return send(200, fb.resetBoard(body || {}));
+            }
           }
           if (sub === '/master-switch' && req.method === 'POST') {
             orchStore.setMasterEnabled(body.enabled !== false);
@@ -1939,14 +2001,22 @@ ${rawPrompt}`;
           const outBody = { ...body, model: reqModel || prov.defaultModel || (prov.models && prov.models[0]) || 'cn/deepseek-v4.1-flash' };
           const headers = { 'Content-Type': 'application/json', ...(prov.headers || {}) };
           if (prov.apiKey) headers['Authorization'] = `Bearer ${prov.apiKey}`;
-          const upRes = await fetch(targetUrl, { method: 'POST', headers, body: JSON.stringify(outBody) });
+          const upRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(outBody),
+            signal: AbortSignal.timeout(120000),
+          });
           res.writeHead(upRes.status, {
             'Content-Type': upRes.headers.get('content-type') || (outBody.stream ? 'text/event-stream' : 'application/json'),
             'Cache-Control': 'no-cache',
             'Access-Control-Allow-Origin': '*',
           });
           if (upRes.body) {
-            for await (const chunk of upRes.body) res.write(chunk);
+            for await (const chunk of upRes.body) {
+              if (res.destroyed || res.writableEnded) break;
+              res.write(chunk);
+            }
           }
           res.end();
           return;
@@ -2097,15 +2167,17 @@ ${rawPrompt}`;
       }
       return send(404, { error: `unknown endpoint: ${url}` });
     } catch (e) {
-      send(500, { error: e.message });
+      const code = Number(e?.statusCode) || 500;
+      send(code, { error: e.message });
     }
   }
 
-  // 闂佸憡鍑归崹鐗堟叏?SPA 闂佸憡鐟ョ粔鎶藉船椤掑嫬瀚夌€广儱鎳庨～銈夋煕?
+  // SPA static & API HTTP server
   function start() {
     return new Promise((res, rej) => {
       server = createServer(async (req, res) => {
-        // 闁?1.5 闂佸憡鐟禍婵堟暜閹绢喖鐭?127.0.0.1
+        try {
+        // 仅允许 127.0.0.1 本机访问
         const remote = req.socket.remoteAddress;
         if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
           res.writeHead(403);
@@ -2114,7 +2186,6 @@ ${rawPrompt}`;
           return;
         }
 
-        // 闁荤姳璀﹂崹鎶藉极闁秵鏅繛鍡欐珒I 闂?婵炲濯寸徊鍧楀箖婵犲洤绀?router闂佹寧绋戦惌鍌氼焽閵堝绠?闂?SPA 闂佸搫鍊稿ú锝呪枎?
         const url = req.url;
         if (url.startsWith('/api/')) {
           await handleApi(req, res, url);
@@ -2150,7 +2221,6 @@ ${rawPrompt}`;
           return;
         }
         if (!existsSync(full) || !statSync(full).isFile()) {
-          // SPA fallback 闂?闂佸湱顣介崑鎾绘煛閸繍妯€婵?API 闂傚倸鐗忛崑銈咁焽閵堝绠戝ù锝囩摂閸ょ偞鎱ㄩ悷鏉库偓鐣屾崲閹达箑鐐?indexFile
           const index = resolve(spaDir, indexFile);
           if (existsSync(index)) {
             res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -2165,6 +2235,15 @@ ${rawPrompt}`;
         const mime = MIME_TYPES[ext] || 'application/octet-stream';
         res.writeHead(200, { 'Content-Type': mime, ...(ext === '.html' ? { 'Cache-Control': 'no-store' } : {}) });
         res.end(readFileSync(full));
+        } catch (err) {
+          log('REQ-ERROR', err?.message || String(err));
+          if (!res.headersSent && !res.destroyed) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: err?.message || 'internal error' }));
+          } else if (!res.destroyed && !res.writableEnded) {
+            res.end();
+          }
+        }
       });
 
       server.on('error', (err) => {
