@@ -1472,7 +1472,16 @@ ${rawPrompt}`;
               templates: storeMod.ROOM_TEMPLATES || [],
               personas: crStore.listPersonas(),
               modePresets: storeMod.MODE_PRESETS || {},
+              userProfile: typeof crStore.getUserProfile === 'function' ? crStore.getUserProfile() : null,
             });
+          }
+          if (sub === '/user-profile' && req.method === 'GET') {
+            return send(200, { ok: true, userProfile: crStore.getUserProfile() });
+          }
+          if (sub === '/user-profile' && (req.method === 'PUT' || req.method === 'POST')) {
+            const body = await readBody(req);
+            const userProfile = crStore.saveUserProfile(body || {});
+            return send(200, { ok: true, userProfile });
           }
           if (sub === '/' && req.method === 'POST') {
             const body = await readBody(req);
@@ -1583,6 +1592,11 @@ ${rawPrompt}`;
           if (action === 'next-round' && req.method === 'POST') {
             const result = await crEngine.runNextRound(roomId);
             return send(200, { ok: true, ...result });
+          }
+          if (action === 'auto-chat' && req.method === 'POST') {
+            const body = await readBody(req);
+            const result = await crEngine.runAutoChat(roomId, { rounds: Number(body?.rounds) || 3 });
+            return send(200, { ok: true, result });
           }
           if (action === 'abort' && req.method === 'POST') {
             const aborted = crEngine.abortRoom(roomId);

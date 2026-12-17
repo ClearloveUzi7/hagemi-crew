@@ -4,15 +4,18 @@
     zh: {
       rooms: '讨论房间', templates: '一键开房模板', newRoom: '+ 空白房间',
       emptyHint: '从左侧选择一个模板一键开房，自动异构分配当前已启用模型。',
-      send: '发送 ▶', nextRound: '▶ 再来一轮', pause: '⏹ 暂停本轮',
+      send: '发送 ▶', nextRound: '▶ 再来一轮', autoChat: '🔥 自己聊3轮', pause: '⏹ 暂停本轮',
       summarize: '📋 一键总结', exportMd: '📄 导出 MD',
-      blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评',
-      autoAssign: '⚡ 一键异构分配', smartSeat: '🎯 5槽智能排座', addMember: '+ 添加成员', inviteExpert: '+ 邀专家',
+      blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评', followUp: '互@追麦',
+      lenLabel: '字数', lenShort: '简短(微信风)', lenMedium: '适中', lenDetailed: '详尽',
+      spkLabel: '发言', spkAll: '全员', spk3: '3人', spk2: '2人',
+      autoAssign: '⚡ 一键异构分配', smartSeat: '🎯 5槽智能排座', addMember: '+ 添加成员', inviteExpert: '+ 召唤哈基米',
       tabMembers: '成员与排座', tabMemory: '长期记忆', tabSummary: '纪要', tabPersonas: '人格卡',
       sharedFacts: 'L3 房间长期记忆（共同事实/约定）', addFactPh: '新增一条长期记忆（如：我们偏好极简方案）…',
       memberNotes: '角色个人小本本（仅该成员可见）', addNotePh: '写给该成员的私密备忘…',
       episodesTitle: 'L2 往期讨论回顾', evalBoard: '三层评测榜单（独立性/增量/互动）',
-      expertSearchPh: '搜专家（如：心理 / 科幻 / 架构 / 金融）…',
+      expertSearchPh: '搜哈基米（如：心理 / 科幻 / 架构 / 金融）…',
+      myProfile: '👤 我的身份与人设', myNamePh: '你的昵称（如：思图 / 群主）', myAvatarPh: '头像 Emoji', myBioPh: '你的个人人设（哈基米会记住并顺着聊）…',
       placeholder: '输入话题或消息…（Enter 发送，Shift+Enter 换行，输入 @ 可点名）',
       mentionHint: '@点名：', mentionAll: '所有人',
       regen: '🔄 重说', truncate: '🗑 从此撤回',
@@ -29,15 +32,18 @@
     en: {
       rooms: 'Chatrooms', templates: '1-Click Templates', newRoom: '+ Blank Room',
       emptyHint: 'Pick a template on the left to start a multi-model room with auto heterogeneous model assignment.',
-      send: 'Send ▶', nextRound: '▶ Next Round', pause: '⏹ Pause',
+      send: 'Send ▶', nextRound: '▶ Next Round', autoChat: '🔥 Auto-Chat ×3', pause: '⏹ Pause',
       summarize: '📋 Summarize', exportMd: '📄 Export MD',
-      blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss',
-      autoAssign: '⚡ Auto-Assign', smartSeat: '🎯 Smart Seat', addMember: '+ Member', inviteExpert: '+ Expert',
+      blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss', followUp: 'Mutual @ Relay',
+      lenLabel: 'Length', lenShort: 'Short (Chat)', lenMedium: 'Medium', lenDetailed: 'Detailed',
+      spkLabel: 'Speakers', spkAll: 'All', spk3: '3', spk2: '2',
+      autoAssign: '⚡ Auto-Assign', smartSeat: '🎯 Smart Seat', addMember: '+ Member', inviteExpert: '+ Summon HaGemi',
       tabMembers: 'Members', tabMemory: 'Memory', tabSummary: 'Summary', tabPersonas: 'Personas',
       sharedFacts: 'L3 Shared Room Memory', addFactPh: 'Add a durable fact or rule for this room…',
       memberNotes: 'Per-Member Notebook (private)', addNotePh: 'Private note for this member…',
       episodesTitle: 'L2 Past Episodes', evalBoard: '3-Layer Eval Leaderboard',
-      expertSearchPh: 'Search experts (e.g. architect, writer, coach)…',
+      expertSearchPh: 'Search HaGemi (e.g. architect, writer, coach)…',
+      myProfile: '👤 My Identity & Persona', myNamePh: 'Your nickname', myAvatarPh: 'Emoji', myBioPh: 'Your persona/bio (HaGemi remembers this)…',
       placeholder: 'Type a message… (Enter to send, Shift+Enter for newline, type @ to mention)',
       mentionHint: '@Mention:', mentionAll: 'All',
       regen: '🔄 Retry', truncate: '🗑 Truncate',
@@ -98,6 +104,7 @@
     evalMatrix: [],
     experts: [],
     expertPickerOpen: false,
+    userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
     snapshot: null,
     selectedMentions: new Set(),
     atOpen: false,
@@ -172,6 +179,7 @@
     state.templates = res.templates || [];
     state.personas = res.personas || [];
     state.modePresets = res.modePresets || {};
+    if (res.userProfile) state.userProfile = res.userProfile;
     if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
       state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
       closeSse();
@@ -265,6 +273,17 @@
     finally { state.statusText = ''; updateStatusStrip(); }
   }
 
+  async function runAutoChat() {
+    if (!state.room) return;
+    state.statusText = isEn() ? 'HaGemi members are chatting on their own (3 rounds)…' : '🔥 哈基米们正在自由热聊（连聊 3 轮，随时可点暂停）…';
+    updateStatusStrip();
+    try {
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-chat', { method: 'POST', body: JSON.stringify({ rounds: 3 }) });
+      await loadRoomDetail(state.room.id, false);
+    } catch (e) { notify(e.message, 'err'); }
+    finally { state.statusText = ''; updateStatusStrip(); }
+  }
+
   async function abortCurrent() {
     if (!state.room) return;
     try {
@@ -324,7 +343,9 @@
     if (avatarUrl) {
       return `<div class="${cls}" title="${esc(name || '')}"><img src="${esc(avatarUrl)}" alt="${esc(name || '')}" /></div>`;
     }
-    const glyph = isSelf ? (isEn() ? 'Me' : '我') : (avatar || (String(name || 'H').trim().slice(0, 1)));
+    const glyph = isSelf
+      ? (avatar || state.userProfile?.avatar || (isEn() ? 'Me' : '我'))
+      : (avatar || (String(name || 'H').trim().slice(0, 1)));
     const bgStyle = isSelf ? '' : ` style="background:${esc(color || pickColor(name))}"`;
     return `<div class="${cls}"${bgStyle} title="${esc(name || '')}">${esc(glyph)}</div>`;
   }
@@ -436,7 +457,7 @@
         const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
         const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
         const senderLabel = isUser
-          ? (isEn() ? 'You' : '我')
+          ? (m.senderName || state.userProfile?.name || (isEn() ? 'Host' : '群主'))
           : (m.memberName || m.senderName || memObj?.displayName || m.memberId || '哈基米');
         if (m.status === 'passed') {
           return `<div class="cr-msg-row passed"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
@@ -454,8 +475,8 @@
           : '';
         const accentColor = m.color || memObj?.color || pObj?.color || pickColor(senderLabel);
         const avatarHtml = renderAvatarHtml({
-          avatarUrl: m.avatarUrl || memObj?.avatarUrl || '',
-          avatar: m.avatar || memObj?.avatar || pObj?.avatar || '',
+          avatarUrl: isUser ? (m.avatarUrl || state.userProfile?.avatarUrl || '') : (m.avatarUrl || memObj?.avatarUrl || ''),
+          avatar: isUser ? (m.avatar || state.userProfile?.avatar || '😎') : (m.avatar || memObj?.avatar || pObj?.avatar || ''),
           name: senderLabel,
           color: accentColor,
           isSelf: isUser
@@ -510,6 +531,7 @@
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn ghost" id="cr-btn-next" style="padding:4px 9px;font-size:11.5px">${esc(t('nextRound'))}</button>
+            <button class="btn ghost" id="cr-btn-autochat" style="padding:4px 9px;font-size:11.5px">${esc(t('autoChat'))}</button>
             <button class="btn ghost" id="cr-btn-abort" style="padding:4px 9px;font-size:11.5px;color:var(--err)">${esc(t('pause'))}</button>
             <button class="btn primary" id="cr-btn-sum" style="padding:4px 9px;font-size:11.5px">${esc(t('summarize'))}</button>
             <button class="btn ghost" id="cr-btn-md" style="padding:4px 9px;font-size:11.5px">${esc(t('exportMd'))}</button>
@@ -519,7 +541,22 @@
           <label><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))}</label>
           <label><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))}</label>
           <label><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))}</label>
+          <label><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))}</label>
           <label><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))}</label>
+          <label style="gap:4px">${esc(t('lenLabel'))}:
+            <select id="cr-rule-len" class="inp" style="padding:1px 6px;font-size:11px">
+              <option value="short" ${(rules.replyLength || 'medium') === 'short' ? 'selected' : ''}>${esc(t('lenShort'))}</option>
+              <option value="medium" ${(rules.replyLength || 'medium') === 'medium' ? 'selected' : ''}>${esc(t('lenMedium'))}</option>
+              <option value="detailed" ${rules.replyLength === 'detailed' ? 'selected' : ''}>${esc(t('lenDetailed'))}</option>
+            </select>
+          </label>
+          <label style="gap:4px">${esc(t('spkLabel'))}:
+            <select id="cr-rule-spk" class="inp" style="padding:1px 6px;font-size:11px">
+              <option value="0" ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? 'selected' : ''}>${esc(t('spkAll'))}</option>
+              <option value="3" ${Number(rules.speakersPerRound) === 3 ? 'selected' : ''}>${esc(t('spk3'))}</option>
+              <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
+            </select>
+          </label>
         </div>
         <div class="cr-status-strip ${state.statusText ? 'show' : ''}" id="cr-status-strip">
           <span class="cr-st-txt">${esc(state.statusText)}</span>
@@ -593,10 +630,21 @@
                   <b style="font-size:11.5px">${esc(ex.name || ex.title || ex.id)}</b>
                   <span class="at-sub">${esc(ex.division || ex.domain || '')}</span>
                 </button>
-              `).join('') || `<div style="font-size:11px;color:var(--sub)">输入关键词搜索 366 位专家</div>`}
+              `).join('') || `<div style="font-size:11px;color:var(--sub)">输入关键词搜索 366 位哈基米</div>`}
             </div>
           </div>
         ` : '';
+        const myProfBox = `
+          <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">${esc(t('myProfile'))}</b>
+            <div style="display:flex;gap:4px">
+              <input id="cr-u-avatar" value="${esc(state.userProfile?.avatar || '😎')}" placeholder="${esc(t('myAvatarPh'))}" style="width:52px;text-align:center" />
+              <input id="cr-u-name" value="${esc(state.userProfile?.name || '群主')}" placeholder="${esc(t('myNamePh'))}" />
+            </div>
+            <input id="cr-u-bio" value="${esc(state.userProfile?.bio || '')}" placeholder="${esc(t('myBioPh'))}" />
+            <button class="btn ghost" id="cr-btn-save-profile" style="font-size:11px;padding:3px 8px">${esc(t('save'))}</button>
+          </div>
+        `;
         const evalHtml = state.evalMatrix.length ? `
           <div class="cr-member-card" style="margin-top:8px">
             <b style="font-size:11.5px">📊 ${esc(t('evalBoard'))}</b>
@@ -615,6 +663,7 @@
             <button class="btn ghost" id="cr-btn-invite-exp" style="font-size:11px;padding:4px 7px">${esc(t('inviteExpert'))}</button>
             <button class="btn ghost" id="cr-btn-add-mem" style="font-size:11px;padding:4px 7px">${esc(t('addMember'))}</button>
           </div>
+          ${myProfBox}
           ${expertBox}
           ${memHtml}
           ${evalHtml}
@@ -803,15 +852,33 @@
       });
     }
     root.querySelector('#cr-btn-next')?.addEventListener('click', nextRound);
+    root.querySelector('#cr-btn-autochat')?.addEventListener('click', runAutoChat);
     root.querySelector('#cr-btn-abort')?.addEventListener('click', abortCurrent);
     root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
     root.querySelector('#cr-btn-md')?.addEventListener('click', exportMd);
     root.querySelector('#cr-mode-sel')?.addEventListener('change', (e) => saveRoomPatch({ mode: e.target.value }).catch(err => notify(err.message, 'err')));
-    ['blind', 'auto', 'anti', 'pass'].forEach(k => {
-      const map = { blind: 'blindRound1', auto: 'autoCrossDiscuss', anti: 'antiSycophancy', pass: 'allowPass' };
+    ['blind', 'auto', 'anti', 'follow', 'pass'].forEach(k => {
+      const map = { blind: 'blindRound1', auto: 'autoCrossDiscuss', anti: 'antiSycophancy', follow: 'followUpMentions', pass: 'allowPass' };
       root.querySelector('#cr-rule-' + k)?.addEventListener('change', (e) => {
         saveRoomPatch({ rules: { ...(state.room?.rules || {}), [map[k]]: e.target.checked } }).catch(err => notify(err.message, 'err'));
       });
+    });
+    root.querySelector('#cr-rule-len')?.addEventListener('change', (e) => {
+      saveRoomPatch({ rules: { ...(state.room?.rules || {}), replyLength: e.target.value } }).catch(err => notify(err.message, 'err'));
+    });
+    root.querySelector('#cr-rule-spk')?.addEventListener('change', (e) => {
+      saveRoomPatch({ rules: { ...(state.room?.rules || {}), speakersPerRound: Number(e.target.value) } }).catch(err => notify(err.message, 'err'));
+    });
+    root.querySelector('#cr-btn-save-profile')?.addEventListener('click', async () => {
+      const name = root.querySelector('#cr-u-name')?.value?.trim() || '群主';
+      const avatar = root.querySelector('#cr-u-avatar')?.value?.trim() || '😎';
+      const bio = root.querySelector('#cr-u-bio')?.value?.trim() || '';
+      try {
+        const res = await api('/api/chatrooms/user-profile', { method: 'PUT', body: JSON.stringify({ name, avatar, bio }) });
+        state.userProfile = res.userProfile;
+        notify(isEn() ? 'Identity saved' : `已保存你的身份「${name}」`);
+        render();
+      } catch (e) { notify(e.message, 'err'); }
     });
     root.querySelectorAll('[data-cr-mention]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.crMention;
@@ -902,7 +969,7 @@
       });
       state.expertPickerOpen = false;
       await saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
-      notify(isEn() ? `Invited ${ex.name}` : `已邀请专家「${ex.name || ex.id}」进房`);
+      notify(isEn() ? `Summoned HaGemi ${ex.name}` : `已召唤哈基米「${ex.name || ex.id}」进房`);
     }));
     root.querySelector('#cr-btn-add-fact')?.addEventListener('click', async () => {
       const inp = root.querySelector('#cr-mem-fact-inp');

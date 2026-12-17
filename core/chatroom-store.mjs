@@ -48,10 +48,13 @@ export const MODE_PRESETS = {
     rules: {
       blindRound1: false,
       antiSycophancy: false,
-      allowPass: true,
+      allowPass: false,
       autoCrossDiscuss: false,
+      followUpMentions: true,
+      speakersPerRound: 0, // 0 = 全员参与聊天
+      replyLength: "short", // short | medium | detailed
       speakerPolicy: "local_relevance",
-      maxRounds: 8,
+      maxRounds: 20,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
       memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
     },
@@ -63,6 +66,9 @@ export const MODE_PRESETS = {
       antiSycophancy: true,
       allowPass: true,
       autoCrossDiscuss: true,
+      followUpMentions: true,
+      speakersPerRound: 0,
+      replyLength: "medium",
       speakerPolicy: "local_relevance",
       maxRounds: 6,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -76,6 +82,9 @@ export const MODE_PRESETS = {
       antiSycophancy: true,
       allowPass: true,
       autoCrossDiscuss: true,
+      followUpMentions: true,
+      speakersPerRound: 0,
+      replyLength: "detailed",
       speakerPolicy: "local_relevance",
       maxRounds: 10,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -89,6 +98,9 @@ export const MODE_PRESETS = {
       antiSycophancy: true,
       allowPass: true,
       autoCrossDiscuss: false,
+      followUpMentions: true,
+      speakersPerRound: 0,
+      replyLength: "medium",
       speakerPolicy: "local_relevance",
       maxRounds: 12,
       maxTokensPerRoom: 3072,
@@ -254,7 +266,7 @@ export const ROOM_TEMPLATES = [
     title: { zh: "🛋️ 深夜谈天说地", en: "🛋️ Midnight Lounge" },
     desc: { zh: "纯聊天不聊工作！损友 + 茶馆倾听者 + 脑洞派 + 博学杂家 + 清醒摆渡人", en: "Pure casual chat! Bestie, listener, daydreamer, polymath & zen realist" },
     mode: "casual",
-    rules: { blindRound1: false, antiSycophancy: false, autoCrossDiscuss: false, allowPass: false, speakerPolicy: "local_relevance", maxRounds: 20 },
+    rules: { blindRound1: false, antiSycophancy: false, autoCrossDiscuss: false, allowPass: false, followUpMentions: true, speakersPerRound: 0, replyLength: "short", speakerPolicy: "local_relevance", maxRounds: 20 },
     personaIds: ["persona-snarky-friend", "persona-warm-listener", "persona-wild-dreamer", "persona-encyclopedia", "persona-zen-philosopher"],
     memberCount: 5
   },
@@ -385,6 +397,7 @@ export class ChatroomStore {
 
   _indexFile() { return path.join(this.dataDir, "index.json"); }
   _personasFile() { return path.join(this.dataDir, "personas.json"); }
+  _userProfileFile() { return path.join(this.dataDir, "user-profile.json"); }
   _roomDir(roomId) { return path.join(this.roomsDir, sanitizeRoomId(roomId)); }
   _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
   _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
@@ -819,6 +832,44 @@ export class ChatroomStore {
 
   _persistPersonas() {
     try { writeJsonAtomic(this._personasFile(), this._personas); } catch {}
+  }
+
+  // ---------------- 用户自定义身份与人设 ----------------
+
+  getUserProfile() {
+    const fallback = {
+      schemaVersion: 1,
+      name: "群主",
+      avatar: "😎",
+      avatarUrl: "",
+      bio: "",
+      updatedAt: null
+    };
+    const raw = readJsonSafe(this._userProfileFile(), null);
+    if (!raw || typeof raw !== "object") return fallback;
+    return {
+      schemaVersion: 1,
+      name: String(raw.name || "群主").trim() || "群主",
+      avatar: String(raw.avatar || "😎").trim() || "😎",
+      avatarUrl: String(raw.avatarUrl || "").trim(),
+      bio: String(raw.bio || "").trim(),
+      updatedAt: raw.updatedAt || null
+    };
+  }
+
+  saveUserProfile(input = {}) {
+    const cur = this.getUserProfile();
+    const next = {
+      schemaVersion: 1,
+      name: input.name !== undefined ? (String(input.name).trim() || "群主") : cur.name,
+      avatar: input.avatar !== undefined ? (String(input.avatar).trim() || "😎") : cur.avatar,
+      avatarUrl: input.avatarUrl !== undefined ? String(input.avatarUrl).trim() : cur.avatarUrl,
+      bio: input.bio !== undefined ? String(input.bio).trim().slice(0, 600) : cur.bio,
+      updatedAt: Date.now()
+    };
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    writeJsonAtomic(this._userProfileFile(), next);
+    return next;
   }
 
   // ---------------- 导出 ----------------

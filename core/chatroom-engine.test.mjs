@@ -720,3 +720,28 @@ test("@所有人：唤醒全员未静音成员依次发言并记录 @所有人",
   assert.deepEqual(userMsg.mentionNames, ["所有人"]);
   assert.equal(spoke.length, 3, "@所有人 应唤醒全部 3 位未静音成员（含主席）");
 });
+
+test("哈基米互 @ 追麦 + 回复长度控制 + 用户自定义身份注入", async () => {
+  const seen = [];
+  let idx = 0;
+  const callLlm = async ({ memberId, messages, maxTokens }) => {
+    idx++;
+    seen.push({ memberId, maxTokens, sys: messages[0]?.content || "" });
+    if (idx === 1) return { content: "我觉得这事挺有意思，@运维老兵 你怎么看？", usage: { totalTokens: 10 } };
+    return { content: "收到点名，我来接话！", usage: { totalTokens: 8 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    mode: "casual",
+    rules: { blindRound1: false, speakersPerRound: 1, replyLength: "short", followUpMentions: true, speakerPolicy: "local_relevance" },
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "架构师", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { id: "m_2", memberId: "m_2", displayName: "运维老兵", role: "member", modelBinding: { providerId: "p1", model: "m2" } }
+    ]
+  }), callLlm);
+  store.getUserProfile = () => ({ name: "思图船长", avatar: "🧭", bio: "独立开发者，爱看科幻电影" });
+
+  await engine.runUserTurn("room-1", { content: "今晚聊点啥" });
+  assert.equal(seen.length, 2, "原定 1 人发言，但因 @运维老兵 触发自动追麦，共 2 人发言");
+  assert.ok(seen[0].maxTokens <= 320, "short 模式应把 maxTokens 限制在 <=320");
+  assert.ok(seen[0].sys.includes("思图船长") && seen[0].sys.includes("独立开发者"), "应注入用户自定义昵称与人设");
+});

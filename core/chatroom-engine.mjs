@@ -332,11 +332,16 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
 
   const policy = String(rules.speakerPolicy || room?.speakerPolicy || "round_robin");
 
-  // 3) local_relevance：本地关键词打分，最多 2 位，保底 1 位
+  // 3) local_relevance：本地关键词打分；支持 rules.speakersPerRound（0 = 全员活跃，否则取前 N 位；缺省兼容旧行为 2 位）
   if (policy === "local_relevance") {
+    const includeChair = room?.mode === "casual" || room?.mode === "brainstorm";
+    const eligible = members.filter((m) => {
+      if (!m || m.muted === true || m.disabled === true) return false;
+      if (!includeChair && (m.role === "chair" || m.isChair === true)) return false;
+      return true;
+    });
     const keywords = extractKeywords(messages);
-    const scored = members
-      .filter(isSpeakerEligible)
+    const scored = eligible
       .map((m) => {
         const blob = memberSearchBlob(m, personaStore);
         let score = 0;
@@ -346,9 +351,15 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
         return { m, score };
       })
       .sort((a, b) => b.score - a.score);
+    const limitRaw = rules.speakersPerRound;
+    // limitRaw === 0 表示全员参与发言；未设置时保持兼容默认 2 位
+    const limit = limitRaw === 0 ? scored.length : Math.max(1, Number(limitRaw) || 2);
+    if (limit >= scored.length) {
+      return scored.map((s) => s.m);
+    }
     const positive = scored.filter((s) => s.score > 0);
-    const pool = positive.length > 0 ? positive : scored; // 保底：全员 0 分时仍取第一位
-    return pool.slice(0, 2).map((s) => s.m);
+    const pool = positive.length > 0 ? positive : scored; // 保底：全员 0 分时仍按序取
+    return pool.slice(0, limit).map((s) => s.m);
   }
 
   // 4) round_robin：按房间内最近一次 AI 发言者轮换
@@ -632,7 +643,10 @@ export class ChatroomEngine {
 
   async _callProvider(room, member, attempt, messages, signal) {
     const temperature = Number(member?.persona?.traits?.temperature ?? member?.temperature ?? 0.8) || 0.8;
-    const maxTokens = Math.max(256, Number(room?.rules?.maxTokensPerRoom) || 2048);
+    const lenMode = String(room?.rules?.replyLength || "medium");
+    const lenCap = lenMode === "short" ? 320 : (lenMode === "medium" ? 900 : 2048);
+    const roomCap = Math.max(256, Number(room?.rules?.maxTokensPerRoom) || 2048);
+    const maxTokens = Math.min(roomCap, lenCap);
     if (typeof this.callLlm === "function") {
       const res = await this.callLlm({
         providerId: attempt.providerId,
@@ -690,8 +704,16 @@ export class ChatroomEngine {
     return String(snap);
   }
 
+  _getUserProfile() {
+    if (typeof this.store?.getUserProfile === "function") {
+      try { return this.store.getUserProfile(); } catch {}
+    }
+    return { name: "群主", avatar: "😎", avatarUrl: "", bio: "" };
+  }
+
   _buildSystemPrompt(room, member, contextText, antiSycophancy, blind, { mentionedMe = false, hasPeerMessages = false } = {}) {
     const persona = this._personaOf(member);
+    const userProf = this._getUserProfile();
     const myId = memberKey(member);
     const myName = member?.displayName || member?.name || (persona?.name?.zh || persona?.name?.en) || myId || "成员";
     const lines = [];
@@ -710,6 +732,11 @@ export class ChatroomEngine {
     }
     if (member?.customPrompt) lines.push(`- 补充设定：${member.customPrompt}`);
 
+    // 注入用户（群主）自定义身份与人设
+    lines.push(`\n【发言人（群主）身份】`);
+    lines.push(`- 称呼：${userProf.name || "群主"}（聊天时请自然称呼对方）`);
+    if (userProf.bio) lines.push(`- 对方人设与背景：${userProf.bio}`);
+
     // 注入在场其他成员名单，建立群体认知
     const peers = (room?.members || []).filter((m) => m && !m.muted && memberKey(m) !== myId);
     if (peers.length > 0) {
@@ -722,15 +749,23 @@ export class ChatroomEngine {
       }
     }
 
-    lines.push(`\n【讨论规则】`);
+    lines.push(`\n【讨论与回复长度规则】`);
+    const lenMode = String(room?.rules?.replyLength || "medium");
+    if (lenMode === "short") {
+      lines.push(`- 回复长度（简短群聊风）：控制在 1~3 句话（约 40~120 字），像真实微信群聊一样精炼自然、有梗有态度，禁止写长篇大论或列一二三四小作文！`);
+    } else if (lenMode === "detailed") {
+      lines.push(`- 回复长度（详尽深度）：充分展开论据、边界条件与推演（约 300~700 字）。`);
+    } else {
+      lines.push(`- 回复长度（适中）：控制在 120~260 字，观点鲜明、不啰嗦。`);
+    }
     lines.push(`- 对话记录中每条消息均以「[发言者]：内容」标明来源；你只需以「${myName}」本人的身份直接输出发言正文，不要在开头重复写自己的名字标签。`);
     if (mentionedMe) {
-      lines.push(`- 用户刚刚专门 @点名 了你（${myName}），请务必正面、具体地回应用户点名你的问题！`);
+      lines.push(`- 刚刚有人专门 @点名 了你（${myName}），请务必正面、具体地接住对方的话！`);
     }
     if (blind) {
       lines.push(`- 本轮为首轮盲答：你看不到其他成员本轮的回答，请从你「${myName}」的立场独立给出鲜明观点，不要等别人。`);
     } else if (hasPeerMessages) {
-      lines.push(`- 你现在可以看到其他成员的发言。请直接针对某位或多位成员的具体论点展开回应、补充、质疑或反驳（直接用 @对方名字 点名互动），推进真正的多人讨论，不要各说各话！`);
+      lines.push(`- 你现在可以看到其他成员的发言。请直接针对某位或多位成员的具体论点展开回应、接梗、补充、质疑或反驳（可用 @对方名字 触发对方接话），推进真正的多人互动，不要各说各话！`);
     }
     if (antiSycophancy) {
       lines.push(`- 防附和铁律：严禁空泛地说“我同意楼上”“很有道理”；必须提出新的论据、反例、权衡维度或可验证质疑。`);
@@ -785,13 +820,14 @@ export class ChatroomEngine {
     });
     const chat = visible.slice(-30).map((m) => {
       if (m.role === "user") {
+        const uName = m.senderName || this._getUserProfile().name || "群主";
         const mNames = Array.isArray(m.mentionNames) && m.mentionNames.length
           ? m.mentionNames
           : (Array.isArray(m.mentions) ? m.mentions : []);
         const tag = mNames.length ? `（@点名：${mNames.map((n) => "@" + n).join(" ")}）` : "";
         return {
           role: "user",
-          content: `[用户]${tag}：${String(m.content || "")}`
+          content: `[${uName}]${tag}：${String(m.content || "")}`
         };
       }
       const speakerName = m.memberName || m.senderName || m.memberId || "成员";
@@ -859,11 +895,14 @@ export class ChatroomEngine {
     const turnSeq = (room?.state?.turnSeq || 0) + 1;
     const resolved = resolveRoomMentions(room, mentions, content);
 
-    // 追加用户消息（同时保留 role/senderType 与 mentions/mentionNames 供前端展示）
+    const userProf = this._getUserProfile();
+    // 追加用户消息（同时保留用户自定义昵称与头像）
     const userMsg = this.store.appendMessage(roomId, {
       role: "user",
       senderType: "user",
-      senderName: "你",
+      senderName: userProf.name || "群主",
+      avatar: userProf.avatar || "😎",
+      avatarUrl: userProf.avatarUrl || "",
       content: sanitizeContextText(String(content || "")),
       mentions: resolved.mentions,
       mentionNames: resolved.mentionNames,
@@ -931,6 +970,50 @@ export class ChatroomEngine {
     return promise;
   }
 
+  // ---------------- 自主多轮群聊（哈基米自己聊 N 轮，随时可急停） ----------------
+
+  async runAutoChat(roomId, { rounds = 3 } = {}) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const maxR = Math.max(1, Math.min(6, Number(rounds) || 3));
+    const pending = this._runningTurns.get(roomId);
+    if (pending) return pending;
+
+    const controller = new AbortController();
+    this._abortControllers.set(roomId, controller);
+
+    const run = (async () => {
+      let lastRes = null;
+      for (let i = 0; i < maxR; i++) {
+        if (controller.signal.aborted) break;
+        if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
+          const guard = this.orchStore.checkBudgetGuard();
+          if (guard?.open) {
+            this._emit(roomId, { type: "budget_blocked", reason: guard.reason });
+            break;
+          }
+        }
+        const curRoom = this.store.getRoom(roomId);
+        const turnSeq = (curRoom?.state?.turnSeq || 0) + 1;
+        lastRes = await this._executeRound(roomId, {
+          turnSeq,
+          blind: false,
+          mentions: [],
+          contextRefs: curRoom?.contextRefs,
+          workspacePath: curRoom?.workspacePath
+        });
+        if (lastRes?.converged || lastRes?.aborted) break;
+      }
+      return lastRes;
+    })().finally(() => {
+      this._abortControllers.delete(roomId);
+      this._runningTurns.delete(roomId);
+    });
+
+    this._runningTurns.set(roomId, run);
+    return run;
+  }
+
   // ---------------- 单轮执行核心 ----------------
 
   async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath }) {
@@ -959,6 +1042,9 @@ export class ChatroomEngine {
     // 盲答并行并发；非盲答串行接力（concurrency = 1），让后发言的成员实时看到前面成员刚说的话并展开互相讨论
     const concurrency = blind ? 4 : 1;
     const queue = [...speakers];
+    const followUpEnabled = !blind && room?.rules?.followUpMentions !== false;
+    let followUpsUsed = 0;
+    const MAX_FOLLOW_UPS = 2; // 防死循环：单轮最多触发 2 次哈基米互 @ 追麦
     const worker = async () => {
       while (queue.length > 0 && !controller.signal.aborted) {
         const member = queue.shift();
@@ -967,6 +1053,7 @@ export class ChatroomEngine {
         const persona = this._personaOf(member);
         const pName = persona?.name?.zh || persona?.name?.en || "";
         const mentionedMe =
+          member._followUpMentioned === true ||
           mentionSet.has("__all__") ||
           mentionSet.has("all") ||
           mentionSet.has("所有人") ||
@@ -1031,6 +1118,23 @@ export class ChatroomEngine {
           this._emit(roomId, { type: "member_message", message: record });
           // 按 billingMode 记录用量
           this._recordUsage(roomId, member, res, record.status);
+          // 哈基米互相 @ 自动追麦：若回复中 @ 了另一位未静音成员且尚未排队，立即追加其接话
+          if (followUpEnabled && !passed && followUpsUsed < MAX_FOLLOW_UPS) {
+            const peerMentions = resolveRoomMentions(room, [], record.content);
+            if (!peerMentions.mentionAll && peerMentions.mentions.length > 0) {
+              for (const targetId of peerMentions.mentions) {
+                if (followUpsUsed >= MAX_FOLLOW_UPS) break;
+                if (targetId === mid) continue; // 不自己 @ 自己
+                const targetMember = (room.members || []).find((m) => memberKey(m) === targetId && !m.muted && !m.disabled);
+                if (!targetMember) continue;
+                const alreadyQueued = queue.some((q) => memberKey(q) === targetId);
+                if (!alreadyQueued) {
+                  queue.push({ ...targetMember, _followUpMentioned: true });
+                  followUpsUsed++;
+                }
+              }
+            }
+          }
         } catch (err) {
           const aborted = controller.signal.aborted;
           errors.push({ memberId: mid, error: String(err?.message || err), aborted });
