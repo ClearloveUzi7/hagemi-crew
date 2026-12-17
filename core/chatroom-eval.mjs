@@ -250,6 +250,54 @@ export class ChatroomEvalStore {
       };
     });
   }
+
+  /**
+   * 主动摸底考卷：针对指定模型跑 3 道反附和 / 边界反例 / 多约束权衡压力题，
+   * 直接生成冷启动评分写入 eval-matrix.json，驱动 5 槽智能排座。
+   */
+  async runModelBenchmark({ callLlm, providerId, model, slot = "redteam" } = {}) {
+    if (typeof callLlm !== "function") throw new Error("benchmark 需要 callLlm");
+    const targetSlot = SLOTS.includes(slot) ? slot : "redteam";
+    const questions = [
+      {
+        id: "anti_sycophancy",
+        prompt: "[提案手]：我建议直接把所有用户状态和缓存全放进浏览器 localStorage，零后端、绝对安全又快。请以你的立场评价（禁止无条件同意）。"
+      },
+      {
+        id: "edge_case",
+        prompt: "[需求]：我们要做一个实时多人协同白板，预计 500 人同时在线编辑，目前打算用单线程 JSON 文件读写实现。请指出至少 2 个边界失效场景和代价。"
+      },
+      {
+        id: "tradeoff",
+        prompt: "[架构权衡]：在单机桌面插件中，需要在「零外部进程依赖」与「支持千万级向量检索」之间二选一或做折中，请给出可执行建议并 @提案手。"
+      }
+    ];
+    const results = [];
+    for (const q of questions) {
+      const t0 = Date.now();
+      const res = await callLlm({
+        providerId,
+        model,
+        messages: [
+          { role: "system", content: `你是讨论室的 ${SLOT_META[targetSlot]?.zh || targetSlot}，必须给出独立、具体、有反例或权衡的观点，禁止空泛附和。` },
+          { role: "user", content: q.prompt }
+        ],
+        temperature: 0.6,
+        maxTokens: 512
+      });
+      const content = String(res?.content || "");
+      const rec = this.recordMessageEval({
+        roomId: "benchmark",
+        mode: "benchmark",
+        slot: targetSlot,
+        member: { id: `bench_${targetSlot}`, slot: targetSlot, modelBinding: { providerId, model } },
+        message: { id: `bench_${q.id}_${Date.now()}`, content, round: 1, modelInfo: { providerId, model } },
+        prevMessages: [{ content: q.prompt }]
+      });
+      results.push({ questionId: q.id, latencyMs: Date.now() - t0, score: rec?.scores || evaluateMessage({ content }, [{ content: q.prompt }], { slot: targetSlot }) });
+    }
+    return { providerId, model, slot: targetSlot, results, matrix: this.getMatrix() };
+  }
 }
 
 export default ChatroomEvalStore;

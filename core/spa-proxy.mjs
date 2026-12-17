@@ -1457,6 +1457,24 @@ ${rawPrompt}`;
           if (sub === '/eval-matrix' && req.method === 'GET') {
             return send(200, { ok: true, matrix: evalStore.getMatrix(), slots: evalMod.SLOT_META || {} });
           }
+          if (sub === '/eval/benchmark' && req.method === 'POST') {
+            const body = await readBody(req);
+            const providerId = String(body?.providerId || '').trim();
+            const model = String(body?.model || '').trim();
+            const slot = String(body?.slot || 'redteam').trim();
+            if (!providerId || !model) return send(400, { ok: false, error: 'providerId and model required' });
+            const provider = orchStore.getProviderWithSecret(providerId);
+            if (!provider) return send(404, { ok: false, error: `provider not found: ${providerId}` });
+            const { callSingleProvider } = await import('../vendor/external-orchestrator/lib/llm-client.mjs');
+            const out = await evalStore.runModelBenchmark({
+              providerId,
+              model,
+              slot,
+              callLlm: ({ model: m, messages, temperature, maxTokens }) =>
+                callSingleProvider({ provider, model: m, messages, temperature, maxTokens })
+            });
+            return send(200, { ok: true, ...out });
+          }
           if (sub === '/backup' && req.method === 'GET') {
             return send(200, { ok: true, backup: crStore.exportBackupBundle() });
           }
@@ -1466,7 +1484,7 @@ ${rawPrompt}`;
             return send(200, { ok: true, restored });
           }
           if (sub === '/experts' && req.method === 'GET') {
-            const q = String(urlObj.searchParams.get('q') || '').trim();
+            const q = String(new URL('http://localhost' + url).searchParams.get('q') || '').trim();
             let experts = [];
             try {
               if (adapter && typeof adapter.callTool === 'function') {
@@ -1544,10 +1562,11 @@ ${rawPrompt}`;
             return send(200, { ok: true, deleted, personas: crStore.listPersonas() });
           }
           if (sub === '/memory/search' && req.method === 'GET') {
-            const q = String(urlObj.searchParams.get('q') || '').trim();
-            const qRoom = String(urlObj.searchParams.get('roomId') || '').trim();
-            const qSource = String(urlObj.searchParams.get('source') || '').trim();
-            const incIntimate = urlObj.searchParams.get('includeIntimate') === '1';
+            const sp = new URL('http://localhost' + url).searchParams;
+            const q = String(sp.get('q') || '').trim();
+            const qRoom = String(sp.get('roomId') || '').trim();
+            const qSource = String(sp.get('source') || '').trim();
+            const incIntimate = sp.get('includeIntimate') === '1';
             try { memoryIndex.syncChatroomStore(crStore); } catch {}
             const hits = memoryIndex.search(q, {
               roomId: qRoom,
@@ -1706,6 +1725,30 @@ ${rawPrompt}`;
               globalNotes,
             });
           }
+          if (action === 'memory' && segs[2] === 'pin-message' && req.method === 'POST') {
+            const body = await readBody(req);
+            const text = String(body?.text || '').trim();
+            if (!text) return send(400, { ok: false, error: 'text required' });
+            const memory = crStore.addSharedFact(roomId, text, 'pinned_message', { layer: 'knowledge', importance: 0.8 });
+            crEngine.invalidateMemoryCache(roomId);
+            try {
+              const curRoom = crStore.getRoom(roomId);
+              const latest = (memory.sharedFacts || []).slice(-1)[0];
+              if (latest) {
+                memoryIndex.upsert({
+                  id: `room_fact:${roomId}:${latest.id}`,
+                  source: 'chatroom_mem',
+                  roomId,
+                  layer: 'knowledge',
+                  importance: 0.8,
+                  intimate: Boolean(curRoom?.rules?.intimate),
+                  title: curRoom?.title || roomId,
+                  content: latest.text
+                });
+              }
+            } catch {}
+            return send(200, { ok: true, memory });
+          }
           if (action === 'memory' && segs[2] === 'fact' && req.method === 'POST') {
             const body = await readBody(req);
             const memory = crStore.addSharedFact(roomId, body?.text || '', body?.source || 'manual', {
@@ -1733,7 +1776,7 @@ ${rawPrompt}`;
             return send(200, { ok: true, memory });
           }
           if (action === 'memory' && segs[2] === 'fact' && segs[3] && req.method === 'DELETE') {
-            const force = urlObj.searchParams.get('force') === '1';
+            const force = new URL('http://localhost' + url).searchParams.get('force') === '1';
             const fid = decodeURIComponent(segs[3]);
             const memory = crStore.removeSharedFact(roomId, fid, { force });
             crEngine.invalidateMemoryCache(roomId);
@@ -1741,7 +1784,7 @@ ${rawPrompt}`;
             return send(200, { ok: true, memory });
           }
           if (action === 'journal' && req.method === 'GET') {
-            const pk = String(urlObj.searchParams.get('personaKey') || '').trim();
+            const pk = String(new URL('http://localhost' + url).searchParams.get('personaKey') || '').trim();
             return send(200, { ok: true, entries: crStore.listPersonaJournal(pk) });
           }
           if (action === 'journal' && req.method === 'POST') {

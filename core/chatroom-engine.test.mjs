@@ -802,3 +802,32 @@ test("soul-md & lanxi Phase 3：身份锚防OOC + companion模式 + 单卡记忆
   assert.ok(seen[0].includes("我是猫娘核心锚喵~"), "应包含锚文本");
   assert.ok(!seen[0].includes("不应注入的跨房记忆"), "memoryEnabled=false 或 intimate=true 时不应注入跨房记忆");
 });
+
+test("Phase 4：SSE member_delta 流式发射与 roomBudgetTokens 单房累计熔断", async () => {
+  const events = [];
+  const callLlm = async ({ onDelta }) => {
+    if (typeof onDelta === "function") {
+      onDelta("第一段", "第一段");
+      await new Promise((r) => setTimeout(r, 90));
+      onDelta("第二段", "第一段第二段");
+    }
+    return { content: "第一段第二段", usage: { promptTokens: 400, completionTokens: 200, totalTokens: 600 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    rules: { blindRound1: false, speakersPerRound: 1, roomBudgetTokens: 500, speakerPolicy: "local_relevance" },
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "架构师", role: "member", modelBinding: { providerId: "p1", model: "m1" } }
+    ]
+  }), callLlm);
+  engine.subscribeEvents("room-1", (ev) => events.push(ev));
+
+  await engine.runUserTurn("room-1", { content: "流式测试" });
+  assert.ok(events.some((e) => e.type === "member_delta" && e.content.includes("第一段")), "应发射 member_delta 流式事件");
+
+  // 此时累计已达 600 >= 500，下一轮应触发单房累计预算熔断
+  await assert.rejects(
+    () => engine.runUserTurn("room-1", { content: "超预算测试" }),
+    /累计预算已用尽/
+  );
+  assert.ok(events.some((e) => e.type === "budget_exceeded"), "超预算应发出 budget_exceeded 事件");
+});

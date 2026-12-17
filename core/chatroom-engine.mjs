@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { callSingleProvider } from "../vendor/external-orchestrator/lib/llm-client.mjs";
+import { callProviderStreaming } from "./chatroom-stream.mjs";
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -656,7 +657,7 @@ export class ChatroomEngine {
 
   // ---------------- LLM 调用（含 fallback 容灾） ----------------
 
-  async _invokeMember(room, member, messages, controller) {
+  async _invokeMember(room, member, messages, controller, onDelta = null) {
     const timeoutMs = Math.max(1000, Number(room?.rules?.memberTimeoutMs) || DEFAULT_MEMBER_TIMEOUT_MS);
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     // 组合信号：房间级急停或成员超时，任一触发即中断
@@ -678,7 +679,7 @@ export class ChatroomEngine {
     for (const attempt of attempts) {
       const t0 = Date.now();
       try {
-        const res = await this._callProvider(room, member, attempt, messages, signal);
+        const res = await this._callProvider(room, member, attempt, messages, signal, onDelta);
         const text = String(res?.content || "").trim();
         if (!text) {
           // 推理模型额度耗尽或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
@@ -702,13 +703,14 @@ export class ChatroomEngine {
     throw lastErr || new Error("no provider available");
   }
 
-  async _callProvider(room, member, attempt, messages, signal) {
+  async _callProvider(room, member, attempt, messages, signal, onDelta = null) {
     const temperature = Number(member?.persona?.traits?.temperature ?? member?.temperature ?? 0.8) || 0.8;
     const lenMode = String(room?.rules?.replyLength || "medium");
-    // 为思考型模型（如 glm-5.3 / deepseek-r1）预留足够思考额度，防止 320 token 被思考链吃光导致空气泡；字数风格由 prompt 约束
+    // 拆分单次回复上限（maxTokensPerReply）与单房累计预算（roomBudgetTokens），兼容历史 maxTokensPerRoom
     const lenCap = lenMode === "short" ? 1024 : (lenMode === "medium" ? 2048 : 4096);
-    const roomCap = Math.max(1024, Number(room?.rules?.maxTokensPerRoom) || 2048);
-    const maxTokens = Math.min(roomCap, lenCap);
+    const legacyPerReply = Number(room?.rules?.maxTokensPerRoom);
+    const replyCap = Number(room?.rules?.maxTokensPerReply) || (legacyPerReply > 0 && legacyPerReply < 8192 ? legacyPerReply : 2048);
+    const maxTokens = Math.min(Math.max(1024, replyCap), lenCap);
     if (typeof this.callLlm === "function") {
       const res = await this.callLlm({
         providerId: attempt.providerId,
@@ -717,7 +719,8 @@ export class ChatroomEngine {
         messages,
         temperature,
         maxTokens,
-        signal
+        signal,
+        onDelta
       });
       const content = String(res?.content ?? res?.text ?? "");
       return { content, usage: res?.usage || { promptTokens: 0, completionTokens: 0, totalTokens: 0 } };
@@ -725,13 +728,14 @@ export class ChatroomEngine {
     if (!this.orchStore) throw new Error("未提供 orchStore 或 callLlm，无法调用 LLM");
     const provider = this.orchStore.getProviderWithSecret(attempt.providerId);
     if (!provider) throw new Error(`未找到渠道：${attempt.providerId}`);
-    const result = await callSingleProvider({
+    const result = await callProviderStreaming({
       provider,
       model: attempt.model || provider.defaultModel,
       messages,
       temperature,
       maxTokens,
-      signal
+      signal,
+      onDelta
     });
     return {
       content: String(result?.content ?? ""),
@@ -1020,13 +1024,54 @@ export class ChatroomEngine {
     };
   }
 
+  _checkRoomBudget(room, roomId) {
+    if (!room) return;
+    const budget = Number(room?.rules?.roomBudgetTokens ?? 60000);
+    if (budget <= 0) return;
+    const used = Number(room?.state?.totalInputTokens || 0) + Number(room?.state?.totalOutputTokens || 0);
+    if (used >= budget) {
+      this._emit(roomId, { type: "budget_exceeded", usedTokens: used, budgetTokens: budget });
+      throw new Error(`本房间累计预算已用尽（${used} / ${budget} tokens），请在顶栏调高预算或重置计数`);
+    }
+  }
+
+  _maybeAutoDigest(roomId) {
+    try {
+      const room = this.store.getRoom(roomId);
+      if (!room || room?.rules?.intimate) return;
+      const msgs = this.store.listMessages(roomId).filter((m) => m && m.status !== "passed" && m.status !== "error");
+      if (msgs.length < 15 || msgs.length % 15 !== 0) return;
+      const recent = msgs.slice(-15);
+      const userLines = recent.filter((m) => m.role === "user").map((m) => String(m.content || "").trim()).filter(Boolean);
+      const aiLines = recent.filter((m) => m.role === "assistant").map((m) => `${m.memberName || m.memberId}: ${String(m.content || "").replace(/\s+/g, " ").slice(0, 80)}`);
+      const digest = userLines.length
+        ? `阶段讨论（近15条）围绕「${userLines[userLines.length - 1].slice(0, 60)}」，要点：${aiLines.slice(-2).join("；")}`
+        : `阶段讨论（近15条）要点：${aiLines.slice(-2).join("；")}`;
+      if (typeof this.store?.appendEpisode === "function") {
+        this.store.appendEpisode(roomId, { summary: digest.slice(0, 400), round: room?.state?.round || 0 });
+      }
+      if (this.memoryIndex) {
+        this.memoryIndex.upsert({
+          id: `auto_ep:${roomId}:${msgs.length}`,
+          source: "chatroom_mem",
+          roomId,
+          layer: "episodic",
+          importance: 0.55,
+          intimate: false,
+          title: `${room.title || roomId} · 自动沉淀`,
+          content: digest.slice(0, 400)
+        });
+      }
+    } catch {}
+  }
+
   // ---------------- 用户回合 ----------------
 
   async runUserTurn(roomId, { content, mentions, replyTo, attachments } = {}) {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
 
-    // 预算熔断检查
+    // 预算熔断检查（全局 + 单房累计）
     if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
       const guard = this.orchStore.checkBudgetGuard();
       if (guard?.open) {
@@ -1034,6 +1079,7 @@ export class ChatroomEngine {
         throw new Error(`预算熔断开启，拒绝执行本回合：${guard.reason}`);
       }
     }
+    this._checkRoomBudget(room, roomId);
 
     // 脱敏并清洗用户附件（拦截 .env / 私钥等敏感文件）
     const safeAttachments = [];
@@ -1125,6 +1171,7 @@ export class ChatroomEngine {
       const guard = this.orchStore.checkBudgetGuard();
       if (guard?.open) throw new Error(`预算熔断开启：${guard.reason}`);
     }
+    this._checkRoomBudget(room, roomId);
     const pending = this._runningTurns.get(roomId);
     if (pending) return pending;
 
@@ -1244,7 +1291,22 @@ export class ChatroomEngine {
             mentionedMe
           });
           const started = Date.now();
-          const res = await this._invokeMember(room, member, chatMessages, controller);
+          let lastEmitAt = 0;
+          const onDelta = blind ? null : (delta, fullText) => {
+            const nowTs = Date.now();
+            if (nowTs - lastEmitAt < 80) return;
+            lastEmitAt = nowTs;
+            this._emit(roomId, {
+              type: "member_delta",
+              memberId: mid,
+              senderName: mName,
+              avatar: member.avatar || persona?.avatar || "",
+              color: member.color || persona?.color || "",
+              round,
+              content: fullText
+            });
+          };
+          const res = await this._invokeMember(room, member, chatMessages, controller, onDelta);
           const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
           const record = this.store.appendMessage(roomId, {
             role: "assistant",
@@ -1288,6 +1350,8 @@ export class ChatroomEngine {
           this._emit(roomId, { type: "member_message", message: record });
           // 按 billingMode 记录用量
           this._recordUsage(roomId, member, res, record.status);
+          // 每满 15 条非私密消息后台轻量自动沉淀
+          this._maybeAutoDigest(roomId);
           // 哈基米互相 @ 自动追麦：若回复中 @ 了另一位未静音成员且尚未排队，立即追加其接话
           if (followUpEnabled && !passed && followUpsUsed < MAX_FOLLOW_UPS) {
             const peerMentions = resolveRoomMentions(room, [], record.content);
@@ -1399,6 +1463,16 @@ export class ChatroomEngine {
     try {
       const billingMode = this.store.getRoom(roomId)?.billingMode || "direct";
       const usage = this._usageOf(res);
+      if (typeof this.store?.updateRoomMeta === "function") {
+        this.store.updateRoomMeta(roomId, (r) => ({
+          ...r,
+          state: {
+            ...(r.state || {}),
+            totalInputTokens: (Number(r.state?.totalInputTokens) || 0) + usage.inputTokens,
+            totalOutputTokens: (Number(r.state?.totalOutputTokens) || 0) + usage.outputTokens
+          }
+        }));
+      }
       this._emit(roomId, {
         type: "usage",
         billingMode,

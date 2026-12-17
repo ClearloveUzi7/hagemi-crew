@@ -66,3 +66,19 @@ test("ChatroomEvalStore: 持久化 eval-ledger.jsonl 与 eval-matrix.json 并支
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("runModelBenchmark 主动摸底考卷生成冷启动矩阵", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-bench-"));
+  const evalStore = new ChatroomEvalStore({ dataDir: dir });
+  const res = await evalStore.runModelBenchmark({
+    providerId: "prov-1",
+    model: "model-bench",
+    slot: "redteam",
+    callLlm: async () => ({
+      content: "但是这里有明显的单点风险：1. JSON 并发写入会丢失数据；2. 建议 @提案手 补充并发锁设计。"
+    })
+  });
+  assert.equal(res.results.length, 3);
+  assert.ok(res.matrix.entries.some((e) => e.model === "model-bench" && e.slot === "redteam" && e.samples === 3));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
