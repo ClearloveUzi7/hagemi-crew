@@ -9,6 +9,7 @@ import { createRouter } from './core/router.mjs';
 import { createBus } from './core/bus.mjs';
 import { createSpaProxy } from './core/spa-proxy.mjs';
 import * as agyAdapter from './core/adapters/adapter-agy-agency-agents.mjs';
+import { ROOM_MCP_TOOLS, isRoomTool, handleRoomTool } from './core/chatroom-mcp.mjs';
 
 const LOG_TAG = '[stitu-o-mcp]';
 const ROOT = resolve(import.meta.dirname);
@@ -104,6 +105,7 @@ async function getTools() {
       sourceTool: r.upstream,
     });
   }
+  tools.push(...ROOM_MCP_TOOLS);
   toolsCache = tools;
   return tools;
 }
@@ -131,6 +133,10 @@ async function handleRequest(req) {
     const { name, arguments: args } = req.params || {};
     const traceId = randomUUID().slice(0, 8);
     try {
+      if (isRoomTool(name)) {
+        const res = await handleRoomTool(name, args || {});
+        return send({ jsonrpc: '2.0', id: req.id, result: res });
+      }
       const r = await router.callTool(name, args || {}, traceId);
       // r.result 已是 MCP 标准 { content: [...], isError? }，直接转发，不再双层套娃
       if (r.ok) return send({ jsonrpc: '2.0', id: req.id, result: r.result });

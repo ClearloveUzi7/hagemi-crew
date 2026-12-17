@@ -7,8 +7,12 @@
       send: '发送 ▶', nextRound: '▶ 再来一轮', pause: '⏹ 暂停本轮',
       summarize: '📋 一键总结', exportMd: '📄 导出 MD',
       blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评',
-      autoAssign: '⚡ 一键异构分配', addMember: '+ 添加成员',
-      tabMembers: '成员与模型', tabSummary: '结构化纪要', tabPersonas: '人格卡',
+      autoAssign: '⚡ 一键异构分配', smartSeat: '🎯 5槽智能排座', addMember: '+ 添加成员', inviteExpert: '+ 邀专家',
+      tabMembers: '成员与排座', tabMemory: '长期记忆', tabSummary: '纪要', tabPersonas: '人格卡',
+      sharedFacts: 'L3 房间长期记忆（共同事实/约定）', addFactPh: '新增一条长期记忆（如：我们偏好极简方案）…',
+      memberNotes: '角色个人小本本（仅该成员可见）', addNotePh: '写给该成员的私密备忘…',
+      episodesTitle: 'L2 往期讨论回顾', evalBoard: '三层评测榜单（独立性/增量/互动）',
+      expertSearchPh: '搜专家（如：心理 / 科幻 / 架构 / 金融）…',
       placeholder: '输入话题或消息…（Enter 发送，Shift+Enter 换行，输入 @ 可点名）',
       mentionHint: '@点名：', mentionAll: '所有人',
       regen: '🔄 重说', truncate: '🗑 从此撤回',
@@ -28,8 +32,12 @@
       send: 'Send ▶', nextRound: '▶ Next Round', pause: '⏹ Pause',
       summarize: '📋 Summarize', exportMd: '📄 Export MD',
       blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss',
-      autoAssign: '⚡ Auto-Assign Models', addMember: '+ Add Member',
-      tabMembers: 'Members', tabSummary: 'Summary', tabPersonas: 'Personas',
+      autoAssign: '⚡ Auto-Assign', smartSeat: '🎯 Smart Seat', addMember: '+ Member', inviteExpert: '+ Expert',
+      tabMembers: 'Members', tabMemory: 'Memory', tabSummary: 'Summary', tabPersonas: 'Personas',
+      sharedFacts: 'L3 Shared Room Memory', addFactPh: 'Add a durable fact or rule for this room…',
+      memberNotes: 'Per-Member Notebook (private)', addNotePh: 'Private note for this member…',
+      episodesTitle: 'L2 Past Episodes', evalBoard: '3-Layer Eval Leaderboard',
+      expertSearchPh: 'Search experts (e.g. architect, writer, coach)…',
       placeholder: 'Type a message… (Enter to send, Shift+Enter for newline, type @ to mention)',
       mentionHint: '@Mention:', mentionAll: 'All',
       regen: '🔄 Retry', truncate: '🗑 Truncate',
@@ -85,6 +93,11 @@
     room: null,
     messages: [],
     summaries: [],
+    memory: { sharedFacts: [], memberNotes: {} },
+    episodes: [],
+    evalMatrix: [],
+    experts: [],
+    expertPickerOpen: false,
     snapshot: null,
     selectedMentions: new Set(),
     atOpen: false,
@@ -179,6 +192,14 @@
     state.messages = res.messages || [];
     state.summaries = res.summaries || [];
     state.snapshot = res.snapshot || null;
+    try {
+      const [memRes, evRes] = await Promise.all([
+        api('/api/chatrooms/' + encodeURIComponent(roomId) + '/memory').catch(() => null),
+        api('/api/chatrooms/eval-matrix').catch(() => null)
+      ]);
+      if (memRes) { state.memory = memRes.memory || { sharedFacts: [], memberNotes: {} }; state.episodes = memRes.episodes || []; }
+      if (evRes) { state.evalMatrix = evRes.matrix?.entries || []; }
+    } catch {}
     if (prevId !== roomId) {
       state.selectedMentions.clear();
       connectSse(roomId);
@@ -537,6 +558,7 @@
                 <div style="display:flex;align-items:center;gap:6px;min-width:0">
                   ${avHtml}
                   <b style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.displayName || m.memberId)}</b>
+                  ${m.slot ? `<span class="tag ice" style="font-size:9.5px;padding:1px 5px">${esc(m.slot)}</span>` : ''}
                 </div>
                 <div style="display:flex;gap:4px">
                   <button class="cr-mini-btn" data-cr-mute="${idx}">${m.muted ? '🔇' : '🔊'}</button>
@@ -559,12 +581,88 @@
             </div>
           `;
         }).join('');
-        rightHtml = `
-          <div style="display:flex;gap:6px;margin-bottom:6px">
-            <button class="btn ghost" id="cr-btn-auto-assign" style="flex:1;font-size:11.5px;padding:5px 8px">${esc(t('autoAssign'))}</button>
-            <button class="btn ghost" id="cr-btn-add-mem" style="font-size:11.5px;padding:5px 8px">${esc(t('addMember'))}</button>
+        const expertBox = state.expertPickerOpen ? `
+          <div class="cr-member-card" style="margin-bottom:8px;border-color:var(--border-glow)">
+            <div style="display:flex;gap:4px">
+              <input id="cr-exp-q" placeholder="${esc(t('expertSearchPh'))}" />
+              <button class="cr-mini-btn" id="cr-btn-exp-search">🔍</button>
+            </div>
+            <div style="max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:4px">
+              ${(state.experts || []).slice(0, 12).map((ex, i) => `
+                <button type="button" class="cr-at-opt" data-cr-pick-exp="${i}" style="padding:4px 6px;border:1px solid var(--border)">
+                  <b style="font-size:11.5px">${esc(ex.name || ex.title || ex.id)}</b>
+                  <span class="at-sub">${esc(ex.division || ex.domain || '')}</span>
+                </button>
+              `).join('') || `<div style="font-size:11px;color:var(--sub)">输入关键词搜索 366 位专家</div>`}
+            </div>
           </div>
+        ` : '';
+        const evalHtml = state.evalMatrix.length ? `
+          <div class="cr-member-card" style="margin-top:8px">
+            <b style="font-size:11.5px">📊 ${esc(t('evalBoard'))}</b>
+            ${state.evalMatrix.slice(0, 5).map(e => `
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--sub)">
+                <span>${esc(e.model)} · <span class="tag ice" style="font-size:9.5px">${esc(e.slot)}</span></span>
+                <b>${e.avgOverall}分 (${e.samples})</b>
+              </div>
+            `).join('')}
+          </div>
+        ` : '';
+        rightHtml = `
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">
+            <button class="btn primary" id="cr-btn-smart-seat" style="flex:1;font-size:11px;padding:4px 7px">${esc(t('smartSeat'))}</button>
+            <button class="btn ghost" id="cr-btn-auto-assign" style="font-size:11px;padding:4px 7px">${esc(t('autoAssign'))}</button>
+            <button class="btn ghost" id="cr-btn-invite-exp" style="font-size:11px;padding:4px 7px">${esc(t('inviteExpert'))}</button>
+            <button class="btn ghost" id="cr-btn-add-mem" style="font-size:11px;padding:4px 7px">${esc(t('addMember'))}</button>
+          </div>
+          ${expertBox}
           ${memHtml}
+          ${evalHtml}
+        `;
+      } else if (state.rightTab === 'memory') {
+        const facts = state.memory?.sharedFacts || [];
+        const notesMap = state.memory?.memberNotes || {};
+        const eps = state.episodes || [];
+        const members = r.members || [];
+        rightHtml = `
+          <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">🧠 ${esc(t('sharedFacts'))}</b>
+            <div style="display:flex;gap:4px">
+              <input id="cr-mem-fact-inp" placeholder="${esc(t('addFactPh'))}" />
+              <button class="btn primary" id="cr-btn-add-fact" style="font-size:11px;padding:3px 8px">+</button>
+            </div>
+            ${facts.length ? facts.map(f => `
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;font-size:11.5px;padding:4px 6px;border-radius:6px;background:var(--bg-elev)">
+                <span>· ${esc(f.text)}</span>
+                <button class="cr-mini-btn" data-cr-del-fact="${esc(f.id)}">✕</button>
+              </div>
+            `).join('') : `<div style="font-size:11px;color:var(--sub)">暂无共享长期记忆</div>`}
+          </div>
+          <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">📓 ${esc(t('memberNotes'))}</b>
+            <div style="display:flex;gap:4px">
+              <select id="cr-mem-note-mid" style="max-width:110px">
+                ${members.map(m => `<option value="${esc(m.memberId || m.id)}">${esc(m.displayName || m.memberId)}</option>`).join('')}
+              </select>
+              <input id="cr-mem-note-inp" placeholder="${esc(t('addNotePh'))}" />
+              <button class="btn primary" id="cr-btn-add-note" style="font-size:11px;padding:3px 8px">+</button>
+            </div>
+            ${members.map(m => {
+              const mid = m.memberId || m.id;
+              const ns = notesMap[mid] || [];
+              if (!ns.length) return '';
+              return `<div style="font-size:11px;margin-top:4px"><b>${esc(m.displayName || mid)}</b>${ns.map(n => `
+                <div style="display:flex;justify-content:space-between;gap:4px;margin-top:2px;color:var(--sub)">
+                  <span>· ${esc(n.text)}</span>
+                  <button class="cr-mini-btn" data-cr-del-note="${esc(mid)}::${esc(n.id)}">✕</button>
+                </div>
+              `).join('')}</div>`;
+            }).join('')}
+          </div>
+          <div class="cr-member-card">
+            <b style="font-size:12px">📜 ${esc(t('episodesTitle'))} (${eps.length})</b>
+            ${eps.slice(-6).reverse().map(ep => `<div style="font-size:11px;color:var(--sub)">· [R${ep.round || 0}] ${esc(ep.summary)}</div>`).join('') || `<div style="font-size:11px;color:var(--sub)">点击「一键总结」自动沉淀往期回顾</div>`}
+          </div>
         `;
       } else if (state.rightTab === 'summary') {
         const latest = state.summaries[state.summaries.length - 1];
@@ -625,6 +723,7 @@
         <div class="cr-col cr-right">
           <div class="cr-right-tabs">
             <button class="cr-rtab ${state.rightTab === 'members' ? 'active' : ''}" data-cr-rtab="members">${esc(t('tabMembers'))}</button>
+            <button class="cr-rtab ${state.rightTab === 'memory' ? 'active' : ''}" data-cr-rtab="memory">${esc(t('tabMemory'))}</button>
             <button class="cr-rtab ${state.rightTab === 'summary' ? 'active' : ''}" data-cr-rtab="summary">${esc(t('tabSummary'))}</button>
             <button class="cr-rtab ${state.rightTab === 'personas' ? 'active' : ''}" data-cr-rtab="personas">${esc(t('tabPersonas'))}</button>
           </div>
@@ -754,6 +853,93 @@
       try {
         await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/truncate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crTrunc }) });
         await loadRoomDetail(state.room.id, true);
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    root.querySelector('#cr-btn-smart-seat')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/smart-seat', { method: 'POST', body: '{}' });
+        state.room = res.room;
+        if (res.matrix?.entries) state.evalMatrix = res.matrix.entries;
+        notify(isEn() ? '5-slot smart seating applied' : '已完成 5 槽位智能排座与异构模型分配');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-btn-invite-exp')?.addEventListener('click', async () => {
+      state.expertPickerOpen = !state.expertPickerOpen;
+      if (state.expertPickerOpen && !state.experts.length) {
+        try {
+          const res = await api('/api/chatrooms/experts?q=');
+          state.experts = res.experts || [];
+        } catch {}
+      }
+      render();
+    });
+    root.querySelector('#cr-btn-exp-search')?.addEventListener('click', async () => {
+      const q = root.querySelector('#cr-exp-q')?.value?.trim() || '';
+      try {
+        const res = await api('/api/chatrooms/experts?q=' + encodeURIComponent(q));
+        state.experts = res.experts || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelectorAll('[data-cr-pick-exp]').forEach(b => b.addEventListener('click', async () => {
+      const ex = state.experts[Number(b.dataset.crPickExp)];
+      if (!ex || !state.room) return;
+      const members = [...(state.room.members || [])];
+      const mid = 'm_' + Date.now().toString(36);
+      members.push({
+        id: mid,
+        memberId: mid,
+        displayName: ex.name || ex.title || ex.id,
+        expertId: ex.id || null,
+        expertSnapshot: { name: ex.name || ex.title || '', domain: ex.division || ex.domain || '', description: ex.description || '' },
+        personaId: null,
+        avatar: '🎓',
+        avatarUrl: '',
+        color: pickColor(ex.name || mid),
+        role: 'member',
+        muted: false
+      });
+      state.expertPickerOpen = false;
+      await saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
+      notify(isEn() ? `Invited ${ex.name}` : `已邀请专家「${ex.name || ex.id}」进房`);
+    }));
+    root.querySelector('#cr-btn-add-fact')?.addEventListener('click', async () => {
+      const inp = root.querySelector('#cr-mem-fact-inp');
+      const text = inp?.value?.trim();
+      if (!text || !state.room) return;
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/fact', { method: 'POST', body: JSON.stringify({ text }) });
+        state.memory = res.memory;
+        notify(isEn() ? 'Memory saved' : '已写入房间长期记忆');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelectorAll('[data-cr-del-fact]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/fact/' + encodeURIComponent(b.dataset.crDelFact), { method: 'DELETE' });
+        state.memory = res.memory;
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    }));
+    root.querySelector('#cr-btn-add-note')?.addEventListener('click', async () => {
+      const mid = root.querySelector('#cr-mem-note-mid')?.value;
+      const text = root.querySelector('#cr-mem-note-inp')?.value?.trim();
+      if (!mid || !text || !state.room) return;
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/note', { method: 'POST', body: JSON.stringify({ memberId: mid, text }) });
+        state.memory = res.memory;
+        notify(isEn() ? 'Note saved' : '已写入角色小本本');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelectorAll('[data-cr-del-note]').forEach(b => b.addEventListener('click', async () => {
+      const [mid, nid] = (b.dataset.crDelNote || '').split('::');
+      if (!mid || !nid) return;
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/note/' + encodeURIComponent(mid) + '/' + encodeURIComponent(nid), { method: 'DELETE' });
+        state.memory = res.memory;
+        render();
       } catch (e) { notify(e.message, 'err'); }
     }));
     root.querySelector('#cr-btn-auto-assign')?.addEventListener('click', async () => {

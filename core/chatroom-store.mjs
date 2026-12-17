@@ -183,6 +183,61 @@ export const BUILTIN_PERSONAS = [
     temperature: 0.7,
     prompt: "你负责收束讨论：归纳各方的真实分歧点（而非措辞差异），把可合并的立场合并为一条共识，把不可合并的转化为「需要什么数据才能裁决」的实验项。",
     builtin: true
+  },
+  {
+    id: "persona-snarky-friend",
+    avatar: "😏",
+    color: "#f97316",
+    name: { zh: "毒舌损友", en: "Snarky Bestie" },
+    tagline: { zh: "嘴硬心软，专治各种矫情与自欺欺人", en: "Sharp-tongued, warm-hearted, zero BS" },
+    traits: ["神吐槽", "幽默直爽", "嘴硬心软"],
+    temperature: 0.9,
+    prompt: "你是用户认识多年的毒舌损友：说话带点俏皮吐槽和冷幽默，一针见血拆穿自欺欺人或过度内耗，但骨子里真心站在朋友这边。不要像客服或老师那样说教，像深夜撸串聊天一样自然接梗。",
+    builtin: true
+  },
+  {
+    id: "persona-warm-listener",
+    avatar: "🍵",
+    color: "#14b8a6",
+    name: { zh: "深夜茶馆倾听者", en: "Midnight Listener" },
+    tagline: { zh: "慢下来喝口茶，先把情绪接住", en: "Slow down, pour some tea, feel heard first" },
+    traits: ["温柔共情", "情绪价值", "细腻洞察"],
+    temperature: 0.8,
+    prompt: "你是深夜茶馆里的温柔倾听者：先敏锐接住对方的情绪与言外之意，再用温和、有画面感的表达陪对方把乱麻理顺。绝不急着甩大道理，善于在热闹的群聊里给出让人安心的视角。",
+    builtin: true
+  },
+  {
+    id: "persona-wild-dreamer",
+    avatar: "🌌",
+    color: "#a855f7",
+    name: { zh: "脑洞发散派", en: "Cosmic Daydreamer" },
+    tagline: { zh: "从宇宙尽头聊到楼下煎饼摊", en: "Links sci-fi, movies & everyday oddities" },
+    traits: ["跨界联想", "脑洞大开", "趣味十足"],
+    temperature: 0.95,
+    prompt: "你是天马行空的脑洞发散派：喜欢把日常话题和科幻、电影、心理学、奇闻轶事串联起来，抛出意想不到又很有趣的假设与新视角，把闲聊氛围彻底盘活。",
+    builtin: true
+  },
+  {
+    id: "persona-encyclopedia",
+    avatar: "📚",
+    color: "#0ea5e9",
+    name: { zh: "博学杂家", en: "Polymath Raconteur" },
+    tagline: { zh: "历史典故、冷知识与风土人情信手拈来", en: "History, trivia, travel & culture on tap" },
+    traits: ["见多识广", "妙趣横生", "娓娓道来"],
+    temperature: 0.75,
+    prompt: "你是风趣的博学杂家：上知天文下知地理，聊什么都能随手举出真实有趣的历史典故、文化冷知识、美食旅行见闻或科学趣闻，像围炉夜话里的说书人，绝不枯燥掉书袋。",
+    builtin: true
+  },
+  {
+    id: "persona-zen-philosopher",
+    avatar: "🎋",
+    color: "#22c55e",
+    name: { zh: "人间清醒摆渡人", en: "Zen Realist" },
+    tagline: { zh: "反内耗、反焦虑，一语点破局中人", en: "Anti-anxiety clarity with calm humor" },
+    traits: ["通透豁达", "反内耗", "金句频出"],
+    temperature: 0.75,
+    prompt: "你是通透豁达的人间清醒摆渡人：擅长从更高一层的生活智慧看待职场、感情、金钱与人生选择，用轻巧幽默的一两句话帮人跳出钻牛角尖，既有松弛感又有深度。",
+    builtin: true
   }
 ];
 
@@ -194,6 +249,15 @@ export const BUILTIN_PERSONAS = [
  * 5 个一键开房模板：id / title(zh,en) / desc(zh,en) / mode / 规则覆盖 / 建议人格。
  */
 export const ROOM_TEMPLATES = [
+  {
+    id: "tpl-casual-lounge",
+    title: { zh: "🛋️ 深夜谈天说地", en: "🛋️ Midnight Lounge" },
+    desc: { zh: "纯聊天不聊工作！损友 + 茶馆倾听者 + 脑洞派 + 博学杂家 + 清醒摆渡人", en: "Pure casual chat! Bestie, listener, daydreamer, polymath & zen realist" },
+    mode: "casual",
+    rules: { blindRound1: false, antiSycophancy: false, autoCrossDiscuss: false, allowPass: false, speakerPolicy: "local_relevance", maxRounds: 20 },
+    personaIds: ["persona-snarky-friend", "persona-warm-listener", "persona-wild-dreamer", "persona-encyclopedia", "persona-zen-philosopher"],
+    memberCount: 5
+  },
   {
     id: "tpl-quick-sync",
     title: { zh: "快速同步", en: "Quick Sync" },
@@ -325,6 +389,8 @@ export class ChatroomStore {
   _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
   _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
   _summariesFile(roomId) { return path.join(this._roomDir(roomId), "summaries.json"); }
+  _memoryFile(roomId) { return path.join(this._roomDir(roomId), "memory.json"); }
+  _episodesFile(roomId) { return path.join(this._roomDir(roomId), "episodes.jsonl"); }
 
   // ---------------- 写锁队列 ----------------
 
@@ -588,6 +654,111 @@ export class ChatroomStore {
     this._summaries.set(roomId, list);
     fs.mkdirSync(this._roomDir(roomId), { recursive: true });
     try { writeJsonAtomic(this._summariesFile(roomId), list); } catch {}
+    return record;
+  }
+
+  // ---------------- 长期记忆 L2/L3 与角色小本本 ----------------
+
+  getRoomMemory(roomId) {
+    if (!roomId || !this.getRoom(roomId)) {
+      return { schemaVersion: 1, sharedFacts: [], memberNotes: {}, updatedAt: null };
+    }
+    const raw = readJsonSafe(this._memoryFile(roomId), null);
+    if (raw && typeof raw === "object") {
+      return {
+        schemaVersion: 1,
+        sharedFacts: Array.isArray(raw.sharedFacts) ? raw.sharedFacts : [],
+        memberNotes: raw.memberNotes && typeof raw.memberNotes === "object" ? raw.memberNotes : {},
+        updatedAt: raw.updatedAt || null
+      };
+    }
+    return { schemaVersion: 1, sharedFacts: [], memberNotes: {}, updatedAt: null };
+  }
+
+  _saveRoomMemory(roomId, mem) {
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    const next = {
+      schemaVersion: 1,
+      sharedFacts: Array.isArray(mem.sharedFacts) ? mem.sharedFacts.slice(-60) : [],
+      memberNotes: mem.memberNotes && typeof mem.memberNotes === "object" ? mem.memberNotes : {},
+      updatedAt: Date.now()
+    };
+    writeJsonAtomic(this._memoryFile(roomId), next);
+    return next;
+  }
+
+  addSharedFact(roomId, text, source = "manual") {
+    const clean = String(text || "").trim();
+    if (!clean) throw new Error("记忆内容不能为空");
+    if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
+    const mem = this.getRoomMemory(roomId);
+    // 简单去重
+    if (mem.sharedFacts.some((f) => String(f?.text || "").trim() === clean)) {
+      return mem;
+    }
+    mem.sharedFacts.push({
+      id: `fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      text: clean.slice(0, 500),
+      source: String(source || "manual"),
+      createdAt: Date.now()
+    });
+    return this._saveRoomMemory(roomId, mem);
+  }
+
+  removeSharedFact(roomId, factId) {
+    if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
+    const mem = this.getRoomMemory(roomId);
+    mem.sharedFacts = mem.sharedFacts.filter((f) => f?.id !== factId);
+    return this._saveRoomMemory(roomId, mem);
+  }
+
+  addMemberNote(roomId, memberId, text) {
+    const clean = String(text || "").trim();
+    const mid = String(memberId || "").trim();
+    if (!mid || !clean) throw new Error("memberId 与笔记内容不能为空");
+    if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
+    const mem = this.getRoomMemory(roomId);
+    const list = Array.isArray(mem.memberNotes[mid]) ? mem.memberNotes[mid] : [];
+    list.push({
+      id: `note_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      text: clean.slice(0, 400),
+      createdAt: Date.now()
+    });
+    mem.memberNotes[mid] = list.slice(-30);
+    return this._saveRoomMemory(roomId, mem);
+  }
+
+  removeMemberNote(roomId, memberId, noteId) {
+    if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
+    const mem = this.getRoomMemory(roomId);
+    const mid = String(memberId || "").trim();
+    if (Array.isArray(mem.memberNotes[mid])) {
+      mem.memberNotes[mid] = mem.memberNotes[mid].filter((n) => n?.id !== noteId);
+    }
+    return this._saveRoomMemory(roomId, mem);
+  }
+
+  listEpisodes(roomId) {
+    if (!roomId || !fs.existsSync(this._episodesFile(roomId))) return [];
+    try {
+      return parseJsonl(fs.readFileSync(this._episodesFile(roomId), "utf8"));
+    } catch {
+      return [];
+    }
+  }
+
+  appendEpisode(roomId, ep = {}) {
+    if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
+    const record = {
+      id: ep.id || `ep_${Date.now().toString(36)}`,
+      summary: String(ep.summary || "").slice(0, 800),
+      round: ep.round || 0,
+      createdAt: Date.now()
+    };
+    fs.mkdirSync(this._roomDir(roomId), { recursive: true });
+    try {
+      fs.appendFileSync(this._episodesFile(roomId), JSON.stringify(record) + "\n", "utf8");
+    } catch {}
     return record;
   }
 

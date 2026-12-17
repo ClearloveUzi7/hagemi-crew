@@ -525,10 +525,11 @@ class FallbackStore {
  *   签名 ({ provider, model, messages, temperature, maxTokens, signal }) => Promise<{content, usage}>
  */
 export class ChatroomEngine {
-  constructor({ store, orchStore, callLlm } = {}) {
+  constructor({ store, orchStore, callLlm, evalStore } = {}) {
     this.store = store || new FallbackStore();
     this.orchStore = orchStore || null;
     this.callLlm = callLlm || null;
+    this.evalStore = evalStore || null;
     this._listeners = new Map();   // roomId -> Set<listener>
     this._eventLog = new Map();   // roomId -> Array<event>（快照回放）
     this._eventLogLimit = 500;
@@ -736,6 +737,32 @@ export class ChatroomEngine {
     }
     if (room?.rules?.allowPass !== false) {
       lines.push(`- 仅当你真的没有任何新观点、且认同当前讨论已收敛时，才单独回复 [PASS]。`);
+    }
+    // 注入固定房间 L2/L3 长期记忆与角色个人小本本
+    if (typeof this.store?.getRoomMemory === "function") {
+      try {
+        const mem = this.store.getRoomMemory(room?.id);
+        const facts = (mem?.sharedFacts || []).slice(-12);
+        const notes = (mem?.memberNotes?.[myId] || []).slice(-8);
+        const episodes = typeof this.store?.listEpisodes === "function"
+          ? (this.store.listEpisodes(room?.id) || []).slice(-3)
+          : [];
+        if (facts.length > 0 || notes.length > 0 || episodes.length > 0) {
+          lines.push(`\n【房间长期记忆（仅供背景参考）】`);
+          if (facts.length > 0) {
+            lines.push(`- 共同约定与已知事实：`);
+            for (const f of facts) lines.push(`  · ${f.text}`);
+          }
+          if (notes.length > 0) {
+            lines.push(`- 你的个人小本本（仅你可见）：`);
+            for (const n of notes) lines.push(`  · ${n.text}`);
+          }
+          if (episodes.length > 0) {
+            lines.push(`- 往期讨论回顾：`);
+            for (const ep of episodes) lines.push(`  · [R${ep.round || 0}] ${ep.summary}`);
+          }
+        }
+      } catch {}
     }
     if (contextText) lines.push(`\n[只读上下文（已脱敏）]\n${contextText}`);
     return lines.join("\n");
@@ -988,6 +1015,19 @@ export class ChatroomEngine {
             createdAt: Date.now()
           });
           results.push(record);
+          // 二期：0-LLM 三层正交评测自动入账
+          try {
+            if (this.evalStore && typeof this.evalStore.recordMessageEval === "function") {
+              this.evalStore.recordMessageEval({
+                roomId,
+                mode: room?.mode || "debate",
+                slot: member.slot || undefined,
+                member,
+                message: record,
+                prevMessages: latestMessages
+              });
+            }
+          } catch {}
           this._emit(roomId, { type: "member_message", message: record });
           // 按 billingMode 记录用量
           this._recordUsage(roomId, member, res, record.status);
@@ -1160,10 +1200,21 @@ export class ChatroomEngine {
     const saved = this.store.appendSummary(roomId, {
       ...summary,
       roomId,
-      chairMemberId: chair?.id || null,
+      chairMemberId: chair?.id || chair?.memberId || null,
       round: room?.state?.round || 0,
       createdAt: Date.now()
     });
+    // 自动沉淀 L2 往期片段与 L3 共识事实
+    try {
+      if (typeof this.store?.appendEpisode === "function" && summary.tldr) {
+        this.store.appendEpisode(roomId, { summary: summary.tldr, round: room?.state?.round || 0 });
+      }
+      if (typeof this.store?.addSharedFact === "function" && Array.isArray(summary.consensus)) {
+        for (const c of summary.consensus.slice(0, 3)) {
+          if (c && String(c).trim()) this.store.addSharedFact(roomId, String(c).trim(), "summary");
+        }
+      }
+    } catch {}
     this._emit(roomId, { type: "summary_created", summaryId: saved.id });
     return saved;
   }

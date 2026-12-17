@@ -43,11 +43,13 @@ export function createSpaProxy(options = {}) {
     const { pathToFileURL } = await import('node:url');
     const storeMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-store.mjs')).href);
     const engineMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-engine.mjs')).href);
+    const evalMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-eval.mjs')).href);
     const orchMod = await import(pathToFileURL(join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib', 'store.mjs')).href);
     const crStore = new storeMod.ChatroomStore();
+    const evalStore = new evalMod.ChatroomEvalStore();
     const orchStore = new orchMod.OrchestratorStore();
-    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore });
-    _chatroomBundle = { storeMod, engineMod, crStore, orchStore, crEngine };
+    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore, evalStore });
+    _chatroomBundle = { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, crEngine };
     return _chatroomBundle;
   }
   // 内置 dashboard 子进程 stderr/stdout 落盘日志（便于诊断"引擎未起"类故障）
@@ -1443,8 +1445,25 @@ ${rawPrompt}`;
       // ===== 哈基米聊天室 / 讨论室独立路由：/api/chatrooms/*（零侵入上游，独立命名空间）=====
       if (path === '/api/chatrooms' || path.startsWith('/api/chatrooms/')) {
         try {
-          const { storeMod, engineMod, crStore, orchStore, crEngine } = await getChatroomBundle();
+          const { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, crEngine } = await getChatroomBundle();
           const sub = path.slice('/api/chatrooms'.length) || '/';
+
+          if (sub === '/eval-matrix' && req.method === 'GET') {
+            return send(200, { ok: true, matrix: evalStore.getMatrix(), slots: evalMod.SLOT_META || {} });
+          }
+          if (sub === '/experts' && req.method === 'GET') {
+            const q = String(urlObj.searchParams.get('q') || '').trim();
+            let experts = [];
+            try {
+              if (adapter && typeof adapter.callTool === 'function') {
+                const r = await adapter.callTool('so_agency_search_experts', { query: q || '架构 产品 心理 写 设 运', limit: 24 }, traceId);
+                const txt = r?.result?.content?.[0]?.text || '';
+                const parsed = JSON.parse(txt);
+                experts = Array.isArray(parsed) ? parsed : (parsed?.experts || parsed?.results || []);
+              }
+            } catch {}
+            return send(200, { ok: true, experts });
+          }
 
           if (sub === '/' && req.method === 'GET') {
             return send(200, {
@@ -1593,6 +1612,38 @@ ${rawPrompt}`;
             const assigned = engineMod.autoAssignHeterogeneousModels(cur.members || [], orchStore);
             const room = crStore.updateRoomMeta(roomId, (r) => ({ ...r, members: assigned }));
             return send(200, { ok: true, room });
+          }
+          if (action === 'smart-seat' && req.method === 'POST') {
+            const cur = crStore.getRoom(roomId);
+            if (!cur) return send(404, { ok: false, error: 'room not found' });
+            const seated = evalStore.recommendSeating(cur.members || [], orchStore, { mode: cur.mode });
+            const room = crStore.updateRoomMeta(roomId, (r) => ({ ...r, members: seated }));
+            return send(200, { ok: true, room, matrix: evalStore.getMatrix() });
+          }
+          if (action === 'memory' && req.method === 'GET') {
+            return send(200, {
+              ok: true,
+              memory: crStore.getRoomMemory(roomId),
+              episodes: crStore.listEpisodes(roomId),
+            });
+          }
+          if (action === 'memory' && segs[2] === 'fact' && req.method === 'POST') {
+            const body = await readBody(req);
+            const memory = crStore.addSharedFact(roomId, body?.text || '', body?.source || 'manual');
+            return send(200, { ok: true, memory });
+          }
+          if (action === 'memory' && segs[2] === 'fact' && segs[3] && req.method === 'DELETE') {
+            const memory = crStore.removeSharedFact(roomId, decodeURIComponent(segs[3]));
+            return send(200, { ok: true, memory });
+          }
+          if (action === 'memory' && segs[2] === 'note' && req.method === 'POST') {
+            const body = await readBody(req);
+            const memory = crStore.addMemberNote(roomId, body?.memberId || '', body?.text || '');
+            return send(200, { ok: true, memory });
+          }
+          if (action === 'memory' && segs[2] === 'note' && segs[3] && segs[4] && req.method === 'DELETE') {
+            const memory = crStore.removeMemberNote(roomId, decodeURIComponent(segs[3]), decodeURIComponent(segs[4]));
+            return send(200, { ok: true, memory });
           }
           if (action === 'export-md' && req.method === 'GET') {
             const md = crStore.exportRoomMarkdown(roomId);
