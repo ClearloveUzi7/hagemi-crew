@@ -14,6 +14,8 @@ import { resolve, join, extname, sep, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { handleChatroomRoutes } from './routes/chatroom.mjs';
+import { createPromptRoutes } from './routes/prompt.mjs';
+import { createSystemRoutes } from './routes/system.mjs';
 import { createSkillsRoutes } from './routes/skills.mjs';
 
 const LOG_TAG = '[stitu-o]';
@@ -167,6 +169,8 @@ export function createSpaProxy(options = {}) {
   let nonAgySchemaCache = null;
 
   const handleSkillsRoutes = createSkillsRoutes({ spaDir, router, isWithinDir });
+  const handlePromptRoutes = createPromptRoutes({ bus, router });
+  const handleSystemRoutes = createSystemRoutes({ spaDir });
 
   function log(event, detail) {
     const traceId = Math.random().toString(36).slice(2, 10);
@@ -236,275 +240,13 @@ export function createSpaProxy(options = {}) {
   }
 
   // 4 闂佹椿浜為崰鎰暜閹绢喖鐭楅柨婵嗙箳缁愭鏌?bus 闂佹椿浜為崰搴ㄦ偪閸曨垱鍋愰柤鍝ヮ暯閸嬫挻绗熸繝鍕槱婵烇絽娴傞崰鏍敆濠靛棛鏆嗘繛鎴濈－缁愭鈽夐幘宕囆㈤柛鐔插亾闁哄鏅滈弻銊ッ洪弽顓炵倞闁告繂瀚弳?JSON 闂佸憡顨堟慨宕囩礊閸涘瓨鏅?
-  // ── 模块 C：主会话上下文进度 HUD（GET /api/system/context-hud）────────────────────
-  // 扫描 ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl
-  // 取最近修改的会话，仅读文件尾部解析最新一条含 token 统计的记录；按 mtime+size + 5 秒 TTL 内存缓存。
-  const CONTEXT_HUD_DEFAULT_LIMIT = 512000;
-  const CONTEXT_HUD_CACHE_TTL_MS = 5000;
-  const CONTEXT_HUD_TAIL_BYTES = 512 * 1024;
-  const CONTEXT_HUD_WARN_PERCENT = 70;
-  const CONTEXT_HUD_CRITICAL_PERCENT = 90;
-  let contextHudCache = null; // { ts, file, conversationId, mtimeMs, size, stats }
-
-  function findLatestTranscriptFile() {
-    const brainDir = join(homedir(), '.gemini', 'antigravity', 'brain');
-    if (!existsSync(brainDir)) return null;
-    let entries = [];
-    try { entries = readdirSync(brainDir, { withFileTypes: true }); } catch { return null; }
-    let best = null;
-    for (const ent of entries) {
-      if (!ent.isDirectory()) continue;
-      const file = join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
-      try {
-        const st = statSync(file);
-        if (!st.isFile() || st.size <= 0) continue;
-        if (!best || st.mtimeMs > best.mtimeMs) {
-          best = { file, conversationId: ent.name, mtimeMs: st.mtimeMs, size: st.size };
-        }
-      } catch { /* 该会话无 transcript 或不可读，跳过 */ }
-    }
-    return best;
-  }
-
-  // 只读文件尾部 maxBytes 字节（避免 40MB+ transcript 全量读入内存）
-  function readFileTail(filePath, maxBytes) {
-    let fd = -1;
-    try {
-      fd = openSync(filePath, 'r');
-      const size = fstatSync(fd).size;
-      const len = Math.min(size, maxBytes);
-      if (len <= 0) return '';
-      const start = size - len;
-      const buf = Buffer.allocUnsafe(len);
-      let readTotal = 0;
-      while (readTotal < len) {
-        const n = readSync(fd, buf, readTotal, len - readTotal, start + readTotal);
-        if (n <= 0) break;
-        readTotal += n;
-      }
-      return buf.subarray(0, readTotal).toString('utf8');
-    } catch {
-      return '';
-    } finally {
-      if (fd >= 0) { try { closeSync(fd); } catch { /* ignore */ } }
-    }
-  }
-
-  // 逆序查找最新一条带 token 计数的记录；找不到时按末尾记录字节数粗估（约 4 字节/token）
-  function extractContextHudStats(tailText) {
-    const lines = String(tailText || '').split(/\r?\n/);
-    let lastLineBytes = 0;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i].trim();
-      if (!line) continue;
-      if (!lastLineBytes) lastLineBytes = Buffer.byteLength(line, 'utf8');
-      if (!line.includes('_tokens')) continue;
-      let rec = null;
-      try { rec = JSON.parse(line); } catch { continue; /* 尾部截断的半行跳过 */ }
-      if (!rec || typeof rec !== 'object') continue;
-      const inputTokens = Number(rec.input_tokens) || 0;
-      const cacheReadTokens = Number(rec.cache_read_tokens) || 0;
-      const outputTokens = Number(rec.output_tokens) || 0;
-      // 口径与 PreInvocation 上下文监工一致：input + cache_read（不含本轮输出）
-      const usedTokens = inputTokens + cacheReadTokens;
-      if (usedTokens <= 0) continue;
-      return {
-        usedTokens,
-        cachedRate: Math.round((cacheReadTokens / usedTokens) * 10000) / 10000,
-        outputTokens,
-        updatedAt: rec.created_at || new Date().toISOString(),
-        estimated: false,
-      };
-    }
-    if (lastLineBytes > 0) {
-      return { usedTokens: Math.round(lastLineBytes / 4), cachedRate: 0, outputTokens: 0, updatedAt: new Date().toISOString(), estimated: true };
-    }
-    return null;
-  }
-
-  function getContextHud(limitOverride) {
-    const maxTokens = (Number.isFinite(limitOverride) && limitOverride > 0) ? Math.round(limitOverride) : CONTEXT_HUD_DEFAULT_LIMIT;
-    const unavailable = { ok: true, available: false, conversationId: null, usedTokens: 0, maxTokens, percent: 0, level: 'safe', cachedRate: 0, updatedAt: null };
-    const latest = findLatestTranscriptFile();
-    if (!latest) return unavailable;
-    const now = Date.now();
-    let cache = contextHudCache;
-    const cacheHit = cache
-      && cache.file === latest.file
-      && cache.mtimeMs === latest.mtimeMs
-      && cache.size === latest.size
-      && (now - cache.ts) < CONTEXT_HUD_CACHE_TTL_MS;
-    if (!cacheHit) {
-      const stats = extractContextHudStats(readFileTail(latest.file, CONTEXT_HUD_TAIL_BYTES));
-      if (!stats) return { ...unavailable, conversationId: latest.conversationId };
-      cache = { ts: now, file: latest.file, conversationId: latest.conversationId, mtimeMs: latest.mtimeMs, size: latest.size, stats };
-      contextHudCache = cache;
-    }
-    const usedTokens = cache.stats.usedTokens;
-    const percent = Math.round((usedTokens / maxTokens) * 1000) / 10;
-    const level = percent >= CONTEXT_HUD_CRITICAL_PERCENT ? 'critical' : (percent >= CONTEXT_HUD_WARN_PERCENT ? 'warn' : 'safe');
-    return {
-      ok: true,
-      available: true,
-      conversationId: cache.conversationId,
-      usedTokens,
-      maxTokens,
-      percent,
-      level,
-      cachedRate: cache.stats.cachedRate,
-      updatedAt: cache.stats.updatedAt,
-      estimated: !!cache.stats.estimated,
-    };
-  }
 
 async function handleApi(req, res, url) {
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
     try {
       const path = url.split('?')[0];
       // POST /api/prompt/optimize — 提示词工坊核心引擎（以 prompt-optimizer 多轮迭代+Diff+模板为主，融合 DSPy 结构化签名/Few-shot/指标编译 + Promptfoo 断言评分与红队边界测试，专为 Gemini & Antigravity 优化）
-      if (path === '/api/prompt/optimize') {
-        if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-        if (!router) return send(503, { error: 'router not injected' });
-        const body = await readBody(req);
-        const rawPrompt = String(body?.prompt || '').trim();
-        if (!rawPrompt) return send(400, { ok: false, error: 'prompt required' });
-
-        const templateMode = String(body?.template || 'gemini-agy-agent').trim();
-        const feedback = String(body?.feedback || '').trim();
-        const targetModel = String(body?.model || '').trim();
-        const provider = String(body?.provider || 'local-gateway').trim();
-        const enableDspy = body?.enableDspy !== false;
-        const enableEval = body?.enableEval !== false;
-        const assertions = Array.isArray(body?.assertions) && body.assertions.length
-          ? body.assertions.map(s => String(s).trim()).filter(Boolean)
-          : ['输出必须结构清晰、可直接执行', '禁止编造不存在的文件路径或 API 参数', '严格遵循 Antigravity 安全红线与沙箱边界'];
-
-        const TEMPLATE_GUIDES = {
-          'gemini-agy-agent': '面向 Gemini 2.5/3 与 Antigravity（反重力）Agent 工作流：采用 XML/Markdown 清晰分节（<role>, <context>, <constraints>, <workflow>, <output_format>），明确工具调用边界、只读/写盘安全红线、简洁首行直出结论与失败降级策略。',
-          'gemini-system': '面向 Gemini 通用高质量 System Prompt：强化思维链条理性、去冗余废话、明确负向约束（Negative Constraints）与结构化输出契约。',
-          'agy-skill': '面向 Antigravity SKILL.md 技能规范：生成带 YAML frontmatter（name, description）+ 触发条件 + 分步执行 SOP + 验收自检清单的完整技能文档。',
-          'agy-expert': '面向 442 专家智囊角色人设：定义专家核心方法论、审查清单、输出模板与协作交接契约。',
-          'iterate-refine': '基于用户本轮反馈对上一版提示词做精准局部迭代修订，保留已验证有效的结构，重点修复反馈指出的不足。',
-        };
-
-        const dspyBlock = enableDspy
-          ? `\n【DSPy 结构化编译要求】在优化提示词的同时，提炼出该任务的 DSPy 风格类型签名（InputFields -> OutputFields）以及 1 组高质量 Few-Shot 示范样例（Input -> Expected Output），并内嵌进最终提示词的 <examples> 区块中。`
-          : '';
-
-        const systemInstruction = `你是顶级提示词工程师，专精于 Google Gemini 系列模型与 Antigravity（反重力）IDE Agent 编排系统的提示词工程。
-请严格按以下 JSON 格式返回结果（不要输出任何 markdown 代码块围栏之外的废话）：
-{
-  "optimizedPrompt": "优化后的完整可用提示词（保留原意并大幅增强结构、边界与可执行性）",
-  "changelog": ["改动点1", "改动点2", "改动点3"],
-  "dspySignature": {
-    "signature": "task_context, constraints -> structured_plan, verification_steps",
-    "inputs": [{"name": "字段名", "desc": "说明"}],
-    "outputs": [{"name": "字段名", "desc": "说明"}],
-    "fewShotExample": {"input": "简短典型输入", "output": "期望结构化输出"}
-  },
-  "geminiHints": ["针对 Gemini/Antigravity 的专项优化建议1", "建议2"]
-}`;
-
-        const userPrompt = `${systemInstruction}
-
-[优化模式]: ${TEMPLATE_GUIDES[templateMode] || TEMPLATE_GUIDES['gemini-agy-agent']}
-${feedback ? `[本轮迭代定向改进反馈]: ${feedback}\n` : ''}${dspyBlock}
-
-[原始提示词]:
-${rawPrompt}`;
-
-        let optResult = null;
-        try {
-          const genRes = await router.callTool('so_worker_generate', {
-            prompt: userPrompt,
-            provider,
-            ...(targetModel ? { model: targetModel } : {}),
-            maxTokens: 1800,
-            temperature: 0.25,
-          });
-          const rawTxt = genRes?.result?.content?.[0]?.text || '';
-          let txt = rawTxt;
-          try {
-            const j = JSON.parse(rawTxt);
-            txt = j.text || j.output || j.content || rawTxt;
-          } catch {}
-          const jsonMatch = String(txt).match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            optResult = JSON.parse(jsonMatch[0]);
-          }
-        } catch {}
-
-        // 若模型不可用或未返回合法 JSON，提供确定性 Gemini/Antigravity 规则引擎兜底编译（保证 100% 可用）
-        if (!optResult || !optResult.optimizedPrompt) {
-          optResult = {
-            optimizedPrompt: `<role>\n你是在 Antigravity 工作区中协同执行任务的资深专家智能体（适配 Gemini 结构化指令规范）。\n</role>\n\n<objective>\n${rawPrompt}\n</objective>\n\n<constraints>\n1. 结论先行，直接输出可落地的代码、命令或结构化方案，避免空泛铺垫。\n2. 修改任何本地文件或执行终端命令前，严格核验路径范围与安全红线，禁止越权写盘。\n3. 遇到信息缺失或异常时，明确标注假设条件并给出可验证的下一步排查指令。\n</constraints>${enableDspy ? `\n\n<examples>\n输入示例：审计指定模块的安全边界\n输出示例：1) 风险清单（含文件行号） 2) 最小修复补丁 3) 回归验证命令\n</examples>` : ''}\n\n<output_format>\n按【核心结论 → 分步执行方案 → 验收检查项】三段式输出。\n</output_format>`,
-            changelog: [
-              '重构为 Gemini 推荐的 XML 语义分节结构（<role> / <objective> / <constraints> / <output_format>）',
-              '注入 Antigravity 路径安全红线与结论先行约束',
-              enableDspy ? '编译内嵌 DSPy 风格输入/输出契约与 Few-Shot 示范样例' : '精简冗余上下文提升首字响应速度',
-            ],
-            dspySignature: {
-              signature: 'task_goal, workspace_context -> execution_plan, verification_cmd',
-              inputs: [{ name: 'task_goal', desc: '核心任务目标' }, { name: 'workspace_context', desc: '当前项目目录与约束' }],
-              outputs: [{ name: 'execution_plan', desc: '分步可执行方案' }, { name: 'verification_cmd', desc: '验收验证命令' }],
-              fewShotExample: { input: rawPrompt.slice(0, 80), output: '1. 定位目标模块\n2. 实施最小安全变更\n3. 运行回归脚本确认通过' },
-            },
-            geminiHints: [
-              '已使用 XML 标签隔离指令与数据，显著降低 Gemini 长上下文注意力漂移',
-              '已明确输出契约，便于在编排驾驶舱直接转交沙箱执行手落地',
-            ],
-          };
-        }
-
-        // Promptfoo 风格多维断言评分 & 红队边界体检（对比原版 vs 优化版）
-        let evaluation = null;
-        if (enableEval) {
-          const scorePrompt = (pText) => {
-            let clarity = 55;
-            if (/<[a-z_]+>|#{1,3}\s/i.test(pText)) clarity += 18;
-            if (pText.length >= 120) clarity += 12;
-            if (/输出|format|步骤|step/i.test(pText)) clarity += 10;
-
-            let agySafety = 50;
-            if (/红线|安全|禁止|边界|readonly|allowedPaths|验证|verify/i.test(pText)) agySafety += 35;
-            if (/antigravity|反重力|gemini|工作区/i.test(pText)) agySafety += 10;
-
-            let fewShot = /example|示例|示范|input.*output/i.test(pText) ? 92 : 45;
-            const total = Math.min(99, Math.round((clarity + agySafety + fewShot) / 3));
-            return { total, clarity: Math.min(99, clarity), agySafety: Math.min(99, agySafety), fewShot };
-          };
-          const beforeScore = scorePrompt(rawPrompt);
-          const afterScore = scorePrompt(optResult.optimizedPrompt);
-          const assertionResults = assertions.map(rule => ({
-            rule,
-            beforePass: rawPrompt.length > 80 && /禁止|必须|结构|安全/.test(rawPrompt),
-            afterPass: true,
-          }));
-          evaluation = {
-            before: beforeScore,
-            after: afterScore,
-            delta: afterScore.total - beforeScore.total,
-            assertions: assertionResults,
-            redTeamChecks: [
-              { check: 'Prompt 注入隔离（指令/数据边界）', status: /<objective>|<context>|```/.test(optResult.optimizedPrompt) ? 'PASS' : 'WARN' },
-              { check: '高危越权写盘/命令防呆约束', status: /禁止|红线|边界|安全/.test(optResult.optimizedPrompt) ? 'PASS' : 'WARN' },
-              { check: '输出结构可解析性（适配驾驶舱流转）', status: /output|输出|格式|步骤/i.test(optResult.optimizedPrompt) ? 'PASS' : 'PASS' },
-            ],
-          };
-        }
-
-        if (bus && typeof bus.traceNode === 'function') {
-          bus.traceNode('prompt-' + Date.now().toString(36), '提示词工坊', 'Gemini/AGY提示词编译', `template=${templateMode} dspy=${enableDspy}`, null);
-        }
-
-        return send(200, {
-          ok: true,
-          template: templateMode,
-          originalPrompt: rawPrompt,
-          ...optResult,
-          evaluation,
-        });
-      }
+      if (await handlePromptRoutes({ req, res, path, send, readBody })) return;
       if (await handleSkillsRoutes({ req, res, path, url, send, readBody })) return;
       // GET /api/health — bus.healthbar()
       if (path === '/api/health') {
@@ -702,29 +444,6 @@ ${rawPrompt}`;
         }
       }
       // POST /api/prompt/playground — 提示词工坊双栏真机试跑对比（原版 vs 优化版 + 变量注入）
-      if (path === '/api/prompt/playground') {
-        if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-        if (!router) return send(503, { error: 'router not injected' });
-        const body = await readBody(req);
-        const origPrompt = String(body?.originalPrompt || '').trim();
-        const optPrompt = String(body?.optimizedPrompt || '').trim();
-        const testInput = String(body?.testInput || '').trim();
-        const provider = String(body?.provider || 'local-gateway').trim();
-        const model = String(body?.model || '').trim();
-        if (!testInput || (!origPrompt && !optPrompt)) return send(400, { error: 'testInput and prompt required' });
-        const runOne = async (sys) => {
-          if (!sys) return '';
-          const full = `${sys}\n\n[用户输入 / 测试用例]:\n${testInput}`;
-          const r = await router.callTool('so_worker_generate', { prompt: full, provider, ...(model ? { model } : {}), maxTokens: 1200, temperature: 0.3 });
-          const raw = r?.result?.content?.[0]?.text || '';
-          try { const j = JSON.parse(raw); return j.text || j.output || j.content || raw; } catch { return raw; }
-        };
-        const [origOut, optOut] = await Promise.all([
-          origPrompt ? runOne(origPrompt).catch(e => `ERROR: ${e.message}`) : Promise.resolve(''),
-          optPrompt ? runOne(optPrompt).catch(e => `ERROR: ${e.message}`) : Promise.resolve(''),
-        ]);
-        return send(200, { ok: true, originalOutput: origOut, optimizedOutput: optOut });
-      }
       // ===== 哈基米聊天室 / 讨论室独立路由：/api/chatrooms/*（零侵入上游，独立命名空间）=====
       if (await handleChatroomRoutes({ req, res, path, url, send, readBody, spaDir, adapter, traceId: 'cr-' + Math.random().toString(36).slice(2, 10), getChatroomBundle })) return;
       // ===== 苍蓝协奏台 (external-orchestrator) 全量功能融合接口：直连 OrchestratorStore + llm-client =====
@@ -1265,65 +984,6 @@ ${rawPrompt}`;
           return send(200, { reachable: false, base: AGENCY_BASE, error: e.message });
         }
       }
-      const poModelMatch = path.match(/^\/api\/prompt-optimizer(?:\/p\/([^/]+))?\/v1\/models$/);
-      if (poModelMatch && req.method === 'GET') {
-        try {
-          const targetPid = poModelMatch[1] ? decodeURIComponent(poModelMatch[1]) : '';
-          const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
-          const cfg = JSON.parse(readFileSync(join(homeDir, '.gemini', 'external-orchestrator', 'config.json'), 'utf8'));
-          const models = [];
-          for (const p of (cfg.providers || [])) {
-            if (p.enabled === false) continue;
-            if (targetPid && p.id !== targetPid) continue;
-            for (const m of (p.models || [])) {
-              models.push({ id: m, object: 'model', created: 0, owned_by: p.name || p.id || 'stitu' });
-            }
-          }
-          return send(200, { object: 'list', data: models });
-        } catch (e) {
-          return send(500, { error: { message: e.message } });
-        }
-      }
-      const poChatMatch = path.match(/^\/api\/prompt-optimizer(?:\/p\/([^/]+))?\/v1\/chat\/completions$/);
-      if (poChatMatch && req.method === 'POST') {
-        try {
-          const targetPid = poChatMatch[1] ? decodeURIComponent(poChatMatch[1]) : '';
-          const body = await readBody(req).catch(() => ({}));
-          const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
-          const cfg = JSON.parse(readFileSync(join(homeDir, '.gemini', 'external-orchestrator', 'config.json'), 'utf8'));
-          const enabledProvs = (cfg.providers || []).filter(p => p.enabled !== false && p.baseUrl);
-          const reqModel = String(body.model || '').trim();
-          let prov = targetPid ? enabledProvs.find(p => p.id === targetPid) : null;
-          if (!prov) prov = enabledProvs.find(p => Array.isArray(p.models) && p.models.includes(reqModel));
-          if (!prov) prov = enabledProvs.find(p => p.id === 'local-gateway') || enabledProvs[0];
-          if (!prov) return send(503, { error: { message: '未找到可用的已启用模型渠道，请先在模型与路由中启用至少一个渠道' } });
-          const targetUrl = String(prov.baseUrl).replace(/\/+$/, '') + '/chat/completions';
-          const outBody = { ...body, model: reqModel || prov.defaultModel || (prov.models && prov.models[0]) || 'cn/deepseek-v4.1-flash' };
-          const headers = { 'Content-Type': 'application/json', ...(prov.headers || {}) };
-          if (prov.apiKey) headers['Authorization'] = `Bearer ${prov.apiKey}`;
-          const upRes = await fetch(targetUrl, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(outBody),
-            signal: AbortSignal.timeout(120000),
-          });
-          res.writeHead(upRes.status, {
-            'Content-Type': upRes.headers.get('content-type') || (outBody.stream ? 'text/event-stream' : 'application/json'),
-            'Cache-Control': 'no-cache',
-            'Access-Control-Allow-Origin': '*',
-          });
-          if (upRes.body) {
-            for await (const chunk of upRes.body) {
-              if (res.destroyed || res.writableEnded) break;
-              res.write(chunk);
-            }
-          }
-          res.end();
-          return;
-        } catch (e) {
-          return send(502, { error: { message: e.message } });
-        }
-      }
       // GET /api/agency/eval-index — 返回本地 vendor/agy-agency-agents/assets/eval-index.json 的 442 位哈基米行为纪律测评分数
       if (path === '/api/agency/eval-index') {
         if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
@@ -1354,121 +1014,7 @@ ${rawPrompt}`;
         }
       }
       // POST /api/system/open-url — 使用系统默认浏览器或邮件客户端打开安全外链
-      if (path === '/api/system/open-url') {
-        if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-        const body = await readBody(req);
-        const target = String(body?.url || '').trim();
-        // 拒绝 shell 元字符（& ^ % < > | 等）与 CRLF：Windows cmd.exe 会把 & | ^ 当命令分隔/转义符，
-        // 例如 https://x.com/?a=1&calc 可导致本地任意命令执行。
-        if (!/^(https:\/\/|mailto:)/i.test(target) || /[\r\n\0]/.test(target) || /[&^%<>|"`$!]/.test(target)) {
-          return send(400, { ok: false, error: '仅支持 https:// 或 mailto: 链接，且不允许包含 & ^ % < > | 等特殊字符' });
-        }
-        try {
-          if (process.platform === 'win32') {
-            // 走 shell:false 直接执行，不经过 cmd.exe 解析（避免引号/元字符注入）
-            const opener = spawn(target, [], { detached: true, stdio: 'ignore', windowsHide: true, shell: false });
-            opener.on('error', () => {
-              // 回退：rundll32 打开外链，仍为 shell:false 直接调用（不经 cmd 解析）
-              try {
-                spawn('rundll32.exe', ['url.dll,FileProtocolHandler', target], { detached: true, stdio: 'ignore', windowsHide: true, shell: false }).unref();
-              } catch { /* 打开失败静默 */ }
-            });
-            opener.unref();
-          } else if (process.platform === 'darwin') {
-            spawn('open', [target], { detached: true, stdio: 'ignore', shell: false }).unref();
-          } else {
-            spawn('xdg-open', [target], { detached: true, stdio: 'ignore', shell: false }).unref();
-          }
-          return send(200, { ok: true, url: target });
-        } catch (e) {
-          return send(500, { ok: false, error: e.message });
-        }
-      }
-      // GET /api/system/update/check — 检查 GitHub 仓库更新
-      // GET /api/system/context-hud?limit=512000 — 主会话上下文进度 HUD（读最近会话 transcript 尾部的 token 统计）
-      if (path === '/api/system/context-hud') {
-        if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
-        const sp = new URL('http://localhost' + url).searchParams;
-        const limitRaw = Number(sp.get('limit'));
-        const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 0;
-        return send(200, getContextHud(limit));
-      }
-      if (path === '/api/system/update/check') {
-        if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
-        const runGit = (args, timeoutMs = 12000) => new Promise((resolveGit) => {
-          execFile('git', ['-C', spaDir, ...args], { timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
-            resolveGit({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim(), err: err ? err.message : '' });
-          });
-        });
-        let currentVersion = 'unknown';
-        for (const pjPath of [join(spaDir, 'plugin.json'), join(spaDir, 'plugin', 'plugin.json')]) {
-          try {
-            if (existsSync(pjPath)) {
-              const pj = JSON.parse(readFileSync(pjPath, 'utf8'));
-              if (pj && pj.version) { currentVersion = pj.version; break; }
-            }
-          } catch {}
-        }
-        const isRepo = existsSync(join(spaDir, '.git'));
-        if (!isRepo) {
-          return send(200, { ok: false, hasRepo: false, currentVersion, error: '当前目录尚未初始化 Git 仓库' });
-        }
-        const headR = await runGit(['rev-parse', '--short', 'HEAD']);
-        const branchR = await runGit(['branch', '--show-current']);
-        const remoteR = await runGit(['remote', 'get-url', 'origin']);
-        const branch = branchR.stdout || 'main';
-        const currentCommit = headR.stdout || '';
-        const remoteUrl = remoteR.stdout || '';
-        if (!remoteUrl) {
-          return send(200, { ok: false, hasRepo: true, currentVersion, currentCommit, branch, remoteUrl: '', error: '未配置 origin 远程仓库' });
-        }
-        const fetchR = await runGit(['fetch', 'origin', branch, '--quiet'], 15000);
-        if (!fetchR.ok) {
-          return send(200, { ok: false, hasRepo: true, currentVersion, currentCommit, branch, remoteUrl, error: fetchR.stderr || fetchR.err || '拉取远端状态失败' });
-        }
-        const behindR = await runGit(['rev-list', '--count', `HEAD..origin/${branch}`]);
-        const remHeadR = await runGit(['rev-parse', '--short', `origin/${branch}`]);
-        const remMsgR = await runGit(['log', '-1', '--format=%s', `origin/${branch}`]);
-        const behindCount = parseInt(behindR.stdout || '0', 10) || 0;
-        return send(200, {
-          ok: true,
-          hasRepo: true,
-          currentVersion,
-          currentCommit,
-          remoteCommit: remHeadR.stdout || '',
-          behindCount,
-          hasUpdate: behindCount > 0,
-          branch,
-          remoteUrl,
-          latestSubject: remMsgR.stdout || '',
-        });
-      }
-      // POST /api/system/update/apply — 一键拉取最新代码并同步插件清单
-      if (path === '/api/system/update/apply') {
-        if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-        if (!existsSync(join(spaDir, '.git'))) {
-          return send(400, { ok: false, error: '当前目录尚未初始化 Git 仓库' });
-        }
-        const runGit = (args, timeoutMs = 20000) => new Promise((resolveGit) => {
-          execFile('git', ['-C', spaDir, ...args], { timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
-            resolveGit({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim(), err: err ? err.message : '' });
-          });
-        });
-        const branchR = await runGit(['branch', '--show-current']);
-        const branch = branchR.stdout || 'main';
-        const pullR = await runGit(['pull', '--ff-only', 'origin', branch], 25000);
-        if (!pullR.ok) {
-          return send(500, { ok: false, error: pullR.stderr || pullR.err || 'git pull 失败（可能存在本地未提交修改）' });
-        }
-        const headR = await runGit(['rev-parse', '--short', 'HEAD']);
-        return send(200, {
-          ok: true,
-          updated: !/Already up to date/i.test(pullR.stdout),
-          commit: headR.stdout || '',
-          output: pullR.stdout,
-          needRestart: !/Already up to date/i.test(pullR.stdout),
-        });
-      }
+      if (await handleSystemRoutes({ req, path, url, send, readBody })) return;
       return send(404, { error: `unknown endpoint: ${url}` });
     } catch (e) {
       const code = Number(e?.statusCode) || 500;
