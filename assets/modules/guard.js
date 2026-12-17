@@ -145,13 +145,20 @@ async function loadAutocontinue() {
       if (inp.type === 'checkbox') inp.checked = !!cfg[k];
       else if (cfg[k] !== undefined) inp.value = cfg[k];
     });
-    if ($('#ac-rac-dryrun')) $('#ac-rac-dryrun').checked = !!racCfg.dryRun;
-    if ($('#ac-rac-mode') && racCfg.mode) $('#ac-rac-mode').value = racCfg.mode;
-    if ($('#ac-rac-scope') && racCfg.scope) $('#ac-rac-scope').value = racCfg.scope;
+    if (!window._acRacDirty) {
+      if ($('#ac-rac-dryrun')) $('#ac-rac-dryrun').checked = !!racCfg.dryRun;
+      if ($('#ac-rac-mode') && racCfg.mode) $('#ac-rac-mode').value = racCfg.mode;
+      if ($('#ac-rac-scope') && racCfg.scope) $('#ac-rac-scope').value = racCfg.scope;
+    }
     const logPre = $('#ac-log-pre');
     if (logPre) {
-      const logs = Array.isArray(st.logs) ? st.logs.slice(-40).join('\n') : (st.log || '');
-      logPre.textContent = logs || JSON.stringify({ resumeAfterCompact: rac.status || racCfg, recentRecords: (rac.records || []).slice(0, 8) }, null, 2);
+      const logs = Array.isArray(st.logs) ? st.logs.slice(-20).join('\n') : (st.log || '');
+      const racSummary = JSON.stringify({
+        status: rac.status || (AC_RAC_CUR ? 'active' : 'idle'),
+        config: racCfg,
+        recentRecords: (rac.records || []).slice(0, 8),
+      }, null, 2);
+      logPre.textContent = racSummary + (logs ? '\n\n--- Engine Logs ---\n' + logs.split(/\r?\n/).slice(-20).join('\n') : '');
     }
 
     $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
@@ -200,16 +207,27 @@ $('#btn-ac-reset-cfg')?.addEventListener('click', async () => {
   toast('已恢复默认设置');
   loadAutocontinue();
 });
+['#ac-rac-dryrun', '#ac-rac-mode', '#ac-rac-scope'].forEach((sel) => {
+  $(sel)?.addEventListener('change', () => { window._acRacDirty = true; });
+});
 $('#btn-ac-rac-save')?.addEventListener('click', async () => {
   const mode = $('#ac-rac-mode')?.value || 'notify';
   const dryRun = !!$('#ac-rac-dryrun')?.checked;
+  const scope = $('#ac-rac-scope')?.value || 'loop-only';
   if (mode === 'inject-foreground' && !dryRun && !confirm('前台注入模式会在压缩后自动发送续跑指令，确认启用？')) return;
-  await fetch('/api/autocontinue/resume-after-compact', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled: AC_RAC_CUR, dryRun, mode, scope: $('#ac-rac-scope')?.value || 'loop-only' }),
-  }).catch(() => {});
-  toast('已保存压缩后续跑策略');
-  loadAutocontinue();
+  const nextEnabled = (mode === 'inject-foreground' && !dryRun) ? true : AC_RAC_CUR;
+  try {
+    const r = await fetch('/api/autocontinue/resume-after-compact', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: nextEnabled, dryRun, mode, scope }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    window._acRacDirty = false;
+    toast(nextEnabled ? '已保存并启用压缩后续跑策略' : '已保存压缩后续跑策略（当前总开关为关）');
+    await loadAutocontinue();
+  } catch (e) {
+    toast('保存压缩后续跑策略失败：' + (e.message || e), 'err');
+  }
 });
 $('#btn-ac-save-whitelist')?.addEventListener('click', async () => {
   const txt = $('#ac-whitelist-text')?.value || '';

@@ -3,6 +3,7 @@
 // Runs inside the dashboard sidecar (already auto-started by hooks). No app.asar changes.
 import { readPort, findChatPage, CdpSession } from './cdp.mjs';
 import { sanitizeAutoConfirmTools } from './engine.mjs';
+import { tickCompactResume } from './compact-resume.mjs';
 
 let session = null;
 let lastCfgJson = '';
@@ -71,6 +72,7 @@ export async function syncOnce(getConfig) {
       await s.updateConfig(cfg);
     }
     const status = await s.status();
+    await tickCompactResume(raw, s).catch(() => {});
     return { ok: true, status, cfg };
   } catch (e) {
     lastError = String(e && e.message || e);

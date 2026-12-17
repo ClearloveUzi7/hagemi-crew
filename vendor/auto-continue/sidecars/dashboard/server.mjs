@@ -245,10 +245,15 @@ async function statePayload() {
   let rawCfg = {};
   try { rawCfg = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); } catch {}
   const racCfg = rawCfg.resumeAfterCompact || { enabled: false, dryRun: true, mode: "notify", scope: "loop-only" };
+  const racState = (state.resumeAfterCompact && typeof state.resumeAfterCompact === "object") ? state.resumeAfterCompact : {};
+  const racRecords = Array.isArray(racState.records) ? racState.records : [];
+  const racStatus = !racCfg.enabled
+    ? "idle"
+    : (racCfg.mode === "inject-foreground" && !racCfg.dryRun ? "armed-inject" : "armed-notify");
   return {
     config: cfg, defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
     stats: state.stats || {}, sessions: await listSessions(dir, state),
-    resumeAfterCompact: { config: racCfg, status: racCfg.enabled ? "active" : "idle", records: [] },
+    resumeAfterCompact: { config: racCfg, status: racStatus, records: racRecords },
     fakeGreenGuard: fakeGreenGuardStatus(cfg, state),
     log: readLog(dir),
   };
