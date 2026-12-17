@@ -3,7 +3,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
-export function createSkillsRoutes({ spaDir, router, isWithinDir }) {
+export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) {
   // ── Skill 真实简介磁盘缓存（id -> { d:描述, ts:写入时间 }）─────────────────────────
   // 数据源：https://skills.sh/{id} 详情页的 <meta name="description">，即 SKILL.md 的真实介绍；
   // 缓存到数据目录避免每次搜索都回源（正缓 7 天、空结果 1 天）。

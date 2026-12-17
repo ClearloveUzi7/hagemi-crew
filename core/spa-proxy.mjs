@@ -82,10 +82,10 @@ export function createSpaProxy(options = {}) {
   let nonAgySchemaCache = null;
 
   const handleCoreApiRoutes = createCoreApiRoutes({ spaDir, bus, router, adapter, acBase: AC_BASE });
-  const handleSkillsRoutes = createSkillsRoutes({ spaDir, router, isWithinDir });
+  const handleSkillsRoutes = createSkillsRoutes({ spaDir, bus, router, isWithinDir });
   const handlePromptRoutes = createPromptRoutes({ bus, router, spaDir, getChatroomBundle });
   const handleSystemRoutes = createSystemRoutes({ spaDir });
-  const handleOrchRoutes = createOrchRoutes({ spaDir, orchBase: ORCH_BASE });
+  const handleOrchRoutes = createOrchRoutes({ spaDir, orchBase: ORCH_BASE, router });
   const handleOrbitRoutes = createOrbitRoutes({ spaDir, orbitBase: ORBIT_BASE });
   const handleAgencyRoutes = createAgencyRoutes({ spaDir, agencyBase: AGENCY_BASE });
   const handleRoiRoutes = createRoiRoutes({ getChatroomBundle });

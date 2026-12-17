@@ -3,7 +3,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordExternalUsage } from '../usage-recorder.mjs';
 
-export function createOrchRoutes({ spaDir, orchBase }) {
+export function createOrchRoutes({ spaDir, orchBase, router = null }) {
   return async function handleOrchRoutes(ctx) {
     const { req, path, url, send, readBody } = ctx;
     if (path !== '/api/orch' && !path.startsWith('/api/orch/')) {
@@ -133,7 +133,7 @@ export function createOrchRoutes({ spaDir, orchBase }) {
             }
             const fb = new fbMod.FindingsBoard();
             if (sub === '/findings/board' && req.method === 'GET') {
-              const boardId = urlObj.searchParams.get('boardId') || 'default';
+              const boardId = new URL(url, 'http://127.0.0.1').searchParams.get('boardId') || 'default';
               { send(200, { ok: true, ...fb.getBoard({ boardId }) }); return true; }
             }
             if (sub === '/findings/register' && req.method === 'POST') {
@@ -205,20 +205,45 @@ export function createOrchRoutes({ spaDir, orchBase }) {
             { send(200, { ok: true, models: models || [] }); return true; }
           }
           if (sub === '/provider/test' && req.method === 'POST') {
-            if (!router) { send(503, { error: 'router not injected' }); return true; }
-            const r = await router.callTool('so_worker_test_provider', { provider: body.provider || body.id, ...(body.model ? { model: body.model } : {}) });
-            const raw = r?.result?.content?.[0]?.text || '';
-            let parsed = raw; try { parsed = JSON.parse(raw); } catch {}
+            const pid = String(body.provider || body.id || body.providerId || '').trim();
+            if (!pid) { send(400, { error: 'provider id required' }); return true; }
+            const fullProv = orchStore.getProviderWithSecret(pid);
+            if (!fullProv) { send(404, { error: 'Provider not found: ' + pid }); return true; }
+            let parsed;
+            if (router && typeof router.callTool === 'function') {
+              const r = await router.callTool('so_worker_test_provider', { provider: pid, ...(body.model ? { model: body.model } : {}) });
+              const raw = r?.result?.content?.[0]?.text || '';
+              try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { raw }; }
+              if (r && r.ok === false) parsed = { ...(parsed && typeof parsed === 'object' ? parsed : {}), ok: false, error: r.error || parsed?.error || raw || '连通失败' };
+            } else {
+              const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
+              parsed = await llmMod.testProvider(orchStore, pid, body.model || undefined);
+            }
             { send(200, { ok: true, result: parsed }); return true; }
           }
           if (sub === '/provider/test-models' && req.method === 'POST') {
-            if (!router) { send(503, { error: 'router not injected' }); return true; }
             const pid = String(body.provider || body.id || body.providerId || '').trim();
             const fullProv = orchStore.getProviderWithSecret(pid);
             if (!fullProv) { send(404, { error: 'Provider not found: ' + pid }); return true; }
             const models = Array.isArray(fullProv.models) && fullProv.models.length
               ? fullProv.models.map(m => typeof m === 'string' ? m : (m.id || m.model || m.name)).filter(Boolean)
               : (fullProv.defaultModel ? [fullProv.defaultModel] : []);
+            const llmMod = (!router || typeof router.callTool !== 'function')
+              ? await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href)
+              : null;
+            const runOneTest = async (mid) => {
+              if (router && typeof router.callTool === 'function') {
+                const r = await router.callTool('so_worker_test_provider', { provider: pid, model: mid });
+                const raw = r?.result?.content?.[0]?.text || '';
+                let parsed = {};
+                try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
+                const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
+                return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || r?.error || raw || '连通失败') };
+              }
+              const parsed = await llmMod.testProvider(orchStore, pid, mid);
+              const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
+              return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || '连通失败') };
+            };
             const results = new Array(models.length);
             let cursor = 0;
             const concurrency = Math.min(4, Math.max(1, models.length));
@@ -229,18 +254,14 @@ export function createOrchRoutes({ spaDir, orchBase }) {
                 const t0 = Date.now();
                 try {
                   const r = await Promise.race([
-                    router.callTool('so_worker_test_provider', { provider: pid, model: mid }),
+                    runOneTest(mid),
                     new Promise((_, rej) => setTimeout(() => rej(new Error('测试超时 (>9s)')), 9000))
                   ]);
-                  const raw = r?.result?.content?.[0]?.text || '';
-                  let parsed = {};
-                  try { parsed = JSON.parse(raw); } catch {}
-                  const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
                   results[idx] = {
                     model: mid,
-                    ok,
-                    latencyMs: parsed?.latencyMs || (Date.now() - t0),
-                    error: ok ? '' : (parsed?.error || r?.error || raw || '连通失败')
+                    ok: Boolean(r.ok),
+                    latencyMs: r.latencyMs || (Date.now() - t0),
+                    error: r.ok ? '' : (r.error || '连通失败')
                   };
                 } catch (e) {
                   results[idx] = { model: mid, ok: false, latencyMs: Date.now() - t0, error: e?.message || '测试异常' };
