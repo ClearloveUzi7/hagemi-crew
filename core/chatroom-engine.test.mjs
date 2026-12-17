@@ -634,3 +634,68 @@ test("runUserTurn 将脱敏后的只读上下文注入 system prompt", async () 
   assert.ok(sys.includes("[REDACTED]"));
   fs.rmSync(ws, { recursive: true, force: true });
 });
+
+test("身份注入：自动从 store.getPersona 加载人格提示词与在场成员名单", async () => {
+  const seenSystems = [];
+  const callLlm = async ({ memberId, messages }) => {
+    seenSystems.push({ memberId, sys: messages[0]?.content || "" });
+    return { content: `我是 ${memberId}`, usage: { totalTokens: 10 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    members: [
+      { memberId: "m_1", displayName: "系统架构师", role: "member", personaId: "persona-architect", modelBinding: { providerId: "p1", model: "m1" } },
+      { memberId: "m_2", displayName: "魔鬼代言人", role: "member", personaId: "persona-devil", modelBinding: { providerId: "p1", model: "m2" } }
+    ]
+  }), callLlm);
+  store.getPersona = (pid) => pid === "persona-architect"
+    ? { id: pid, name: { zh: "系统架构师" }, tagline: { zh: "先画边界" }, prompt: "必须给出技术权衡表" }
+    : { id: pid, name: { zh: "魔鬼代言人" }, tagline: { zh: "专职攻击最强方案" }, prompt: "构造极端反例" };
+
+  await engine.runUserTurn("room-1", { content: "评一下微前端方案" });
+  const arch = seenSystems.find((s) => s.memberId === "m_1" || s.sys.includes("系统架构师"));
+  assert.ok(arch, "应收到系统架构师的调用");
+  assert.ok(arch.sys.includes("必须给出技术权衡表"), "应从 store.getPersona 注入完整人格 prompt");
+  assert.ok(arch.sys.includes("魔鬼代言人"), "应注入在场其他成员名单");
+});
+
+test("@点名解析与记录：正文与显式 mentions 合并落盘并触发定向点名", async () => {
+  const called = [];
+  const callLlm = async ({ messages }) => {
+    called.push(messages[0]?.content || "");
+    return { content: "收到点名，正面回应", usage: { totalTokens: 8 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    members: [
+      { memberId: "m_1", displayName: "系统架构师", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { memberId: "m_2", displayName: "魔鬼代言人", role: "member", modelBinding: { providerId: "p1", model: "m2" } }
+    ]
+  }), callLlm);
+
+  await engine.runUserTurn("room-1", { content: "@魔鬼代言人 这个方案有什么坑？" });
+  const msgs = store.listMessages("room-1");
+  const userMsg = msgs.find((m) => m.role === "user");
+  assert.deepEqual(userMsg.mentionNames, ["魔鬼代言人"]);
+  assert.equal(called.length, 1, "只应由被点名的魔鬼代言人发言");
+  assert.ok(called[0].includes("@点名 了你"), "system prompt 应提示用户点名了你");
+});
+
+test("互相讨论：盲答开启 autoCrossDiscuss 自动衔接第二轮，且成员可见带名字标签的他人发言", async () => {
+  const roundsSeen = [];
+  const callLlm = async ({ messages }) => {
+    const body = messages.map((m) => `${m.role}:${m.content}`).join("\n");
+    roundsSeen.push(body);
+    return { content: `观点 #${roundsSeen.length}`, usage: { totalTokens: 12 } };
+  };
+  const { engine } = makeEngine(warRoom({
+    rules: { ...warRoom().rules, blindRound1: true, autoCrossDiscuss: true },
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "架构师", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { id: "m_2", memberId: "m_2", displayName: "运维老兵", role: "member", modelBinding: { providerId: "p1", model: "m2" } }
+    ]
+  }), callLlm);
+
+  await engine.runUserTurn("room-1", { content: "要不要上 Redis？" });
+  assert.equal(roundsSeen.length, 4, "2 人盲答 (2次) + 自动互评第 2 轮 (2次) = 4 次调用");
+  assert.ok(roundsSeen[2].includes("[架构师]：") || roundsSeen[2].includes("[运维老兵]："), "第二轮上下文必须带 [发言者] 标签");
+  assert.ok(roundsSeen[2].includes("直接回应或反驳上面其他成员的具体观点"), "第二轮必须带互评讨论驱动提示");
+});

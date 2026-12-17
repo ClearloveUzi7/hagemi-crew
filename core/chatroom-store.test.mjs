@@ -369,28 +369,29 @@ function warroomInput(id = "room-1") {
   };
 }
 
-test("ChatroomEngine + ChatroomStore 端到端：runUserTurn 盲答 + reveal + 状态落盘", async () => {
+test("ChatroomEngine + ChatroomStore 端到端：runUserTurn 盲答 + reveal + 自动互评 + 状态落盘", async () => {
   const dir = tmpDir();
   const store = new ChatroomStore({ dataDir: dir });
   store.createRoom(warroomInput());
-  const callLlm = async ({ memberId }) => ({ content: `${memberId} 的盲答`, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } });
+  const callLlm = async ({ memberId }) => ({ content: `${memberId} 的观点`, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } });
   const engine = new ChatroomEngine({ store, orchStore: null, callLlm });
 
   const result = await engine.runUserTurn("room-1", { content: "讨论一下" });
 
-  assert.equal(result.round, 1);
+  assert.equal(result.round, 2);
   const msgs = store.listMessages("room-1");
-  assert.equal(msgs.filter((m) => m.role === "assistant").length, 3);
+  assert.equal(msgs.filter((m) => m.role === "assistant" && m.round === 1).length, 3);
+  assert.ok(msgs.filter((m) => m.role === "assistant" && m.round === 2).length >= 1);
   assert.ok(msgs.filter((m) => m.role === "assistant").every((m) => m.visibility === "public"));
   assert.ok(msgs.some((m) => m.role === "user"));
 
   await store.whenIdle("room-1");
   // 状态已通过 updateRoomMeta 写回
   const room = store.getRoom("room-1");
-  assert.equal(room.state.round, 1);
+  assert.equal(room.state.round, 2);
   // meta.json 磁盘与内存一致
   const onDisk = JSON.parse(fs.readFileSync(path.join(dir, "rooms", "room-1", "meta.json"), "utf8"));
-  assert.equal(onDisk.state.round, 1);
+  assert.equal(onDisk.state.round, 2);
   assert.equal(onDisk.state.status, "discussing");
 });
 

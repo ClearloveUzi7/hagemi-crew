@@ -49,7 +49,8 @@ export const MODE_PRESETS = {
       blindRound1: false,
       antiSycophancy: false,
       allowPass: true,
-      speakerPolicy: "round_robin",
+      autoCrossDiscuss: false,
+      speakerPolicy: "local_relevance",
       maxRounds: 8,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
       memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
@@ -61,6 +62,7 @@ export const MODE_PRESETS = {
       blindRound1: true,
       antiSycophancy: true,
       allowPass: true,
+      autoCrossDiscuss: true,
       speakerPolicy: "local_relevance",
       maxRounds: 6,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -73,6 +75,7 @@ export const MODE_PRESETS = {
       blindRound1: true,
       antiSycophancy: true,
       allowPass: true,
+      autoCrossDiscuss: true,
       speakerPolicy: "local_relevance",
       maxRounds: 10,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -85,6 +88,7 @@ export const MODE_PRESETS = {
       blindRound1: false,
       antiSycophancy: true,
       allowPass: true,
+      autoCrossDiscuss: false,
       speakerPolicy: "local_relevance",
       maxRounds: 12,
       maxTokensPerRoom: 3072,
@@ -179,9 +183,9 @@ export const ROOM_TEMPLATES = [
   {
     id: "tpl-quick-sync",
     title: { zh: "快速同步", en: "Quick Sync" },
-    desc: { zh: "15 分钟对齐一件事，轮流发言，最多 8 轮", en: "15-min alignment, round-robin, up to 8 rounds" },
+    desc: { zh: "15 分钟对齐一件事，多人接力讨论，最多 8 轮", en: "15-min alignment, multi-member relay, up to 8 rounds" },
     mode: "casual",
-    rules: { speakerPolicy: "round_robin", maxRounds: 8 },
+    rules: { speakerPolicy: "local_relevance", maxRounds: 8 },
     personaIds: ["persona-synthesizer", "persona-pragmatist", "persona-architect"],
     memberCount: 3
   },
@@ -397,8 +401,10 @@ export class ChatroomStore {
     const pMap = new Map(personas.map((p) => [p.id, p]));
     const members = (tpl.personaIds || []).map((pid, idx) => {
       const p = pMap.get(pid);
+      const mid = `m_${idx + 1}`;
       return {
-        memberId: `m_${idx + 1}`,
+        id: mid,
+        memberId: mid,
         displayName: p ? (p.name?.zh || p.name?.en || pid) : pid,
         role: pid.includes("synthesizer") ? "chair" : "member",
         personaId: pid,
@@ -587,6 +593,33 @@ export class ChatroomStore {
     this._personas.personas = this._personas.personas.filter((x) => x?.id !== personaId);
     this._persistPersonas();
     return true;
+  }
+
+  upsertPersona(input = {}) {
+    const id = String(input.id || `persona_custom_${Date.now().toString(36)}`);
+    const existingIdx = (this._personas.personas || []).findIndex((x) => x?.id === id);
+    const rec = {
+      id,
+      builtin: false,
+      avatar: input.avatar || "🎭",
+      name: typeof input.name === "object" ? input.name : { zh: String(input.name || id), en: String(input.name || id) },
+      tagline: typeof input.tagline === "object" ? input.tagline : { zh: String(input.tagline || ""), en: String(input.tagline || "") },
+      prompt: String(input.prompt || ""),
+      traits: Array.isArray(input.traits) ? input.traits : [],
+      temperature: Number(input.temperature) || 0.8
+    };
+    if (existingIdx >= 0) {
+      if (this._personas.personas[existingIdx]?.builtin) throw new Error(`内置人格卡不可修改：${id}`);
+      this._personas.personas[existingIdx] = rec;
+    } else {
+      this._personas.personas.push(rec);
+    }
+    this._persistPersonas();
+    return { ...rec };
+  }
+
+  deletePersona(personaId) {
+    return this.removePersona(personaId);
   }
 
   _persistPersonas() {

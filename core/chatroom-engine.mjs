@@ -177,6 +177,10 @@ export function loadReadOnlyContext(contextRefs, workspacePath, maxChars = DEFAU
 // 0-LLM 发言调度器
 // ---------------------------------------------------------------------------
 
+function memberKey(m) {
+  return String(m?.id || m?.memberId || "");
+}
+
 function isSpeakerEligible(m) {
   if (!m) return false;
   if (m.muted === true) return false;
@@ -190,11 +194,45 @@ function normalizeMentions(mentions) {
   const arr = Array.isArray(mentions) ? mentions : [mentions];
   return arr
     .map((x) => {
-      if (typeof x === "string") return x.replace(/^@/, "").toLowerCase();
+      if (typeof x === "string") return x.replace(/^@/, "").trim().toLowerCase();
       const id = x?.memberId || x?.id || x?.displayName || x?.name || "";
-      return String(id).replace(/^@/, "").toLowerCase();
+      return String(id).replace(/^@/, "").trim().toLowerCase();
     })
     .filter(Boolean);
+}
+
+/** 从用户输入正文与显式 mentions 中解析并归一化所有被点名的成员（含 id 与展示名） */
+function resolveRoomMentions(room, explicitMentions, content) {
+  const members = Array.isArray(room?.members) ? room.members.filter(Boolean) : [];
+  const rawTokens = new Set(normalizeMentions(explicitMentions));
+  const text = String(content || "");
+  // 提取文本中的 @xxx（兼容中文/英文/数字/下划线/点/短横）
+  const inlineMatches = text.match(/@([^\s@,，。！？!?:：;；]+)/g) || [];
+  for (const m of inlineMatches) {
+    rawTokens.add(m.slice(1).trim().toLowerCase());
+  }
+  const matchedIds = [];
+  const matchedNames = [];
+  const seen = new Set();
+  for (const member of members) {
+    const mid = memberKey(member);
+    const dname = String(member.displayName || member.name || mid).trim();
+    const candidates = [
+      mid.toLowerCase(),
+      String(member.memberId || "").toLowerCase(),
+      dname.toLowerCase(),
+      ...dname.toLowerCase().split(/[·\s/|]+/).filter((s) => s.length >= 2)
+    ].filter(Boolean);
+    const hit = candidates.some((c) => rawTokens.has(c) || [...rawTokens].some((tk) => tk.length >= 2 && dname.toLowerCase().includes(tk)));
+    if (hit && !seen.has(mid)) {
+      seen.add(mid);
+      matchedIds.push(mid);
+      matchedNames.push(dname);
+    }
+  }
+  // 如果有未匹配到成员的显式 token，保留原始归一化值以兼容单测
+  const finalMentions = matchedIds.length > 0 ? matchedIds : [...rawTokens];
+  return { mentions: finalMentions, mentionNames: matchedNames };
 }
 
 /** 提取近 N 条消息的关键词（简单中文友好分词 + 小写化） */
@@ -257,19 +295,19 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
   const rules = room?.rules || {};
   const mentionSet = normalizeMentions(mentions);
 
-  // 1) @mentions 优先：被点名的未静音成员
+  // 1) @mentions 优先：被点名的未静音成员（包括被用户显式点名的 chair 也可以接话）
   if (mentionSet.length > 0) {
     const hit = members.filter((m) => {
-      if (!isSpeakerEligible(m)) return false;
+      if (!m || m.muted === true || m.disabled === true) return false;
       const ids = [
         String(m.id || "").toLowerCase(),
         String(m.memberId || "").toLowerCase(),
         String(m.displayName || m.name || "").toLowerCase(),
-      ];
+      ].filter(Boolean);
       return ids.some((id) => mentionSet.includes(id));
     });
     if (hit.length > 0) return hit;
-    // 点名全部落空（点名了 chair 或静音成员）→ 继续走后续策略
+    // 点名全部落空（点名了静音成员）→ 继续走后续策略
   }
 
   // 2) 首轮盲答：所有非 chair 未静音成员并发
@@ -612,42 +650,123 @@ export class ChatroomEngine {
   // ---------------- 消息构造 ----------------
 
   _personaOf(member) {
-    return member?.persona || this._personaCache?.get?.(member?.personaId) || null;
+    if (!member) return null;
+    if (member.persona && typeof member.persona === "object") return member.persona;
+    const pid = member.personaId;
+    if (!pid) return null;
+    if (typeof this.store?.getPersona === "function") {
+      const found = this.store.getPersona(pid);
+      if (found) return found;
+    }
+    if (typeof this.store?.listPersonas === "function") {
+      const found = (this.store.listPersonas() || []).find((p) => p?.id === pid);
+      if (found) return found;
+    }
+    return this._personaCache?.get?.(pid) || null;
   }
 
-  _buildSystemPrompt(room, member, contextText, antiSycophancy, blind) {
+  _formatExpertSnapshot(snap) {
+    if (!snap) return "";
+    if (typeof snap === "string") return snap.trim();
+    if (typeof snap === "object") {
+      return [snap.name, snap.domain, snap.description].filter(Boolean).join(" · ");
+    }
+    return String(snap);
+  }
+
+  _buildSystemPrompt(room, member, contextText, antiSycophancy, blind, { mentionedMe = false, hasPeerMessages = false } = {}) {
     const persona = this._personaOf(member);
+    const myId = memberKey(member);
+    const myName = member?.displayName || member?.name || (persona?.name?.zh || persona?.name?.en) || myId || "成员";
     const lines = [];
-    lines.push(`你是多人格讨论室「${room?.title || room?.id}」中的成员。`);
-    if (member?.displayName) lines.push(`你的名字：${member.displayName}。`);
-    if (member?.expertSnapshot) lines.push(`你的专业定位：${member.expertSnapshot}`);
+    lines.push(`你是多成员讨论室「${room?.title || room?.id}」（模式：${room?.mode || "debate"}）中的固定成员，你必须始终以第一人称保持自己鲜明的专业视角与人格风格，禁止以通用 AI 助手口吻泛泛而谈。`);
+    lines.push(`【你的身份】`);
+    lines.push(`- 名字：${myName}`);
+    const expertDesc = this._formatExpertSnapshot(member?.expertSnapshot);
+    if (expertDesc) lines.push(`- 专业定位：${expertDesc}`);
     if (persona) {
       const pname = persona?.name?.zh || persona?.name?.en || "";
-      if (pname) lines.push(`你的人格卡：${pname}`);
       const tag = persona?.tagline?.zh || persona?.tagline?.en || "";
-      if (tag) lines.push(tag);
-      if (persona?.prompt) lines.push(persona.prompt);
+      const traits = Array.isArray(persona?.traits) ? persona.traits.join(" / ") : "";
+      if (pname) lines.push(`- 独立人格：${pname}${tag ? `（${tag}）` : ""}`);
+      if (traits) lines.push(`- 性格特征：${traits}`);
+      if (persona?.prompt) lines.push(`- 你的行为准则（务必严格遵守）：${persona.prompt}`);
     }
-    if (blind) lines.push("本轮为盲答：你看不到其他成员本轮流内的回答，独立作答，不要等待他人。");
-    if (antiSycophancy) lines.push("防附和模式：请给出独立判断，禁止无脑附和他人观点；有不同意见必须明确说出。");
-    lines.push('若无话可说或同意收敛，可只回复 [PASS]。');
+    if (member?.customPrompt) lines.push(`- 补充设定：${member.customPrompt}`);
+
+    // 注入在场其他成员名单，建立群体认知
+    const peers = (room?.members || []).filter((m) => m && !m.muted && memberKey(m) !== myId);
+    if (peers.length > 0) {
+      lines.push(`\n【在场其他成员】`);
+      for (const peer of peers) {
+        const pp = this._personaOf(peer);
+        const pTag = pp?.tagline?.zh || pp?.tagline?.en || "";
+        const pName = peer.displayName || peer.name || memberKey(peer);
+        lines.push(`- ${pName}${pTag ? `：${pTag}` : ""}`);
+      }
+    }
+
+    lines.push(`\n【讨论规则】`);
+    lines.push(`- 对话记录中每条消息均以「[发言者]：内容」标明来源；你只需以「${myName}」本人的身份直接输出发言正文，不要在开头重复写自己的名字标签。`);
+    if (mentionedMe) {
+      lines.push(`- 用户刚刚专门 @点名 了你（${myName}），请务必正面、具体地回应用户点名你的问题！`);
+    }
+    if (blind) {
+      lines.push(`- 本轮为首轮盲答：你看不到其他成员本轮的回答，请从你「${myName}」的立场独立给出鲜明观点，不要等别人。`);
+    } else if (hasPeerMessages) {
+      lines.push(`- 你现在可以看到其他成员的发言。请直接针对某位或多位成员的具体论点展开回应、补充、质疑或反驳（直接用 @对方名字 点名互动），推进真正的多人讨论，不要各说各话！`);
+    }
+    if (antiSycophancy) {
+      lines.push(`- 防附和铁律：严禁空泛地说“我同意楼上”“很有道理”；必须提出新的论据、反例、权衡维度或可验证质疑。`);
+    }
+    if (room?.rules?.allowPass !== false) {
+      lines.push(`- 仅当你真的没有任何新观点、且认同当前讨论已收敛时，才单独回复 [PASS]。`);
+    }
     if (contextText) lines.push(`\n[只读上下文（已脱敏）]\n${contextText}`);
     return lines.join("\n");
   }
 
-  _buildChatMessages(room, messages, member, { blind, contextText }) {
-    const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind);
+  _buildChatMessages(room, messages, member, { blind, contextText, mentionedMe = false }) {
+    const myId = memberKey(member);
     const visible = [];
     for (const m of messages) {
-      if (blind && m?.visibility === "blind" && m?.memberId && String(m.memberId) !== String(member?.id)) {
+      if (blind && m?.visibility === "blind" && m?.memberId && String(m.memberId) !== myId) {
         continue; // 同轮盲答互不可见
       }
+      if (m?.status === "passed") continue;
       visible.push(m);
     }
-    const chat = visible.slice(-30).map((m) => ({
-      role: m.role === "user" ? "user" : "assistant",
-      content: String(m.content || "")
-    }));
+    const hasPeerMessages = visible.some((m) => m.role !== "user" && m.memberId && String(m.memberId) !== myId);
+    const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind, {
+      mentionedMe,
+      hasPeerMessages
+    });
+    const chat = visible.slice(-30).map((m) => {
+      if (m.role === "user") {
+        const mNames = Array.isArray(m.mentionNames) && m.mentionNames.length
+          ? m.mentionNames
+          : (Array.isArray(m.mentions) ? m.mentions : []);
+        const tag = mNames.length ? `（@点名：${mNames.map((n) => "@" + n).join(" ")}）` : "";
+        return {
+          role: "user",
+          content: `[用户]${tag}：${String(m.content || "")}`
+        };
+      }
+      const speakerName = m.memberName || m.senderName || m.memberId || "成员";
+      const isSelf = m.memberId && String(m.memberId) === myId;
+      return {
+        role: "assistant",
+        content: isSelf ? String(m.content || "") : `[${speakerName}]：${String(m.content || "")}`
+      };
+    });
+    // 若最后一条是其他成员的发言，追加一条极简轮次提示，驱动大模型基于他人观点展开互动
+    if (!blind && hasPeerMessages && chat.length > 0 && chat[chat.length - 1].role === "assistant") {
+      const myName = member?.displayName || member?.name || myId;
+      chat.push({
+        role: "user",
+        content: `[系统调度] 现在轮到「${myName}」发言。请立足你的身份与立场，直接回应或反驳上面其他成员的具体观点（可用 @对方名字 互动）。`
+      });
+    }
     return [{ role: "system", content: sys }, ...chat];
   }
 
@@ -658,11 +777,15 @@ export class ChatroomEngine {
 
   _usageOf(result) {
     const u = result?.usage || {};
+    const promptTokens = Math.max(0, Math.floor(Number(u.promptTokens ?? u.inputTokens) || 0));
+    const completionTokens = Math.max(0, Math.floor(Number(u.completionTokens ?? u.outputTokens) || 0));
+    const totalTokens = Math.max(0, Math.floor(Number(u.totalTokens) || 0)) || (promptTokens + completionTokens);
     return {
-      promptTokens: Math.max(0, Math.floor(Number(u.promptTokens) || 0)),
-      completionTokens: Math.max(0, Math.floor(Number(u.completionTokens) || 0)),
-      totalTokens: Math.max(0, Math.floor(Number(u.totalTokens) || 0)) ||
-        (Math.max(0, Math.floor(Number(u.promptTokens) || 0)) + Math.max(0, Math.floor(Number(u.completionTokens) || 0)))
+      promptTokens,
+      completionTokens,
+      inputTokens: promptTokens,
+      outputTokens: completionTokens,
+      totalTokens
     };
   }
 
@@ -692,12 +815,16 @@ export class ChatroomEngine {
   async _runUserTurnInner(roomId, { content, mentions, replyTo }) {
     const room = this.store.getRoom(roomId);
     const turnSeq = (room?.state?.turnSeq || 0) + 1;
+    const resolved = resolveRoomMentions(room, mentions, content);
 
-    // 追加用户消息
+    // 追加用户消息（同时保留 role/senderType 与 mentions/mentionNames 供前端展示）
     const userMsg = this.store.appendMessage(roomId, {
       role: "user",
+      senderType: "user",
+      senderName: "你",
       content: sanitizeContextText(String(content || "")),
-      mentions: normalizeMentions(mentions),
+      mentions: resolved.mentions,
+      mentionNames: resolved.mentionNames,
       replyTo: replyTo || null,
       turn: turnSeq,
       createdAt: Date.now()
@@ -707,15 +834,31 @@ export class ChatroomEngine {
     const controller = new AbortController();
     this._abortControllers.set(roomId, controller);
 
-    const blindRound1 = room?.rules?.blindRound1 === true && (room?.state?.round || 0) === 0;
+    const blindRound1 = room?.rules?.blindRound1 === true && (room?.state?.round || 0) === 0 && resolved.mentions.length === 0;
     try {
-      const result = await this._executeRound(roomId, {
+      let result = await this._executeRound(roomId, {
         turnSeq,
         blind: blindRound1,
-        mentions,
+        mentions: resolved.mentions,
         contextRefs: room?.contextRefs,
         workspacePath: room?.workspacePath
       });
+      // 首轮盲答揭牌后，若开启 autoCrossDiscuss 且未急停、成员>=2，自动衔接一轮互相交锋讨论
+      if (
+        blindRound1 &&
+        room?.rules?.autoCrossDiscuss === true &&
+        !controller.signal.aborted &&
+        !result.converged &&
+        (result.speakers || []).length >= 2
+      ) {
+        result = await this._executeRound(roomId, {
+          turnSeq,
+          blind: false,
+          mentions: [],
+          contextRefs: room?.contextRefs,
+          workspacePath: room?.workspacePath
+        });
+      }
       return result;
     } finally {
       this._abortControllers.delete(roomId);
@@ -759,7 +902,7 @@ export class ChatroomEngine {
     }
 
     const speakers = selectSpeakers(room, messages, { mentions, isBlindRound1: blind === true });
-    this._emit(roomId, { type: "round_started", round, blind, speakers: speakers.map((s) => s.id) });
+    this._emit(roomId, { type: "round_started", round, blind, speakers: speakers.map((s) => memberKey(s)) });
     if (speakers.length === 0) {
       this._storeRoomState(roomId, round, "idle", turnSeq);
       return { round, speakers: [], messages: this.store.listMessages(roomId), converged: false };
@@ -768,22 +911,44 @@ export class ChatroomEngine {
     const controller = this._abortControllers.get(roomId) || new AbortController();
     this._abortControllers.set(roomId, controller);
 
+    const mentionSet = new Set(normalizeMentions(mentions));
     const results = [];
     const errors = [];
-    const concurrency = blind ? 4 : 2; // 盲答并发更激进
+    // 盲答并行并发；非盲答串行接力（concurrency = 1），让后发言的成员实时看到前面成员刚说的话并展开互相讨论
+    const concurrency = blind ? 4 : 1;
     const queue = [...speakers];
     const worker = async () => {
       while (queue.length > 0 && !controller.signal.aborted) {
         const member = queue.shift();
+        const mid = memberKey(member);
+        const mName = member.displayName || member.name || mid;
+        const persona = this._personaOf(member);
+        const pName = persona?.name?.zh || persona?.name?.en || "";
+        const mentionedMe = mentionSet.has(mid.toLowerCase()) || mentionSet.has(mName.toLowerCase());
         try {
-          const chatMessages = this._buildChatMessages(room, messages, member, { blind, contextText: ctx.text });
+          this._emit(roomId, {
+            type: "member_start",
+            memberId: mid,
+            senderName: mName,
+            model: member.modelBinding?.model || ""
+          });
+          // 非盲答实时重读最新消息流，确保同轮后发言者立刻看到前发言者的观点
+          const latestMessages = blind ? messages : this.store.listMessages(roomId);
+          const chatMessages = this._buildChatMessages(room, latestMessages, member, {
+            blind,
+            contextText: ctx.text,
+            mentionedMe
+          });
           const started = Date.now();
           const res = await this._invokeMember(room, member, chatMessages, controller);
           const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
           const record = this.store.appendMessage(roomId, {
             role: "assistant",
-            memberId: member.id,
-            memberName: member.displayName || member.name || "",
+            senderType: "hagemi",
+            memberId: mid,
+            memberName: mName,
+            senderName: mName,
+            personaName: pName,
             content: sanitizeContextText(res.content),
             status: passed ? "passed" : "ok",
             visibility: blind ? "blind" : "public",
@@ -791,6 +956,10 @@ export class ChatroomEngine {
             turn: turnSeq,
             model: member.modelBinding?.model || "",
             providerId: member.modelBinding?.providerId || "",
+            modelInfo: {
+              providerId: member.modelBinding?.providerId || "",
+              model: member.modelBinding?.model || ""
+            },
             latencyMs: Date.now() - started,
             usage: this._usageOf(res),
             createdAt: Date.now()
@@ -801,10 +970,10 @@ export class ChatroomEngine {
           this._recordUsage(roomId, member, res, record.status);
         } catch (err) {
           const aborted = controller.signal.aborted;
-          errors.push({ memberId: member.id, error: String(err?.message || err), aborted });
+          errors.push({ memberId: mid, error: String(err?.message || err), aborted });
           this._emit(roomId, {
             type: aborted ? "member_aborted" : "member_error",
-            memberId: member.id,
+            memberId: mid,
             error: String(err?.message || err)
           });
           if (aborted) break;
@@ -832,10 +1001,11 @@ export class ChatroomEngine {
     if (controller.signal.aborted) {
       this._emit(roomId, { type: "round_aborted", round });
     }
+    this._emit(roomId, { type: "round_done", round, converged });
 
     return {
       round,
-      speakers: speakers.map((s) => s.id),
+      speakers: speakers.map((s) => memberKey(s)),
       messages: this.store.listMessages(roomId),
       converged,
       aborted: controller.signal.aborted,

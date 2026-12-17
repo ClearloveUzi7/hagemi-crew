@@ -6,7 +6,7 @@
       emptyHint: '从左侧选择一个模板一键开房，自动异构分配当前已启用模型。',
       send: '发送 ▶', nextRound: '▶ 再来一轮', pause: '⏹ 暂停本轮',
       summarize: '📋 一键总结', exportMd: '📄 导出 MD',
-      blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]',
+      blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评',
       autoAssign: '⚡ 一键异构分配', addMember: '+ 添加成员',
       tabMembers: '成员与模型', tabSummary: '结构化纪要', tabPersonas: '人格卡',
       placeholder: '输入话题或消息…（Ctrl+Enter 发送）',
@@ -27,7 +27,7 @@
       emptyHint: 'Pick a template on the left to start a multi-model room with auto heterogeneous model assignment.',
       send: 'Send ▶', nextRound: '▶ Next Round', pause: '⏹ Pause',
       summarize: '📋 Summarize', exportMd: '📄 Export MD',
-      blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]',
+      blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss',
       autoAssign: '⚡ Auto-Assign Models', addMember: '+ Add Member',
       tabMembers: 'Members', tabSummary: 'Summary', tabPersonas: 'Personas',
       placeholder: 'Type a topic or message… (Ctrl+Enter to send)',
@@ -106,12 +106,23 @@
         try {
           const data = JSON.parse(ev.data);
           if (data.type === 'member_start') {
-            state.statusText = `⏳ ${data.senderName || data.memberId} (${data.model || ''})…`;
+            state.statusText = `⏳ ${data.senderName || data.memberId}${data.model ? ' (' + data.model + ')' : ''} 思考中…`;
             updateStatusStrip();
-          } else if (data.type === 'blind_reveal' || data.type === 'round_done' || data.type === 'converged' || data.type === 'aborted' || data.type === 'summary_done' || data.type === 'member_done' || data.type === 'member_pass' || data.type === 'member_error') {
+          } else if (data.type === 'round_started') {
+            state.statusText = isEn() ? `Round ${data.round || ''} started…` : `第 ${data.round || ''} 轮讨论进行中…`;
+            updateStatusStrip();
+          } else if (
+            data.type === 'blind_reveal' || data.type === 'blind_revealed' ||
+            data.type === 'round_done' || data.type === 'converged' ||
+            data.type === 'aborted' || data.type === 'round_aborted' ||
+            data.type === 'summary_done' || data.type === 'summary_created' ||
+            data.type === 'member_done' || data.type === 'member_message' ||
+            data.type === 'member_pass' || data.type === 'member_error' ||
+            data.type === 'message_regenerated' || data.type === 'user_message'
+          ) {
             if (data.type === 'converged') notify(isEn() ? 'All members passed — discussion converged.' : '全员 [PASS]，观点已收敛，可点击一键总结');
-            if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'summary_done') state.statusText = '';
-            loadRoomDetail(roomId, true);
+            if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'round_aborted' || data.type === 'summary_done' || data.type === 'summary_created') state.statusText = '';
+            loadRoomDetail(roomId, false);
           }
         } catch {}
       };
@@ -305,30 +316,50 @@
       const rules = r.rules || {};
       const billingTxt = r.billingMode === 'offload' ? t('billingOffload') : t('billingDirect');
       const msgHtml = state.messages.length ? state.messages.map(m => {
+        const isUser = m.role === 'user' || m.senderType === 'user';
+        const senderLabel = isUser
+          ? (isEn() ? 'You' : '你')
+          : (m.memberName || m.senderName || m.memberId || '哈基米');
         if (m.status === 'passed') {
-          return `<div class="cr-msg passed"><span>⏭ <b>${esc(m.senderName || m.memberId)}</b> · ${esc(t('passLabel'))}</span></div>`;
+          return `<div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div>`;
         }
-        const cls = m.senderType === 'user' ? 'user' : (m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : ''));
+        const cls = isUser ? 'user' : (m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : ''));
         const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
-        const modelTag = m.model?.model ? `${m.model.providerId || ''}/${m.model.model}` : '';
+        const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
+        const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
+        const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
+        const outTok = m.usage?.outputTokens || m.usage?.completionTokens || 0;
+        const roundTag = m.round ? `R${m.round}` : '';
+        const personaBadge = (!isUser && m.personaName) ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(m.personaName)}</span>` : '';
+        const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
+          ? m.mentionNames
+          : (Array.isArray(m.mentions) ? m.mentions.map(id => {
+              const found = (r.members || []).find(x => (x.memberId || x.id) === id);
+              return found ? (found.displayName || id) : id;
+            }) : []);
+        const mentionBadges = mentionList.length
+          ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
+          : '';
         return `
           <div class="cr-msg ${cls}">
             <div class="cr-msg-hdr">
-              <span class="cr-msg-sender">${esc(m.senderName || (m.senderType === 'user' ? 'You' : m.memberId))}</span>
-              <span class="cr-msg-meta">${esc(modelTag)} ${m.usage?.outputTokens ? `· ${m.usage.outputTokens} tok` : ''}</span>
+              <span class="cr-msg-sender">${esc(senderLabel)} ${personaBadge}</span>
+              <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
             </div>
+            ${mentionBadges}
             <div class="cr-msg-body">${esc(bodyTxt)}</div>
             <div class="cr-msg-actions">
-              ${m.senderType !== 'user' ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
+              ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
               <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
             </div>
           </div>
         `;
       }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
 
-      const mentionChips = (r.members || []).filter(m => !m.muted).map(m => `
-        <button type="button" class="cr-mention-chip ${state.selectedMentions.has(m.memberId) ? 'active' : ''}" data-cr-mention="${esc(m.memberId)}">@${esc(m.displayName || m.memberId)}</button>
-      `).join('');
+      const mentionChips = (r.members || []).filter(m => !m.muted).map(m => {
+        const mid = m.memberId || m.id;
+        return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}">@${esc(m.displayName || mid)}</button>`;
+      }).join('');
 
       centerHtml = `
         <div class="cr-room-bar">
@@ -348,6 +379,7 @@
         </div>
         <div class="cr-rules-bar">
           <label><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))}</label>
+          <label><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))}</label>
           <label><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))}</label>
           <label><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))}</label>
         </div>
@@ -496,8 +528,8 @@
     root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
     root.querySelector('#cr-btn-md')?.addEventListener('click', exportMd);
     root.querySelector('#cr-mode-sel')?.addEventListener('change', (e) => saveRoomPatch({ mode: e.target.value }).catch(err => notify(err.message, 'err')));
-    ['blind', 'anti', 'pass'].forEach(k => {
-      const map = { blind: 'blindRound1', anti: 'antiSycophancy', pass: 'allowPass' };
+    ['blind', 'auto', 'anti', 'pass'].forEach(k => {
+      const map = { blind: 'blindRound1', auto: 'autoCrossDiscuss', anti: 'antiSycophancy', pass: 'allowPass' };
       root.querySelector('#cr-rule-' + k)?.addEventListener('change', (e) => {
         saveRoomPatch({ rules: { ...(state.room?.rules || {}), [map[k]]: e.target.checked } }).catch(err => notify(err.message, 'err'));
       });

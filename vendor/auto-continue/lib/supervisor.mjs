@@ -59,7 +59,11 @@ export async function syncOnce(getConfig) {
   if (!s) return { ok: false, error: lastError, cfg };
   try {
     await maybeInstallToolbar(s);
-    const curStatus = await s.status().catch(() => null);
+    const curRaw = await s.status().catch(() => null);
+    let curStatus = curRaw;
+    if (typeof curRaw === 'string') {
+      try { curStatus = JSON.parse(curRaw); } catch { curStatus = null; }
+    }
     if (cfgJson !== lastCfgJson || !curStatus || !curStatus.v) {
       await s.installResponder(cfg); // (re)install if config changed OR responder missing after reload
       lastCfgJson = cfgJson;
