@@ -938,6 +938,132 @@ export class ChatroomStore {
     return data.byKey[k] || [];
   }
 
+  // ---------------- 全量备份导出 / 导入恢复（接入全插件配置迁移） ----------------
+
+  exportBackupBundle() {
+    const customPersonas = (this._personas.personas || []).filter((p) => p && p.builtin !== true);
+    const userProfile = this.getUserProfile();
+    const personaMemory = this._loadPersonaMemoryMap();
+    const rooms = this.listRooms().map((room) => ({
+      meta: room,
+      memory: this.getRoomMemory(room.id),
+      episodes: this.listEpisodes(room.id),
+      summaries: this.listSummaries(room.id),
+      messages: this.listMessages(room.id).slice(-200)
+    }));
+    return {
+      schemaVersion: 1,
+      exportedAt: Date.now(),
+      userProfile,
+      customPersonas,
+      personaMemory,
+      rooms
+    };
+  }
+
+  importBackupBundle(bundle = {}) {
+    if (!bundle || typeof bundle !== "object") return { personas: 0, rooms: 0, globalMemories: 0 };
+    let personasCount = 0;
+    let roomsCount = 0;
+    let globalMemCount = 0;
+
+    if (bundle.userProfile && typeof bundle.userProfile === "object") {
+      this.saveUserProfile(bundle.userProfile);
+    }
+
+    if (Array.isArray(bundle.customPersonas)) {
+      for (const p of bundle.customPersonas) {
+        if (!p || !p.id || p.builtin === true) continue;
+        try {
+          this.upsertPersona(p);
+          personasCount++;
+        } catch {}
+      }
+    }
+
+    if (bundle.personaMemory?.byKey && typeof bundle.personaMemory.byKey === "object") {
+      for (const [k, notes] of Object.entries(bundle.personaMemory.byKey)) {
+        if (!Array.isArray(notes)) continue;
+        for (const n of notes) {
+          if (n?.text) {
+            try {
+              this.addPersonaGlobalNote(k, n.text, n.sourceRoomId || "import");
+              globalMemCount++;
+            } catch {}
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(bundle.rooms)) {
+      for (const entry of bundle.rooms) {
+        const meta = entry?.meta;
+        if (!meta || !meta.id) continue;
+        try {
+          if (!this.getRoom(meta.id)) {
+            this.createRoom({
+              id: meta.id,
+              title: meta.title,
+              mode: meta.mode,
+              pinned: meta.pinned,
+              pinnedAt: meta.pinnedAt,
+              lastMessageAt: meta.lastMessageAt,
+              rules: meta.rules,
+              members: meta.members,
+              contextRefs: meta.contextRefs,
+              workspacePath: meta.workspacePath,
+              createdAt: meta.createdAt
+            });
+          } else {
+            this.updateRoomMeta(meta.id, (cur) => ({
+              ...cur,
+              title: meta.title || cur.title,
+              pinned: meta.pinned !== undefined ? meta.pinned : cur.pinned,
+              rules: { ...(cur.rules || {}), ...(meta.rules || {}) },
+              members: Array.isArray(meta.members) && meta.members.length ? meta.members : cur.members
+            }));
+          }
+          // 恢复房间 L3 共享记忆与角色个人小本本
+          if (entry.memory) {
+            for (const f of (entry.memory.sharedFacts || [])) {
+              if (f?.text) try { this.addSharedFact(meta.id, f.text, f.source || "import"); } catch {}
+            }
+            if (entry.memory.memberNotes && typeof entry.memory.memberNotes === "object") {
+              for (const [mid, ns] of Object.entries(entry.memory.memberNotes)) {
+                for (const n of (Array.isArray(ns) ? ns : [])) {
+                  if (n?.text) try { this.addMemberNote(meta.id, mid, n.text); } catch {}
+                }
+              }
+            }
+          }
+          // 恢复 L2 往期回顾（按 id 去重）
+          const existingEpIds = new Set(this.listEpisodes(meta.id).map((x) => x.id));
+          for (const ep of (Array.isArray(entry.episodes) ? entry.episodes : [])) {
+            if (ep?.summary && !existingEpIds.has(ep.id)) {
+              try { this.appendEpisode(meta.id, ep); } catch {}
+            }
+          }
+          // 恢复纪要（按 id 去重）
+          const existingSumIds = new Set(this.listSummaries(meta.id).map((x) => x.id));
+          for (const s of (Array.isArray(entry.summaries) ? entry.summaries : [])) {
+            if (s && !existingSumIds.has(s.id)) {
+              try { this.appendSummary(meta.id, s); } catch {}
+            }
+          }
+          // 恢复消息流（仅在目标房间为空时导入，避免重复堆叠）
+          if (this.listMessages(meta.id).length === 0 && Array.isArray(entry.messages)) {
+            for (const m of entry.messages) {
+              if (m) try { this.appendMessage(meta.id, m); } catch {}
+            }
+          }
+          roomsCount++;
+        } catch {}
+      }
+    }
+
+    return { personas: personasCount, rooms: roomsCount, globalMemories: globalMemCount };
+  }
+
   // ---------------- 导出 ----------------
 
   /** 导出某个房间的 Markdown 转录（纪要 + 消息流） */

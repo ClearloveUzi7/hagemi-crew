@@ -1451,6 +1451,14 @@ ${rawPrompt}`;
           if (sub === '/eval-matrix' && req.method === 'GET') {
             return send(200, { ok: true, matrix: evalStore.getMatrix(), slots: evalMod.SLOT_META || {} });
           }
+          if (sub === '/backup' && req.method === 'GET') {
+            return send(200, { ok: true, backup: crStore.exportBackupBundle() });
+          }
+          if (sub === '/restore' && req.method === 'POST') {
+            const body = await readBody(req);
+            const restored = crStore.importBackupBundle(body?.backup || body || {});
+            return send(200, { ok: true, restored });
+          }
           if (sub === '/experts' && req.method === 'GET') {
             const q = String(urlObj.searchParams.get('q') || '').trim();
             let experts = [];

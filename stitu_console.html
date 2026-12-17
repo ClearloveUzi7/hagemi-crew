@@ -5896,6 +5896,7 @@ $('#btn-export-config')?.addEventListener('click', async () => {
       }
       return copy;
     });
+    const chatroomBackup = await fetch('/api/chatrooms/backup').then(r => r.json()).then(j => j?.backup || null).catch(() => null);
     const bundle = {
       schema: 'stitu-workbench-full-backup-v2',
       exportedAt: new Date().toISOString(),
@@ -5908,6 +5909,7 @@ $('#btn-export-config')?.addEventListener('click', async () => {
       },
       rules: Array.isArray(rulesRes?.rules) ? rulesRes.rules : [],
       autoContinue: acRes?.config || null,
+      chatroom: chatroomBackup,
       nativeMountedModels: (window._ORBIT_NATIVE_MODELS || []).map(m => m.model || m.externalModelName).filter(Boolean),
       preferences: {
         theme: localStorage.getItem('stitu_theme') || 'dark',
@@ -5942,7 +5944,8 @@ $('#inp-import-config-file')?.addEventListener('change', async (e) => {
       : (Array.isArray(data?.providers) ? data.providers : []);
     const rules = Array.isArray(data?.rules) ? data.rules : [];
     const prefs = data?.preferences || {};
-    if (!provs.length && !rules.length && !Object.keys(prefs).length) {
+    const chatroomData = data?.chatroom || null;
+    if (!provs.length && !rules.length && !Object.keys(prefs).length && !chatroomData) {
       toast('备份文件中未找到有效配置', 'err');
       return;
     }
@@ -5986,10 +5989,23 @@ $('#inp-import-config-file')?.addEventListener('change', async (e) => {
     if (prefs.lang && typeof applyLang === 'function') applyLang(prefs.lang);
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
     if (typeof loadRules === 'function') loadRules();
+    let crRestored = null;
+    if (chatroomData && typeof chatroomData === 'object') {
+      try {
+        const crRes = await fetch('/api/chatrooms/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ backup: chatroomData })
+        }).then(r => r.json());
+        if (crRes?.ok) crRestored = crRes.restored || null;
+        if (window.HaGemiChatroom && typeof window.HaGemiChatroom.refresh === 'function') window.HaGemiChatroom.refresh();
+      } catch {}
+    }
     const notes = [];
     if (needKeyIds.length) notes.push(`以下渠道未包含 API Key，请到「模型与协作 → 模型渠道」补填：${needKeyIds.join('、')}`);
     if (localUrlIds.length) notes.push(`以下渠道指向本机地址（127.0.0.1/localhost），请确认新电脑已启动对应本地网关：${localUrlIds.join('、')}`);
-    toast(`已导入 ${okCount} 个模型渠道、${ruleCount} 条规则及本地偏好！`);
+    const crTxt = crRestored ? `、${crRestored.rooms || 0} 个聊天室、${crRestored.personas || 0} 张自定义人设与 ${crRestored.globalMemories || 0} 条跨房记忆` : '';
+    toast(`已导入 ${okCount} 个模型渠道、${ruleCount} 条规则${crTxt}及本地偏好！`);
     if (notes.length) {
       await window.stituConfirm({ title: '全插件配置导入完成 · 环境核对提醒', message: `已恢复 ${okCount} 个模型渠道与 ${ruleCount} 条规则。\n\n` + notes.join('\n'), okText: '我知道了', cancelText: '关闭' });
     }
