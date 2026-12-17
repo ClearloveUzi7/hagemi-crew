@@ -1,0 +1,46 @@
+/**
+ * core/spa-proxy.smoke.test.mjs
+ * 核心 HTTP 路由与静态资源冒烟测试（port: 0 随机端口，验证完干净退出）。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createSpaProxy } from "./spa-proxy.mjs";
+
+test("spa-proxy smoke: core static assets and read-only APIs return 200", async () => {
+  const mockAdapter = {
+    getHealth: () => ({ ok: true, mode: "smoke" }),
+    listTools: () => [{ name: "so_room_list" }],
+    listRules: () => [],
+    callTool: async () => ({ result: { content: [{ text: "{}" }] } })
+  };
+  const proxy = createSpaProxy({ spaDir: process.cwd(), port: 0, indexFile: "stitu_console.html", adapter: mockAdapter });
+  const srv = await proxy.start();
+  const base = `http://127.0.0.1:${srv.port}`;
+
+  try {
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes("persp-chatroom"));
+
+    for (const p of [
+      "/assets/chatroom.js",
+      "/assets/chatroom.css",
+      "/api/chatrooms",
+      "/api/chatrooms/memory/search?q=test",
+      "/api/agency/eval-index"
+    ]) {
+      const r = await fetch(`${base}${p}`);
+      assert.equal(r.status, 200, `Expected 200 for ${p}, got ${r.status}`);
+    }
+    for (const p of ["/api/health", "/api/tools", "/api/rules"]) {
+      const r = await fetch(`${base}${p}`);
+      assert.ok(r.status === 200 || r.status === 503, `Expected 200/503 for ${p}, got ${r.status}`);
+    }
+
+    const evalIdx = await (await fetch(`${base}/api/agency/eval-index`)).json();
+    assert.equal(typeof evalIdx, "object");
+  } finally {
+    proxy.stop();
+  }
+});

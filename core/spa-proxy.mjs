@@ -2690,7 +2690,11 @@ ${rawPrompt}`;
 
   // 闂佺顑嗙划宥夘敆濞戙垹瀚夌€广儱鎳庨～銈夋煕?
   function stop() {
+    if (_chatroomBundle?.memoryIndex?.close) {
+      try { _chatroomBundle.memoryIndex.close(); } catch {}
+    }
     if (server) {
+      try { server.closeAllConnections?.(); } catch {}
       server.close();
       server = null;
       log('STOP', `port=${actualPort}`);

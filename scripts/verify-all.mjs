@@ -1,0 +1,29 @@
+/**
+ * scripts/verify-all.mjs
+ * 一键全量回归门禁（跨 Windows / Linux 通用）。
+ */
+import { execFileSync } from "node:child_process";
+
+const steps = [
+  ["syntax-check", ["scripts/syntax-check.mjs"]],
+  ["audit-i18n", ["scripts/audit-en-chinese.mjs"]],
+  ["assemble-dry", ["core/assemble.mjs", "--dry-run"]],
+  [
+    "unit-tests",
+    [
+      "--test",
+      "core/memory-index.test.mjs",
+      "core/chatroom-store.test.mjs",
+      "core/chatroom-engine.test.mjs",
+      "core/chatroom-eval.test.mjs",
+      "core/chatroom-stream.test.mjs",
+      "core/spa-proxy.smoke.test.mjs"
+    ]
+  ]
+];
+
+for (const [name, args] of steps) {
+  console.log(`\n=== [${name}] ===`);
+  execFileSync(process.execPath, args, { stdio: "inherit" });
+}
+console.log("\nALL VERIFY GATES PASSED.");
