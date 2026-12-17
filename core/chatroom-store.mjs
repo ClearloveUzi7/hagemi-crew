@@ -109,6 +109,8 @@ export const MODE_PRESETS = {
 export const BUILTIN_PERSONAS = [
   {
     id: "persona-skeptic",
+    avatar: "🦊",
+    color: "#ef4444",
     name: { zh: "苏格拉底式怀疑者", en: "Socratic Skeptic" },
     tagline: { zh: "每个结论都要过三道质询", en: "Every conclusion survives three challenges" },
     traits: ["批判性思维", "逻辑严密", "不轻信"],
@@ -118,6 +120,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-architect",
+    avatar: "🏛️",
+    color: "#6366f1",
     name: { zh: "系统架构师", en: "Systems Architect" },
     tagline: { zh: "先画边界，再谈实现", en: "Boundaries before implementation" },
     traits: ["全局视角", "权衡取舍", "接口思维"],
@@ -127,6 +131,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-operator",
+    avatar: "🛡️",
+    color: "#f59e0b",
     name: { zh: "一线运维老兵", en: "Battle-worn SRE" },
     tagline: { zh: "凌晨三点被叫醒过太多次", en: "Paged at 3am too many times" },
     traits: ["可观测性", "回滚优先", "保守变更"],
@@ -136,6 +142,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-pragmatist",
+    avatar: "⚡",
+    color: "#10b981",
     name: { zh: "务实交付者", en: "Pragmatic Shipper" },
     tagline: { zh: "两周内能上线的才算方案", en: "Only shippable-in-two-weeks counts" },
     traits: ["砍范围", "最小闭环", "时间盒"],
@@ -145,6 +153,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-devil-advocate",
+    avatar: "😈",
+    color: "#ec4899",
     name: { zh: "魔鬼代言人", en: "Devil's Advocate" },
     tagline: { zh: "专职攻击最强方案", en: "Attacks the strongest proposal" },
     traits: ["红队思维", "反事实推演", "极端场景"],
@@ -154,6 +164,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-economist",
+    avatar: "💰",
+    color: "#06b6d4",
     name: { zh: "成本经济学家", en: "Cost Economist" },
     tagline: { zh: "一切皆有机会成本", en: "Everything has opportunity cost" },
     traits: ["量化", "边际分析", "ROI"],
@@ -163,6 +175,8 @@ export const BUILTIN_PERSONAS = [
   },
   {
     id: "persona-synthesizer",
+    avatar: "🧭",
+    color: "#8b5cf6",
     name: { zh: "共识综合者", en: "Consensus Synthesizer" },
     tagline: { zh: "分歧是信息，不是噪音", en: "Disagreement is signal, not noise" },
     traits: ["归纳", "求同存异", "行动导向"],
@@ -277,9 +291,16 @@ export class ChatroomStore {
     /** 人格卡：内置 7 张 + 自定义（持久化到 personas.json） */
     this._personas = readJsonSafe(this._personasFile(), null) || { personas: [] };
     if (!Array.isArray(this._personas.personas)) this._personas = { personas: [] };
-    const builtinIds = new Set(this._personas.personas.map((p) => p?.id));
+    const byId = new Map(this._personas.personas.map((p) => [p?.id, p]));
     for (const p of BUILTIN_PERSONAS) {
-      if (!builtinIds.has(p.id)) this._personas.personas.push({ ...p });
+      const ex = byId.get(p.id);
+      if (!ex) {
+        this._personas.personas.push({ ...p });
+      } else {
+        // 补齐内置人格新增的 avatar / color 字段，不覆盖已有自定义内容
+        if (!ex.avatar && p.avatar) ex.avatar = p.avatar;
+        if (!ex.color && p.color) ex.color = p.color;
+      }
     }
     this._persistPersonas();
 
@@ -406,6 +427,9 @@ export class ChatroomStore {
         id: mid,
         memberId: mid,
         displayName: p ? (p.name?.zh || p.name?.en || pid) : pid,
+        avatar: p?.avatar || "🤖",
+        avatarUrl: "",
+        color: p?.color || "#6366f1",
         role: pid.includes("synthesizer") ? "chair" : "member",
         personaId: pid,
         expertId: null,

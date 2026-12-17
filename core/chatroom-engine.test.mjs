@@ -699,3 +699,24 @@ test("互相讨论：盲答开启 autoCrossDiscuss 自动衔接第二轮，且�
   assert.ok(roundsSeen[2].includes("[架构师]：") || roundsSeen[2].includes("[运维老兵]："), "第二轮上下文必须带 [发言者] 标签");
   assert.ok(roundsSeen[2].includes("直接回应或反驳上面其他成员的具体观点"), "第二轮必须带互评讨论驱动提示");
 });
+
+test("@所有人：唤醒全员未静音成员依次发言并记录 @所有人", async () => {
+  const spoke = [];
+  const callLlm = async ({ memberId }) => {
+    spoke.push(memberId);
+    return { content: `${memberId} 回应 @所有人`, usage: { totalTokens: 6 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "架构师", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { id: "m_2", memberId: "m_2", displayName: "运维老兵", role: "member", modelBinding: { providerId: "p1", model: "m2" } },
+      { id: "m_3", memberId: "m_3", displayName: "共识综合者", role: "chair", modelBinding: { providerId: "p1", model: "m3" } }
+    ]
+  }), callLlm);
+
+  await engine.runUserTurn("room-1", { content: "@所有人 大家一起聊聊" });
+  const msgs = store.listMessages("room-1");
+  const userMsg = msgs.find((m) => m.role === "user");
+  assert.deepEqual(userMsg.mentionNames, ["所有人"]);
+  assert.equal(spoke.length, 3, "@所有人 应唤醒全部 3 位未静音成员（含主席）");
+});

@@ -9,8 +9,8 @@
       blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评',
       autoAssign: '⚡ 一键异构分配', addMember: '+ 添加成员',
       tabMembers: '成员与模型', tabSummary: '结构化纪要', tabPersonas: '人格卡',
-      placeholder: '输入话题或消息…（Ctrl+Enter 发送）',
-      mentionHint: '@点名：',
+      placeholder: '输入话题或消息…（Enter 发送，Shift+Enter 换行，输入 @ 可点名）',
+      mentionHint: '@点名：', mentionAll: '所有人',
       regen: '🔄 重说', truncate: '🗑 从此撤回',
       passLabel: '本轮无新增观点，已 [PASS] 跳过',
       blindPending: '🔒 盲答已交卷，等待全员揭牌…',
@@ -30,8 +30,8 @@
       blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss',
       autoAssign: '⚡ Auto-Assign Models', addMember: '+ Add Member',
       tabMembers: 'Members', tabSummary: 'Summary', tabPersonas: 'Personas',
-      placeholder: 'Type a topic or message… (Ctrl+Enter to send)',
-      mentionHint: '@Mention:',
+      placeholder: 'Type a message… (Enter to send, Shift+Enter for newline, type @ to mention)',
+      mentionHint: '@Mention:', mentionAll: 'All',
       regen: '🔄 Retry', truncate: '🗑 Truncate',
       passLabel: 'Skipped with [PASS] (no new points)',
       blindPending: '🔒 Blind answer submitted, waiting for reveal…',
@@ -87,6 +87,10 @@
     summaries: [],
     snapshot: null,
     selectedMentions: new Set(),
+    atOpen: false,
+    atItems: [],
+    atIndex: 0,
+    atStartPos: -1,
     rightTab: 'members',
     sse: null,
     statusText: ''
@@ -287,6 +291,97 @@
     render();
   }
 
+  const AVATAR_PALETTE = ['#6366f1', '#ef4444', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+  function pickColor(seed) {
+    let h = 0;
+    const s = String(seed || 'm');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
+  }
+  function renderAvatarHtml({ avatarUrl, avatar, name, color, isSelf, size }) {
+    const cls = `cr-avatar${isSelf ? ' self' : ''}${size === 'sm' ? ' sm' : ''}`;
+    if (avatarUrl) {
+      return `<div class="${cls}" title="${esc(name || '')}"><img src="${esc(avatarUrl)}" alt="${esc(name || '')}" /></div>`;
+    }
+    const glyph = isSelf ? (isEn() ? 'Me' : '我') : (avatar || (String(name || 'H').trim().slice(0, 1)));
+    const bgStyle = isSelf ? '' : ` style="background:${esc(color || pickColor(name))}"`;
+    return `<div class="${cls}"${bgStyle} title="${esc(name || '')}">${esc(glyph)}</div>`;
+  }
+
+  function getAtCandidates(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const list = [
+      { id: '__ALL__', name: t('mentionAll'), sub: isEn() ? 'Notify all active members' : '唤醒全员依次讨论', avatar: '📢', color: '#6366f1' }
+    ];
+    for (const m of (state.room?.members || []).filter(x => !x.muted)) {
+      const mid = m.memberId || m.id;
+      const p = state.personas.find(x => x.id === m.personaId);
+      list.push({
+        id: mid,
+        name: m.displayName || mid,
+        sub: p ? loc(p.tagline) : '',
+        avatar: m.avatar || p?.avatar || '',
+        avatarUrl: m.avatarUrl || '',
+        color: m.color || p?.color || pickColor(m.displayName || mid)
+      });
+    }
+    if (!q) return list;
+    return list.filter(it => it.name.toLowerCase().includes(q) || it.id.toLowerCase().includes(q));
+  }
+
+  function updateAtPopup() {
+    const pop = state.root && state.root.querySelector('#cr-at-popup');
+    if (!pop) return;
+    if (!state.atOpen || !state.atItems.length) {
+      pop.classList.remove('show');
+      pop.innerHTML = '';
+      return;
+    }
+    pop.classList.add('show');
+    pop.innerHTML = state.atItems.map((it, idx) => `
+      <button type="button" class="cr-at-opt ${idx === state.atIndex ? 'active' : ''}" data-cr-at-idx="${idx}">
+        ${renderAvatarHtml({ avatarUrl: it.avatarUrl, avatar: it.avatar, name: it.name, color: it.color, size: 'sm' })}
+        <b>@${esc(it.name)}</b>
+        <span class="at-sub">${esc(it.sub || '')}</span>
+      </button>
+    `).join('');
+    pop.querySelectorAll('[data-cr-at-idx]').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        applyAtSelection(Number(btn.dataset.crAtIdx));
+      });
+    });
+  }
+
+  function applyAtSelection(idx) {
+    const it = state.atItems[idx];
+    const ta = state.root && state.root.querySelector('#cr-input');
+    if (!it || !ta) return;
+    const val = ta.value || '';
+    const caret = ta.selectionStart ?? val.length;
+    const start = state.atStartPos >= 0 ? state.atStartPos : caret;
+    const inserted = `@${it.name} `;
+    ta.value = val.slice(0, start) + inserted + val.slice(caret);
+    const nextPos = start + inserted.length;
+    ta.focus();
+    ta.setSelectionRange(nextPos, nextPos);
+    if (it.id === '__ALL__') {
+      state.selectedMentions.clear();
+      state.selectedMentions.add('__ALL__');
+    } else {
+      state.selectedMentions.delete('__ALL__');
+      state.selectedMentions.add(it.id);
+    }
+    state.atOpen = false;
+    state.atItems = [];
+    state.atStartPos = -1;
+    updateAtPopup();
+    // 同步芯片高亮而不重绘整棵 DOM（避免打断光标）
+    state.root.querySelectorAll('[data-cr-mention]').forEach(ch => {
+      ch.classList.toggle('active', state.selectedMentions.has(ch.dataset.crMention));
+    });
+  }
+
   function render() {
     if (!state.root) return;
     const r = state.room;
@@ -317,48 +412,70 @@
       const billingTxt = r.billingMode === 'offload' ? t('billingOffload') : t('billingDirect');
       const msgHtml = state.messages.length ? state.messages.map(m => {
         const isUser = m.role === 'user' || m.senderType === 'user';
+        const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
+        const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
         const senderLabel = isUser
-          ? (isEn() ? 'You' : '你')
-          : (m.memberName || m.senderName || m.memberId || '哈基米');
+          ? (isEn() ? 'You' : '我')
+          : (m.memberName || m.senderName || memObj?.displayName || m.memberId || '哈基米');
         if (m.status === 'passed') {
-          return `<div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div>`;
+          return `<div class="cr-msg-row passed"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
         }
-        const cls = isUser ? 'user' : (m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : ''));
+        const stateCls = m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
         const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
         const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
         const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
         const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
         const outTok = m.usage?.outputTokens || m.usage?.completionTokens || 0;
         const roundTag = m.round ? `R${m.round}` : '';
-        const personaBadge = (!isUser && m.personaName) ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(m.personaName)}</span>` : '';
+        const pLabel = m.personaName || (pObj ? loc(pObj.name) : '');
+        const personaBadge = (!isUser && pLabel && pLabel !== senderLabel)
+          ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(pLabel)}</span>`
+          : '';
+        const accentColor = m.color || memObj?.color || pObj?.color || pickColor(senderLabel);
+        const avatarHtml = renderAvatarHtml({
+          avatarUrl: m.avatarUrl || memObj?.avatarUrl || '',
+          avatar: m.avatar || memObj?.avatar || pObj?.avatar || '',
+          name: senderLabel,
+          color: accentColor,
+          isSelf: isUser
+        });
         const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
           ? m.mentionNames
           : (Array.isArray(m.mentions) ? m.mentions.map(id => {
+              if (id === '__all__' || id === '__ALL__' || id === 'all') return t('mentionAll');
               const found = (r.members || []).find(x => (x.memberId || x.id) === id);
               return found ? (found.displayName || id) : id;
             }) : []);
         const mentionBadges = mentionList.length
           ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
           : '';
+        const bubbleStyle = !isUser ? ` style="border-left-color:${esc(accentColor)}"` : '';
         return `
-          <div class="cr-msg ${cls}">
-            <div class="cr-msg-hdr">
-              <span class="cr-msg-sender">${esc(senderLabel)} ${personaBadge}</span>
-              <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
-            </div>
-            ${mentionBadges}
-            <div class="cr-msg-body">${esc(bodyTxt)}</div>
-            <div class="cr-msg-actions">
-              ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
-              <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
+          <div class="cr-msg-row ${isUser ? 'self' : 'other'}">
+            ${avatarHtml}
+            <div class="cr-msg-col">
+              <div class="cr-msg-namebar">
+                <span class="cr-msg-sender">${esc(senderLabel)}</span>
+                ${personaBadge}
+                <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
+              </div>
+              <div class="cr-msg ${stateCls}"${bubbleStyle}>
+                ${mentionBadges}
+                <div class="cr-msg-body">${esc(bodyTxt)}</div>
+                <div class="cr-msg-actions">
+                  ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
+                  <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
+                </div>
+              </div>
             </div>
           </div>
         `;
       }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
 
-      const mentionChips = (r.members || []).filter(m => !m.muted).map(m => {
+      const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}">📢 @${esc(t('mentionAll'))}</button>`;
+      const mentionChips = allChip + (r.members || []).filter(m => !m.muted).map(m => {
         const mid = m.memberId || m.id;
-        return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}">@${esc(m.displayName || mid)}</button>`;
+        return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}" data-cr-mention-name="${esc(m.displayName || mid)}">@${esc(m.displayName || mid)}</button>`;
       }).join('');
 
       centerHtml = `
@@ -388,6 +505,7 @@
         </div>
         <div class="cr-messages" id="cr-messages">${msgHtml}</div>
         <div class="cr-composer">
+          <div class="cr-at-popup" id="cr-at-popup"></div>
           <div class="cr-mentions-row"><span>${esc(t('mentionHint'))}</span>${mentionChips}</div>
           <div class="cr-compose-row">
             <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
@@ -405,10 +523,21 @@
       if (state.rightTab === 'members') {
         const memHtml = (r.members || []).map((m, idx) => {
           const curVal = m.modelBinding?.providerId && m.modelBinding?.model ? `${m.modelBinding.providerId}::${m.modelBinding.model}` : '';
+          const pObj = state.personas.find(x => x.id === m.personaId);
+          const avHtml = renderAvatarHtml({
+            avatarUrl: m.avatarUrl || '',
+            avatar: m.avatar || pObj?.avatar || '',
+            name: m.displayName || m.memberId,
+            color: m.color || pObj?.color || pickColor(m.displayName || m.memberId),
+            size: 'sm'
+          });
           return `
             <div class="cr-member-card ${m.muted ? 'muted' : ''}">
               <div class="cr-member-top">
-                <b style="font-size:12px">${esc(m.displayName || m.memberId)}</b>
+                <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                  ${avHtml}
+                  <b style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.displayName || m.memberId)}</b>
+                </div>
                 <div style="display:flex;gap:4px">
                   <button class="cr-mini-btn" data-cr-mute="${idx}">${m.muted ? '🔇' : '🔊'}</button>
                   <button class="cr-mini-btn" data-cr-rm-mem="${idx}">✕</button>
@@ -522,7 +651,58 @@
     }));
     root.querySelectorAll('[data-cr-rtab]').forEach(b => b.addEventListener('click', () => { state.rightTab = b.dataset.crRtab; render(); }));
     root.querySelector('#cr-btn-send')?.addEventListener('click', sendTurn);
-    root.querySelector('#cr-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendTurn(); } });
+    const ta = root.querySelector('#cr-input');
+    if (ta) {
+      ta.addEventListener('input', () => {
+        const val = ta.value || '';
+        const caret = ta.selectionStart ?? val.length;
+        const before = val.slice(0, caret);
+        const m = before.match(/(?:^|\s)@([^\s@]*)$/);
+        if (m) {
+          state.atOpen = true;
+          state.atStartPos = caret - m[1].length - 1;
+          state.atItems = getAtCandidates(m[1]);
+          state.atIndex = 0;
+        } else {
+          state.atOpen = false;
+          state.atItems = [];
+          state.atStartPos = -1;
+        }
+        updateAtPopup();
+      });
+      ta.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (state.atOpen && state.atItems.length) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            state.atIndex = (state.atIndex + 1) % state.atItems.length;
+            updateAtPopup();
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            state.atIndex = (state.atIndex - 1 + state.atItems.length) % state.atItems.length;
+            updateAtPopup();
+            return;
+          }
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            applyAtSelection(state.atIndex);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            state.atOpen = false;
+            updateAtPopup();
+            return;
+          }
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          sendTurn();
+        }
+      });
+    }
     root.querySelector('#cr-btn-next')?.addEventListener('click', nextRound);
     root.querySelector('#cr-btn-abort')?.addEventListener('click', abortCurrent);
     root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
@@ -536,8 +716,33 @@
     });
     root.querySelectorAll('[data-cr-mention]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.crMention;
-      if (state.selectedMentions.has(id)) state.selectedMentions.delete(id); else state.selectedMentions.add(id);
-      render();
+      const name = b.dataset.crMentionName || id;
+      const inputEl = root.querySelector('#cr-input');
+      if (id === '__ALL__') {
+        if (state.selectedMentions.has('__ALL__')) {
+          state.selectedMentions.delete('__ALL__');
+        } else {
+          state.selectedMentions.clear();
+          state.selectedMentions.add('__ALL__');
+          if (inputEl && !inputEl.value.includes(`@${name}`)) {
+            inputEl.value = `@${name} ` + inputEl.value;
+          }
+        }
+      } else {
+        state.selectedMentions.delete('__ALL__');
+        if (state.selectedMentions.has(id)) {
+          state.selectedMentions.delete(id);
+        } else {
+          state.selectedMentions.add(id);
+          if (inputEl && !inputEl.value.includes(`@${name}`)) {
+            inputEl.value = inputEl.value + (inputEl.value && !inputEl.value.endsWith(' ') ? ' ' : '') + `@${name} `;
+          }
+        }
+      }
+      root.querySelectorAll('[data-cr-mention]').forEach(ch => {
+        ch.classList.toggle('active', state.selectedMentions.has(ch.dataset.crMention));
+      });
+      if (inputEl) inputEl.focus();
     }));
     root.querySelectorAll('[data-cr-regen]').forEach(b => b.addEventListener('click', async () => {
       try {

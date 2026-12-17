@@ -201,7 +201,9 @@ function normalizeMentions(mentions) {
     .filter(Boolean);
 }
 
-/** 从用户输入正文与显式 mentions 中解析并归一化所有被点名的成员（含 id 与展示名） */
+const MENTION_ALL_TOKENS = new Set(["__all__", "all", "everyone", "所有人", "全体", "全体成员"]);
+
+/** 从用户输入正文与显式 mentions 中解析并归一化所有被点名的成员（含 @所有人 支持） */
 function resolveRoomMentions(room, explicitMentions, content) {
   const members = Array.isArray(room?.members) ? room.members.filter(Boolean) : [];
   const rawTokens = new Set(normalizeMentions(explicitMentions));
@@ -210,6 +212,15 @@ function resolveRoomMentions(room, explicitMentions, content) {
   const inlineMatches = text.match(/@([^\s@,，。！？!?:：;；]+)/g) || [];
   for (const m of inlineMatches) {
     rawTokens.add(m.slice(1).trim().toLowerCase());
+  }
+  // 检测 @所有人 / @all / __all__
+  const mentionAll = [...rawTokens].some((tk) => MENTION_ALL_TOKENS.has(tk));
+  if (mentionAll) {
+    return {
+      mentions: ["__all__"],
+      mentionNames: ["所有人"],
+      mentionAll: true
+    };
   }
   const matchedIds = [];
   const matchedNames = [];
@@ -232,7 +243,7 @@ function resolveRoomMentions(room, explicitMentions, content) {
   }
   // 如果有未匹配到成员的显式 token，保留原始归一化值以兼容单测
   const finalMentions = matchedIds.length > 0 ? matchedIds : [...rawTokens];
-  return { mentions: finalMentions, mentionNames: matchedNames };
+  return { mentions: finalMentions, mentionNames: matchedNames, mentionAll: false };
 }
 
 /** 提取近 N 条消息的关键词（简单中文友好分词 + 小写化） */
@@ -295,8 +306,12 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
   const rules = room?.rules || {};
   const mentionSet = normalizeMentions(mentions);
 
-  // 1) @mentions 优先：被点名的未静音成员（包括被用户显式点名的 chair 也可以接话）
+  // 1) @mentions 优先：支持 @所有人（全员未静音出战）以及定向点名未静音成员
   if (mentionSet.length > 0) {
+    if (mentionSet.some((tk) => MENTION_ALL_TOKENS.has(tk))) {
+      const allActive = members.filter((m) => m && m.muted !== true && m.disabled !== true);
+      if (allActive.length > 0) return allActive;
+    }
     const hit = members.filter((m) => {
       if (!m || m.muted === true || m.disabled === true) return false;
       const ids = [
@@ -924,7 +939,12 @@ export class ChatroomEngine {
         const mName = member.displayName || member.name || mid;
         const persona = this._personaOf(member);
         const pName = persona?.name?.zh || persona?.name?.en || "";
-        const mentionedMe = mentionSet.has(mid.toLowerCase()) || mentionSet.has(mName.toLowerCase());
+        const mentionedMe =
+          mentionSet.has("__all__") ||
+          mentionSet.has("all") ||
+          mentionSet.has("所有人") ||
+          mentionSet.has(mid.toLowerCase()) ||
+          mentionSet.has(mName.toLowerCase());
         try {
           this._emit(roomId, {
             type: "member_start",
@@ -949,6 +969,9 @@ export class ChatroomEngine {
             memberName: mName,
             senderName: mName,
             personaName: pName,
+            avatar: member.avatar || persona?.avatar || "",
+            avatarUrl: member.avatarUrl || "",
+            color: member.color || persona?.color || "",
             content: sanitizeContextText(res.content),
             status: passed ? "passed" : "ok",
             visibility: blind ? "blind" : "public",
