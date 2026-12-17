@@ -546,7 +546,52 @@ export class ChatroomEngine {
     this._eventLogLimit = 500;
     this._abortControllers = new Map(); // roomId -> AbortController
     this._runningTurns = new Map();     // roomId -> Promise
+    this._pendingFollowUpTurns = new Map(); // roomId -> Array<{content, mentions, replyTo, attachments}>
+    this._modelHealth = new Map();      // "providerId::model" -> { status: 'online'|'offline', latencyMs, error, checkedAt }
     this._personaCache = null;
+  }
+
+  getModelHealthSnapshot() {
+    const out = {};
+    for (const [k, v] of this._modelHealth.entries()) out[k] = { ...v };
+    return out;
+  }
+
+  _setModelHealth(providerId, model, status, latencyMs = 0, error = "") {
+    if (!providerId && !model) return;
+    const key = `${providerId || ""}::${model || ""}`;
+    this._modelHealth.set(key, { status, latencyMs, error: String(error || "").slice(0, 200), checkedAt: Date.now() });
+  }
+
+  async checkRoomMembersHealth(roomId) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
+    const unique = new Map();
+    for (const m of (room.members || [])) {
+      const pid = m?.modelBinding?.providerId || "";
+      const mod = m?.modelBinding?.model || "";
+      if (pid || mod) unique.set(`${pid}::${mod}`, { providerId: pid, model: mod, member: m });
+    }
+    await Promise.all([...unique.values()].map(async ({ providerId, model, member }) => {
+      const started = Date.now();
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(new Error("health check timeout")), 12000);
+      try {
+        await this._callProvider(
+          { rules: { maxTokensPerRoom: 64, replyLength: "short" } },
+          member,
+          { providerId, model },
+          [{ role: "user", content: "ping" }],
+          ctrl.signal
+        );
+        this._setModelHealth(providerId, model, "online", Date.now() - started, "");
+      } catch (err) {
+        this._setModelHealth(providerId, model, "offline", Date.now() - started, err?.message || String(err));
+      } finally {
+        clearTimeout(timer);
+      }
+    }));
+    return this.getModelHealthSnapshot();
   }
 
   // ---------------- 事件订阅与快照 ----------------
@@ -624,14 +669,23 @@ export class ChatroomEngine {
     const attempts = [primary, fallback].filter((a) => a.providerId || a.model);
     let lastErr = null;
     for (const attempt of attempts) {
+      const t0 = Date.now();
       try {
-        return await this._callProvider(room, member, attempt, messages, signal);
+        const res = await this._callProvider(room, member, attempt, messages, signal);
+        const text = String(res?.content || "").trim();
+        if (!text) {
+          // 推理模型额度耗尽或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
+          throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
+        }
+        this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
+        return res;
       } catch (err) {
         if (signal.aborted && !timeoutSignal.aborted) throw err; // 房间级急停：立即终止，不再容灾
+        this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
         lastErr = err;
         this._emit(room.id, {
           type: "member_fallback",
-          memberId: member?.id,
+          memberId: memberKey(member),
           from: `${primary.providerId}/${primary.model}`,
           to: `${attempt.providerId}/${attempt.model}`,
           error: String(err?.message || err)
@@ -644,8 +698,9 @@ export class ChatroomEngine {
   async _callProvider(room, member, attempt, messages, signal) {
     const temperature = Number(member?.persona?.traits?.temperature ?? member?.temperature ?? 0.8) || 0.8;
     const lenMode = String(room?.rules?.replyLength || "medium");
-    const lenCap = lenMode === "short" ? 320 : (lenMode === "medium" ? 900 : 2048);
-    const roomCap = Math.max(256, Number(room?.rules?.maxTokensPerRoom) || 2048);
+    // 为思考型模型（如 glm-5.3 / deepseek-r1）预留足够思考额度，防止 320 token 被思考链吃光导致空气泡；字数风格由 prompt 约束
+    const lenCap = lenMode === "short" ? 1024 : (lenMode === "medium" ? 2048 : 4096);
+    const roomCap = Math.max(1024, Number(room?.rules?.maxTokensPerRoom) || 2048);
     const maxTokens = Math.min(roomCap, lenCap);
     if (typeof this.callLlm === "function") {
       const res = await this.callLlm({
@@ -833,9 +888,13 @@ export class ChatroomEngine {
           ? m.mentionNames
           : (Array.isArray(m.mentions) ? m.mentions : []);
         const tag = mNames.length ? `（@点名：${mNames.map((n) => "@" + n).join(" ")}）` : "";
+        let attText = "";
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          attText = "\n" + m.attachments.map((a) => `[附件: ${a.name}]\n${String(a.content || "").slice(0, 6000)}`).join("\n\n");
+        }
         return {
           role: "user",
-          content: `[${uName}]${tag}：${String(m.content || "")}`
+          content: `[${uName}]${tag}：${String(m.content || "")}${attText}`
         };
       }
       const speakerName = m.memberName || m.senderName || m.memberId || "成员";
@@ -877,7 +936,7 @@ export class ChatroomEngine {
 
   // ---------------- 用户回合 ----------------
 
-  async runUserTurn(roomId, { content, mentions, replyTo } = {}) {
+  async runUserTurn(roomId, { content, mentions, replyTo, attachments } = {}) {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
 
@@ -890,21 +949,19 @@ export class ChatroomEngine {
       }
     }
 
-    const pending = this._runningTurns.get(roomId);
-    if (pending) return pending; // 同房间回合串行
+    // 脱敏并清洗用户附件（拦截 .env / 私钥等敏感文件）
+    const safeAttachments = [];
+    for (const att of (Array.isArray(attachments) ? attachments.slice(0, 5) : [])) {
+      const fname = String(att?.name || "file.txt").trim();
+      if (isBlockedContextFile(fname)) continue;
+      const body = sanitizeContextText(String(att?.content || "").slice(0, 20000));
+      safeAttachments.push({ name: fname, size: Number(att?.size) || body.length, content: body });
+    }
 
-    const promise = this._runUserTurnInner(roomId, { content, mentions, replyTo });
-    this._runningTurns.set(roomId, promise.finally(() => this._runningTurns.delete(roomId)));
-    return this._runningTurns.get(roomId);
-  }
-
-  async _runUserTurnInner(roomId, { content, mentions, replyTo }) {
-    const room = this.store.getRoom(roomId);
+    // 无论成员当前是否在思考，先把用户消息立刻落盘并广播！绝不吞掉用户插话或 @所有人
     const turnSeq = (room?.state?.turnSeq || 0) + 1;
     const resolved = resolveRoomMentions(room, mentions, content);
-
     const userProf = this._getUserProfile();
-    // 追加用户消息（同时保留用户自定义昵称与头像）
     const userMsg = this.store.appendMessage(roomId, {
       role: "user",
       senderType: "user",
@@ -914,11 +971,30 @@ export class ChatroomEngine {
       content: sanitizeContextText(String(content || "")),
       mentions: resolved.mentions,
       mentionNames: resolved.mentionNames,
+      attachments: safeAttachments,
       replyTo: replyTo || null,
       turn: turnSeq,
       createdAt: Date.now()
     });
     this._emit(roomId, { type: "user_message", message: userMsg });
+
+    // 如果当前已有回合正在思考：排队等待其结束后紧接着自动回应用户刚发的消息，绝不丢弃！
+    const pending = this._runningTurns.get(roomId);
+    const work = pending
+      ? pending.catch(() => {}).then(() => this._runAfterUserMsg(roomId, { turnSeq, resolved }))
+      : this._runAfterUserMsg(roomId, { turnSeq, resolved });
+
+    let tracked = null;
+    tracked = work.finally(() => {
+      if (this._runningTurns.get(roomId) === tracked) this._runningTurns.delete(roomId);
+    });
+    this._runningTurns.set(roomId, tracked);
+    return tracked;
+  }
+
+  async _runAfterUserMsg(roomId, { turnSeq, resolved }) {
+    const room = this.store.getRoom(roomId);
+    if (!room) throw new Error(`未找到房间：${roomId}`);
 
     const controller = new AbortController();
     this._abortControllers.set(roomId, controller);
@@ -1146,6 +1222,29 @@ export class ChatroomEngine {
         } catch (err) {
           const aborted = controller.signal.aborted;
           errors.push({ memberId: mid, error: String(err?.message || err), aborted });
+          if (!aborted) {
+            // 落盘一条清晰可读的错误气泡，绝不留空气泡
+            const errRec = this.store.appendMessage(roomId, {
+              role: "assistant",
+              senderType: "hagemi",
+              memberId: mid,
+              memberName: mName,
+              senderName: mName,
+              personaName: pName,
+              avatar: member.avatar || persona?.avatar || "",
+              avatarUrl: member.avatarUrl || "",
+              color: member.color || persona?.color || "",
+              content: `⚠️ 本轮发言失败：${String(err?.message || err)}（可点下方「🔄 重说」重试或更换模型）`,
+              status: "error",
+              visibility: "public",
+              round,
+              turn: turnSeq,
+              model: member.modelBinding?.model || "",
+              providerId: member.modelBinding?.providerId || "",
+              createdAt: Date.now()
+            });
+            this._emit(roomId, { type: "member_message", message: errRec });
+          }
           this._emit(roomId, {
             type: aborted ? "member_aborted" : "member_error",
             memberId: mid,

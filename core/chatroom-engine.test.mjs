@@ -742,6 +742,26 @@ test("哈基米互 @ 追麦 + 回复长度控制 + 用户自定义身份注入",
 
   await engine.runUserTurn("room-1", { content: "今晚聊点啥" });
   assert.equal(seen.length, 2, "原定 1 人发言，但因 @运维老兵 触发自动追麦，共 2 人发言");
-  assert.ok(seen[0].maxTokens <= 320, "short 模式应把 maxTokens 限制在 <=320");
+  assert.ok(seen[0].maxTokens <= 1024, "short 模式应把 maxTokens 限制在 <=1024（兼顾思考模型不吐空气泡）");
   assert.ok(seen[0].sys.includes("思图船长") && seen[0].sys.includes("独立开发者"), "应注入用户自定义昵称与人设");
+});
+
+test("空回复容灾：主模型返回空内容时自动切 fallback，绝不出现空白气泡", async () => {
+  let calls = 0;
+  const callLlm = async ({ model }) => {
+    calls++;
+    if (model === "m1") return { content: "   ", usage: { totalTokens: 50 } };
+    return { content: "备选模型正常兜底回复", usage: { totalTokens: 20 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    rules: { blindRound1: false, speakersPerRound: 1, speakerPolicy: "local_relevance" },
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "架构师", role: "member", modelBinding: { providerId: "p1", model: "m1", fallbackProviderId: "p1", fallbackModel: "m2" } }
+    ]
+  }), callLlm);
+
+  await engine.runUserTurn("room-1", { content: "测试空回复容灾" });
+  assert.equal(calls, 2, "主模型空回复后应自动重试 fallback");
+  const aiMsg = store.listMessages("room-1").find((m) => m.role === "assistant");
+  assert.equal(aiMsg.content, "备选模型正常兜底回复");
 });

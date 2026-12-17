@@ -1477,6 +1477,7 @@ ${rawPrompt}`;
               personas: crStore.listPersonas(),
               modePresets: storeMod.MODE_PRESETS || {},
               userProfile: typeof crStore.getUserProfile === 'function' ? crStore.getUserProfile() : null,
+              modelHealth: typeof crEngine.getModelHealthSnapshot === 'function' ? crEngine.getModelHealthSnapshot() : {},
             });
           }
           if (sub === '/user-profile' && req.method === 'GET') {
@@ -1550,6 +1551,8 @@ ${rawPrompt}`;
             const room = crStore.updateRoomMeta(roomId, (r) => ({
               ...r,
               title: body?.title !== undefined ? body.title : r.title,
+              pinned: body?.pinned !== undefined ? Boolean(body.pinned) : Boolean(r.pinned),
+              pinnedAt: body?.pinned !== undefined ? (body.pinned ? Date.now() : null) : r.pinnedAt,
               mode: nextMode,
               billingMode: body?.mode && preset ? preset.billingMode : r.billingMode,
               rules: body?.rules ? { ...(r.rules || {}), ...body.rules } : (body?.mode && preset ? { ...preset.rules } : r.rules),
@@ -1589,9 +1592,14 @@ ${rawPrompt}`;
             const result = await crEngine.runUserTurn(roomId, {
               content: String(body?.content || ''),
               mentions: Array.isArray(body?.mentions) ? body.mentions : [],
+              attachments: Array.isArray(body?.attachments) ? body.attachments : [],
               replyTo: body?.replyTo || null,
             });
-            return send(200, { ok: true, ...result });
+            return send(200, { ok: true, ...result, modelHealth: crEngine.getModelHealthSnapshot() });
+          }
+          if (action === 'check-health' && req.method === 'POST') {
+            const modelHealth = await crEngine.checkRoomMembersHealth(roomId);
+            return send(200, { ok: true, modelHealth });
           }
           if (action === 'next-round' && req.method === 'POST') {
             const result = await crEngine.runNextRound(roomId);

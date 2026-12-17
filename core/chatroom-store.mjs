@@ -451,7 +451,7 @@ export class ChatroomStore {
     return meta;
   }
 
-  /** 列出全部房间（含已加载与仅存在于磁盘的） */
+  /** 列出全部房间：置顶房间永远在最前，其余按最新消息时间倒序（新消息自动上浮，但不越过置顶） */
   listRooms() {
     const seen = new Set();
     const out = [];
@@ -462,6 +462,14 @@ export class ChatroomStore {
       seen.add(String(entry.id));
       out.push(room);
     }
+    out.sort((a, b) => {
+      const ap = a.pinned ? 1 : 0;
+      const bp = b.pinned ? 1 : 0;
+      if (ap !== bp) return bp - ap;
+      const at = Number(a.lastMessageAt || a.updatedAt || a.createdAt || 0);
+      const bt = Number(b.lastMessageAt || b.updatedAt || b.createdAt || 0);
+      return bt - at;
+    });
     return out;
   }
 
@@ -477,6 +485,9 @@ export class ChatroomStore {
       id: roomId,
       title: input.title || "Untitled Room",
       mode,
+      pinned: Boolean(input.pinned),
+      pinnedAt: input.pinned ? (input.pinnedAt || now) : null,
+      lastMessageAt: input.lastMessageAt || now,
       rules: { ...preset.rules, ...(input.rules || {}) },
       billingMode: preset.billingMode,
       members: Array.isArray(input.members) ? input.members : [],
@@ -565,6 +576,8 @@ export class ChatroomStore {
       id,
       title: room.title || "",
       mode: room.mode || "casual",
+      pinned: Boolean(room.pinned),
+      lastMessageAt: room.lastMessageAt || room.updatedAt || room.createdAt || Date.now(),
       status: room.state?.status || "idle",
       createdAt: room.createdAt || null,
       updatedAt: room.updatedAt || Date.now()
@@ -614,6 +627,10 @@ export class ChatroomStore {
       // 磁盘追加失败不阻断内存态（与 engine「写失败不阻塞主流程」的容错取向一致）
       try { process.stderr.write(`[chatroom-store] messages.jsonl 追加失败（room=${roomId}）：${String(err?.message || err)}\n`); } catch {}
     }
+    // 更新房间最新消息时间，驱动左侧列表自动上浮（置顶房间保持在最上方）
+    try {
+      this.updateRoomMeta(roomId, (r) => ({ ...r, lastMessageAt: record.createdAt || Date.now() }));
+    } catch {}
     return record;
   }
 
@@ -813,7 +830,7 @@ export class ChatroomStore {
       avatar: input.avatar || "🎭",
       name: typeof input.name === "object" ? input.name : { zh: String(input.name || id), en: String(input.name || id) },
       tagline: typeof input.tagline === "object" ? input.tagline : { zh: String(input.tagline || ""), en: String(input.tagline || "") },
-      prompt: String(input.prompt || ""),
+      prompt: String(input.prompt || "").slice(0, 8000),
       traits: Array.isArray(input.traits) ? input.traits : [],
       temperature: Number(input.temperature) || 0.8
     };

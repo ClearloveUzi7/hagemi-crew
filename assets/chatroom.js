@@ -9,8 +9,8 @@
       blind: '首轮盲答', antiSyc: '防附和', allowPass: '允许 [PASS]', autoDiscuss: '盲答后自动互评', followUp: '互@追麦',
       lenLabel: '字数', lenShort: '简短(微信风)', lenMedium: '适中', lenDetailed: '详尽',
       spkLabel: '发言', spkAll: '全员', spk3: '3人', spk2: '2人',
-      autoAssign: '⚡ 一键异构分配', smartSeat: '🎯 5槽智能排座', addMember: '+ 添加成员', inviteExpert: '+ 召唤哈基米',
-      tabMembers: '成员与排座', tabMemory: '长期记忆', tabSummary: '纪要', tabPersonas: '人格卡',
+      autoAssign: '⚡ 一键异构分配', smartSeat: '🎯 5槽智能排座', checkOnline: '📡 检测在线', addMember: '+ 添加成员', inviteExpert: '+ 召唤哈基米',
+      tabMembers: '成员', tabMemory: '长期记忆', tabSummary: '纪要', tabPersonas: '人格卡',
       sharedFacts: 'L3 房间长期记忆（共同事实/约定）', addFactPh: '新增一条长期记忆（如：我们偏好极简方案）…',
       memberNotes: '角色个人小本本（仅该成员可见）', addNotePh: '写给该成员的私密备忘…',
       episodesTitle: 'L2 往期讨论回顾', evalBoard: '三层评测榜单（独立性/增量/互动）',
@@ -37,7 +37,7 @@
       blind: 'Blind R1', antiSyc: 'Anti-Sycophancy', allowPass: 'Allow [PASS]', autoDiscuss: 'Auto Cross-Discuss', followUp: 'Mutual @ Relay',
       lenLabel: 'Length', lenShort: 'Short (Chat)', lenMedium: 'Medium', lenDetailed: 'Detailed',
       spkLabel: 'Speakers', spkAll: 'All', spk3: '3', spk2: '2',
-      autoAssign: '⚡ Auto-Assign', smartSeat: '🎯 Smart Seat', addMember: '+ Member', inviteExpert: '+ Summon HaGemi',
+      autoAssign: '⚡ Auto-Assign', smartSeat: '🎯 Smart Seat', checkOnline: '📡 Check Online', addMember: '+ Member', inviteExpert: '+ Summon HaGemi',
       tabMembers: 'Members', tabMemory: 'Memory', tabSummary: 'Summary', tabPersonas: 'Personas',
       sharedFacts: 'L3 Shared Room Memory', addFactPh: 'Add a durable fact or rule for this room…',
       memberNotes: 'Per-Member Notebook (private)', addNotePh: 'Private note for this member…',
@@ -106,6 +106,8 @@
     experts: [],
     expertPickerOpen: false,
     userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
+    modelHealth: {},
+    pendingAttachments: [],
     lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
     unreadTimer: null,
     snapshot: null,
@@ -236,6 +238,7 @@
     state.personas = res.personas || [];
     state.modePresets = res.modePresets || {};
     if (res.userProfile) state.userProfile = res.userProfile;
+    if (res.modelHealth) state.modelHealth = res.modelHealth;
     if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
       state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
       closeSse();
@@ -308,12 +311,16 @@
     if (!state.room) return;
     const ta = state.root.querySelector('#cr-input');
     const content = (ta?.value || '').trim();
-    if (!content) return;
+    const attachments = state.pendingAttachments.slice();
+    if (!content && attachments.length === 0) return;
     ta.value = '';
     const mentions = Array.from(state.selectedMentions);
     state.selectedMentions.clear();
-    // 取消芯片高亮但不重绘输入框
+    state.pendingAttachments = [];
+    // 取消芯片高亮并清空附件条但不重绘输入框
     state.root.querySelectorAll('[data-cr-mention]').forEach(ch => ch.classList.remove('active'));
+    const attBar = state.root.querySelector('#cr-att-list');
+    if (attBar) attBar.innerHTML = '';
     // 乐观上屏：按回车瞬间立刻在聊天流里渲染用户自己的气泡，无需等模型返回！
     const roomId = state.room.id;
     const mentionNames = mentions.map(id => {
@@ -328,20 +335,24 @@
       senderName: state.userProfile?.name || '群主',
       avatar: state.userProfile?.avatar || '😎',
       avatarUrl: state.userProfile?.avatarUrl || '',
-      content,
+      content: content || (attachments.length ? `[发送了 ${attachments.length} 个文件]` : ''),
       mentions,
       mentionNames,
+      attachments,
       createdAt: Date.now()
     });
     renderMessagesOnly(true);
     state.statusText = isEn() ? 'Running discussion round…' : '正在驱动哈基米发言…';
     updateStatusStrip();
     try {
-      await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/turn', {
+      const turnRes = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/turn', {
         method: 'POST',
-        body: JSON.stringify({ content, mentions })
+        body: JSON.stringify({ content, mentions, attachments })
       });
+      if (turnRes?.modelHealth) state.modelHealth = turnRes.modelHealth;
       await refreshMessagesQuietly(roomId);
+      // 同步刷新左侧房间顺序（有新消息自动上浮但不越过置顶）
+      api('/api/chatrooms').then(r => { state.rooms = r.rooms || []; renderRoomsOnly(); }).catch(() => {});
     } catch (e) {
       notify(e.message, 'err');
     } finally {
@@ -517,12 +528,13 @@
     return state.rooms.length ? state.rooms.map(rm => {
       const unread = getUnreadCount(rm);
       return `
-      <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''}" data-cr-room="${esc(rm.id)}">
+      <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''} ${rm.pinned ? 'pinned' : ''}" data-cr-room="${esc(rm.id)}">
         <div style="min-width:0;flex:1">
-          <div class="r-title">${esc(rm.title || rm.id)}</div>
+          <div class="r-title">${rm.pinned ? '📌 ' : ''}${esc(rm.title || rm.id)}</div>
           <div class="r-meta">${esc(modes[rm.mode] || rm.mode)}</div>
         </div>
         ${unread > 0 ? `<span class="cr-unread-dot" title="${unread} 条新消息">${unread > 99 ? '99+' : unread}</span>` : ''}
+        <button class="cr-room-pin ${rm.pinned ? 'pinned' : ''}" data-cr-pin="${esc(rm.id)}" data-cr-pinned="${rm.pinned ? '1' : '0'}" title="${rm.pinned ? '取消置顶' : '置顶房间'}">📌</button>
         <button class="cr-room-del" data-cr-del="${esc(rm.id)}" title="Delete">✕</button>
       </div>
     `;
@@ -534,8 +546,17 @@
     if (!listEl) return;
     listEl.innerHTML = buildRoomsHtml();
     listEl.querySelectorAll('[data-cr-room]').forEach(el => el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-cr-del]')) return;
+      if (e.target.closest('[data-cr-del]') || e.target.closest('[data-cr-pin]')) return;
       loadRoomDetail(el.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
+    }));
+    listEl.querySelectorAll('[data-cr-pin]').forEach(b => b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.crPin;
+      const nextPinned = b.dataset.crPinned !== '1';
+      await api('/api/chatrooms/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ pinned: nextPinned }) });
+      const res = await api('/api/chatrooms');
+      state.rooms = res.rooms || [];
+      renderRoomsOnly();
     }));
     listEl.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -585,6 +606,9 @@
       const mentionBadges = mentionList.length
         ? `<div class="cr-msg-mentions">${mentionList.map(nm => `<span class="cr-mention-badge">@${esc(nm)}</span>`).join('')}</div>`
         : '';
+      const attBadges = Array.isArray(m.attachments) && m.attachments.length
+        ? `<div class="cr-att-list">${m.attachments.map(a => `<span class="cr-att-chip">📎 ${esc(a.name)} (${Math.max(1, Math.round((a.size || 0) / 1024))}KB)</span>`).join('')}</div>`
+        : '';
       const bubbleStyle = !isUser ? ` style="border-left-color:${esc(accentColor)}"` : '';
       return `
         <div class="cr-msg-row ${isUser ? 'self' : 'other'}">
@@ -597,6 +621,7 @@
             </div>
             <div class="cr-msg ${stateCls}"${bubbleStyle}>
               ${mentionBadges}
+              ${attBadges}
               <div class="cr-msg-body">${esc(bodyTxt)}</div>
               <div class="cr-msg-actions">
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
@@ -633,7 +658,12 @@
 
   function render() {
     if (!state.root) return;
-    // 在完整重绘前保存用户正在输入的内容、光标与焦点，彻底防止打断输入！
+    // 在完整重绘前保存聊天滚动位置与用户正在输入的内容、光标与焦点，彻底防止跳顶与打断输入！
+    const prevMsgBox = state.root.querySelector('#cr-messages');
+    const savedScroll = prevMsgBox ? {
+      top: prevMsgBox.scrollTop,
+      atBottom: (prevMsgBox.scrollHeight - prevMsgBox.scrollTop - prevMsgBox.clientHeight) < 40
+    } : null;
     const prevTa = state.root.querySelector('#cr-input');
     const savedInput = prevTa ? {
       val: prevTa.value,
@@ -712,7 +742,10 @@
         <div class="cr-composer">
           <div class="cr-at-popup" id="cr-at-popup"></div>
           <div class="cr-mentions-row"><span>${esc(t('mentionHint'))}</span>${mentionChips}</div>
+          <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
           <div class="cr-compose-row">
+            <input type="file" id="cr-file-inp" multiple style="display:none" />
+            <button type="button" class="btn ghost" id="cr-btn-attach" title="附加文本/代码/文档文件" style="height:40px;padding:0 10px">📎</button>
             <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
             <button class="btn primary" id="cr-btn-send" style="height:40px;padding:0 14px">${esc(t('send'))}</button>
           </div>
@@ -736,11 +769,18 @@
             color: m.color || pObj?.color || pickColor(m.displayName || m.memberId),
             size: 'sm'
           });
+          const hKey = `${m.modelBinding?.providerId || ''}::${m.modelBinding?.model || ''}`;
+          const hInfo = state.modelHealth?.[hKey];
+          const hCls = hInfo?.status === 'online' ? 'online' : (hInfo?.status === 'offline' ? 'offline' : '');
+          const hTitle = hInfo?.status === 'online'
+            ? `在线 (${hInfo.latencyMs || 0}ms)`
+            : (hInfo?.status === 'offline' ? `离线: ${hInfo.error || '连接失败'}` : '未检测（点击「检测在线」或发消息自动更新）');
           return `
             <div class="cr-member-card ${m.muted ? 'muted' : ''}">
               <div class="cr-member-top">
                 <div style="display:flex;align-items:center;gap:6px;min-width:0">
                   ${avHtml}
+                  <span class="cr-online-dot ${hCls}" title="${esc(hTitle)}"></span>
                   <b style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.displayName || m.memberId)}</b>
                   ${m.slot ? `<span class="tag ice" style="font-size:9.5px;padding:1px 5px">${esc(m.slot)}</span>` : ''}
                 </div>
@@ -806,6 +846,7 @@
         rightHtml = `
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">
             <button class="btn primary" id="cr-btn-smart-seat" style="flex:1;font-size:11px;padding:4px 7px">${esc(t('smartSeat'))}</button>
+            <button class="btn ghost" id="cr-btn-check-online" style="font-size:11px;padding:4px 7px">${esc(t('checkOnline'))}</button>
             <button class="btn ghost" id="cr-btn-auto-assign" style="font-size:11px;padding:4px 7px">${esc(t('autoAssign'))}</button>
             <button class="btn ghost" id="cr-btn-invite-exp" style="font-size:11px;padding:4px 7px">${esc(t('inviteExpert'))}</button>
             <button class="btn ghost" id="cr-btn-add-mem" style="font-size:11px;padding:4px 7px">${esc(t('addMember'))}</button>
@@ -903,11 +944,17 @@
         `).join('');
         rightHtml = `
           <div class="cr-member-card" style="margin-bottom:8px">
-            <b style="font-size:12px">${esc(t('createPersona'))}</b>
-            <input id="cr-p-name" placeholder="${esc(t('pName'))}" />
+            <b style="font-size:12px">${esc(t('createPersona'))}（最高 8,000 字）</b>
+            <div style="display:flex;gap:4px">
+              <input id="cr-p-avatar" placeholder="🎭" style="width:46px;text-align:center" />
+              <input id="cr-p-name" placeholder="${esc(t('pName'))}" />
+            </div>
             <input id="cr-p-tag" placeholder="${esc(t('pTag'))}" />
-            <input id="cr-p-prompt" placeholder="${esc(t('pPrompt'))}" />
-            <button class="btn primary" id="cr-btn-save-persona" style="font-size:11.5px;padding:4px 8px">${esc(t('save'))}</button>
+            <textarea id="cr-p-prompt" maxlength="8000" rows="5" placeholder="${esc(t('pPrompt'))}（支持详细世界观、口癖、背景故事、行为禁忌，最高 8000 字）" style="width:100%;font-size:11.5px;padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--txt);resize:vertical"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span id="cr-p-count" style="font-size:10.5px;color:var(--sub)">0 / 8000</span>
+              <button class="btn primary" id="cr-btn-save-persona" style="font-size:11.5px;padding:4px 10px">${esc(t('save'))}</button>
+            </div>
           </div>
           ${pList}
         `;
@@ -941,6 +988,11 @@
       </div>
     `;
     bindEvents();
+    // 恢复聊天滚动位置（切换右侧页签绝不跳回顶部）
+    if (savedScroll) {
+      const nextBox = state.root.querySelector('#cr-messages');
+      if (nextBox) nextBox.scrollTop = savedScroll.atBottom ? nextBox.scrollHeight : savedScroll.top;
+    }
     // 恢复用户正在输入的草稿与焦点
     if (savedInput) {
       const nextTa = state.root.querySelector('#cr-input');
@@ -960,8 +1012,17 @@
     root.querySelectorAll('[data-cr-tpl]').forEach(b => b.addEventListener('click', () => createFromTemplate(b.dataset.crTpl).catch(e => notify(e.message, 'err'))));
     root.querySelector('#cr-btn-new-room')?.addEventListener('click', () => createBlankRoom().catch(e => notify(e.message, 'err')));
     root.querySelectorAll('[data-cr-room]').forEach(el => el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-cr-del]')) return;
+      if (e.target.closest('[data-cr-del]') || e.target.closest('[data-cr-pin]')) return;
       loadRoomDetail(el.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
+    }));
+    root.querySelectorAll('[data-cr-pin]').forEach(b => b.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.crPin;
+      const nextPinned = b.dataset.crPinned !== '1';
+      await api('/api/chatrooms/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ pinned: nextPinned }) });
+      const res = await api('/api/chatrooms');
+      state.rooms = res.rooms || [];
+      renderRoomsOnly();
     }));
     root.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -969,6 +1030,42 @@
       await loadOverview();
     }));
     root.querySelectorAll('[data-cr-rtab]').forEach(b => b.addEventListener('click', () => { state.rightTab = b.dataset.crRtab; render(); }));
+    root.querySelector('#cr-btn-attach')?.addEventListener('click', () => {
+      root.querySelector('#cr-file-inp')?.click();
+    });
+    root.querySelector('#cr-file-inp')?.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, 5);
+      for (const f of files) {
+        if (f.size > 200 * 1024) {
+          notify(`${f.name} 超过 200KB，已跳过`, 'err');
+          continue;
+        }
+        try {
+          const text = await f.text();
+          state.pendingAttachments.push({ name: f.name, size: f.size, content: text.slice(0, 20000) });
+        } catch {}
+      }
+      e.target.value = '';
+      render();
+    });
+    root.querySelectorAll('[data-cr-rm-att]').forEach(b => b.addEventListener('click', () => {
+      state.pendingAttachments.splice(Number(b.dataset.crRmAtt), 1);
+      render();
+    }));
+    root.querySelector('#cr-btn-check-online')?.addEventListener('click', async () => {
+      if (!state.room) return;
+      notify(isEn() ? 'Checking member models…' : '正在检测各成员模型在线状态…');
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/check-health', { method: 'POST', body: '{}' });
+        state.modelHealth = res.modelHealth || {};
+        notify(isEn() ? 'Online status updated' : '在线状态检测完成');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-p-prompt')?.addEventListener('input', (e) => {
+      const cnt = root.querySelector('#cr-p-count');
+      if (cnt) cnt.textContent = `${(e.target.value || '').length} / 8000`;
+    });
     root.querySelector('#cr-btn-send')?.addEventListener('click', sendTurn);
     const ta = root.querySelector('#cr-input');
     if (ta) {
@@ -1231,11 +1328,12 @@
       saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
     }));
     root.querySelector('#cr-btn-save-persona')?.addEventListener('click', async () => {
+      const avatar = root.querySelector('#cr-p-avatar')?.value?.trim() || '🎭';
       const name = root.querySelector('#cr-p-name')?.value?.trim();
       const tagline = root.querySelector('#cr-p-tag')?.value?.trim();
       const prompt = root.querySelector('#cr-p-prompt')?.value?.trim();
       if (!name || !prompt) return notify(isEn() ? 'Name and prompt required' : '请填写人格名称与行为指令', 'err');
-      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt }) });
+      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ avatar, name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt }) });
       await loadOverview();
       notify(isEn() ? 'Persona saved' : '自定义人格卡已保存');
     });
