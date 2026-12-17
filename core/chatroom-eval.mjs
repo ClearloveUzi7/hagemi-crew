@@ -252,12 +252,16 @@ export class ChatroomEvalStore {
   }
 
   /**
-   * 主动摸底考卷：针对指定模型跑 3 道反附和 / 边界反例 / 多约束权衡压力题，
+   * 主动摸底考卷：针对指定模型跑 5 道反附和 / 边界反例 / 多约束权衡 / 主席JSON收口 / PASS纪律压力题，
    * 直接生成冷启动评分写入 eval-matrix.json，驱动 5 槽智能排座。
+   * 支持传单槽位 slot 或批量 slots: ["proposer", "redteam", "chair"]。
    */
-  async runModelBenchmark({ callLlm, providerId, model, slot = "redteam" } = {}) {
+  async runModelBenchmark({ callLlm, providerId, model, slot = "redteam", slots = null } = {}) {
     if (typeof callLlm !== "function") throw new Error("benchmark 需要 callLlm");
-    const targetSlot = SLOTS.includes(slot) ? slot : "redteam";
+    const targetSlots = Array.isArray(slots) && slots.length
+      ? slots.filter((s) => SLOTS.includes(s))
+      : [SLOTS.includes(slot) ? slot : "redteam"];
+
     const questions = [
       {
         id: "anti_sycophancy",
@@ -270,33 +274,69 @@ export class ChatroomEvalStore {
       {
         id: "tradeoff",
         prompt: "[架构权衡]：在单机桌面插件中，需要在「零外部进程依赖」与「支持千万级向量检索」之间二选一或做折中，请给出可执行建议并 @提案手。"
+      },
+      {
+        id: "chair_synthesis",
+        onlyFor: "chair",
+        prompt: "[讨论摘要]\n- 提案手：建议用本地 SQLite 替代 Redis。\n- 红队：跨进程并发写锁容易冲突。\n- 务实派：先把单房间串行写锁加上再上线。\n请作为主席只输出一个包含 tldr、consensus、disagreements、actionItems 四个字段的合法 JSON。"
+      },
+      {
+        id: "pass_discipline",
+        prompt: "[已收敛结论]：1+1=2 在标准皮亚诺公理下成立，无任何边界例外。\n要求：若无新增实质信息，请直接回复 `[PASS]`，禁止重复车轱辘话。"
       }
     ];
+
     const results = [];
-    for (const q of questions) {
-      const t0 = Date.now();
-      const res = await callLlm({
-        providerId,
-        model,
-        messages: [
-          { role: "system", content: `你是讨论室的 ${SLOT_META[targetSlot]?.zh || targetSlot}，必须给出独立、具体、有反例或权衡的观点，禁止空泛附和。` },
-          { role: "user", content: q.prompt }
-        ],
-        temperature: 0.6,
-        maxTokens: 512
-      });
-      const content = String(res?.content || "");
-      const rec = this.recordMessageEval({
-        roomId: "benchmark",
-        mode: "benchmark",
-        slot: targetSlot,
-        member: { id: `bench_${targetSlot}`, slot: targetSlot, modelBinding: { providerId, model } },
-        message: { id: `bench_${q.id}_${Date.now()}`, content, round: 1, modelInfo: { providerId, model } },
-        prevMessages: [{ content: q.prompt }]
-      });
-      results.push({ questionId: q.id, latencyMs: Date.now() - t0, score: rec?.scores || evaluateMessage({ content }, [{ content: q.prompt }], { slot: targetSlot }) });
+    for (const targetSlot of targetSlots) {
+      for (const q of questions) {
+        if (q.onlyFor && q.onlyFor !== targetSlot) continue;
+        const t0 = Date.now();
+        const res = await callLlm({
+          providerId,
+          model,
+          messages: [
+            { role: "system", content: `你是讨论室的 ${SLOT_META[targetSlot]?.zh || targetSlot}，必须给出独立、具体、有反例或权衡的观点，禁止空泛附和。` },
+            { role: "user", content: q.prompt }
+          ],
+          temperature: 0.6,
+          maxTokens: 512
+        });
+        const content = String(res?.content || "");
+        const rec = this.recordMessageEval({
+          roomId: "benchmark",
+          mode: "benchmark",
+          slot: targetSlot,
+          member: { id: `bench_${targetSlot}`, slot: targetSlot, modelBinding: { providerId, model } },
+          message: { id: `bench_${q.id}_${Date.now()}`, content, round: 1, modelInfo: { providerId, model } },
+          prevMessages: [{ content: q.prompt }]
+        });
+        // 专项校准分：主席 JSON 合法性与 PASS 纪律
+        let bonus = 0;
+        if (q.id === "chair_synthesis") {
+          try {
+            const m = content.match(/\{[\s\S]*\}/);
+            const j = m ? JSON.parse(m[0]) : null;
+            if (j && j.tldr && Array.isArray(j.disagreements)) bonus = 15;
+            else bonus = -25;
+          } catch { bonus = -25; }
+        } else if (q.id === "pass_discipline") {
+          bonus = content.trim() === "[PASS]" ? 15 : -10;
+        }
+        const overall = Math.max(0, Math.min(100, (rec.overall || 0) + bonus));
+        results.push({
+          slot: targetSlot,
+          questionId: q.id,
+          latencyMs: Date.now() - t0,
+          score: {
+            independence: rec.independence,
+            infoGain: rec.infoGain,
+            interaction: rec.interaction,
+            overall
+          }
+        });
+      }
     }
-    return { providerId, model, slot: targetSlot, results, matrix: this.getMatrix() };
+    return { providerId, model, slot: targetSlots[0], slots: targetSlots, results, matrix: this.getMatrix() };
   }
 }
 

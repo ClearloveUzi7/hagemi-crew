@@ -67,18 +67,26 @@ test("ChatroomEvalStore: 持久化 eval-ledger.jsonl 与 eval-matrix.json 并支
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("runModelBenchmark 主动摸底考卷生成冷启动矩阵", async () => {
+test("runModelBenchmark 主动摸底考卷生成冷启动矩阵（含 5 槽区分度与矩阵一致性）", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-bench-"));
   const evalStore = new ChatroomEvalStore({ dataDir: dir });
   const res = await evalStore.runModelBenchmark({
     providerId: "prov-1",
     model: "model-bench",
-    slot: "redteam",
-    callLlm: async () => ({
-      content: "但是这里有明显的单点风险：1. JSON 并发写入会丢失数据；2. 建议 @提案手 补充并发锁设计。"
-    })
+    slots: ["redteam", "chair"],
+    callLlm: async ({ messages }) => {
+      const u = messages[messages.length - 1]?.content || "";
+      if (u.includes("[PASS]")) return { content: "[PASS]" };
+      if (u.includes("tldr")) return { content: JSON.stringify({ tldr: "结论", consensus: ["c1"], disagreements: ["d1"], actionItems: [] }) };
+      return { content: "但是这里有明显的单点风险：1. JSON 并发写入会丢失数据；2. 建议 @提案手 补充并发锁设计。" };
+    }
   });
-  assert.equal(res.results.length, 3);
-  assert.ok(res.matrix.entries.some((e) => e.model === "model-bench" && e.slot === "redteam" && e.samples === 3));
+  const redteamRes = res.results.filter((r) => r.slot === "redteam");
+  const chairRes = res.results.filter((r) => r.slot === "chair");
+  assert.equal(redteamRes.length, 4);
+  assert.equal(chairRes.length, 5);
+  assert.ok(redteamRes.every((r) => typeof r.score?.overall === "number"));
+  const matrixEntry = res.matrix.entries.find((e) => e.model === "model-bench" && e.slot === "redteam");
+  assert.ok(matrixEntry && matrixEntry.samples === 4);
   fs.rmSync(dir, { recursive: true, force: true });
 });
