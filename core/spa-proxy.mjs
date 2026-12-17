@@ -2101,10 +2101,14 @@ ${rawPrompt}`;
           });
         });
         let currentVersion = 'unknown';
-        try {
-          const pj = JSON.parse(readFileSync(join(spaDir, 'plugin', 'plugin.json'), 'utf8'));
-          if (pj && pj.version) currentVersion = pj.version;
-        } catch {}
+        for (const pjPath of [join(spaDir, 'plugin.json'), join(spaDir, 'plugin', 'plugin.json')]) {
+          try {
+            if (existsSync(pjPath)) {
+              const pj = JSON.parse(readFileSync(pjPath, 'utf8'));
+              if (pj && pj.version) { currentVersion = pj.version; break; }
+            }
+          } catch {}
+        }
         const isRepo = existsSync(join(spaDir, '.git'));
         if (!isRepo) {
           return send(200, { ok: false, hasRepo: false, currentVersion, error: '当前目录尚未初始化 Git 仓库' });

@@ -779,7 +779,8 @@
         </div>
         <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px">
           <button class="btn ghost" id="btn-open-cmdk" style="width:100%;justify-content:space-between;font-size:12px" title="Ctrl+K"><span>⌘ 全局命令面板</span><span class="dim">Ctrl+K</span></button>
-          <button class="btn ghost" id="btn-topbar-update" style="width:100%;justify-content:flex-start;font-size:12px" title="检查 GitHub 仓库更新并一键升级">🔄 检查与一键更新</button>
+          <button class="btn ghost" id="btn-topbar-update" style="width:100%;justify-content:space-between;font-size:12px" title="自动获取 GitHub 最新版本并对比本地版本"><span>🔄 检查版本</span><span class="tag ice" id="topbar-update-badge" style="font-size:10.5px;padding:1px 6px">点击检测</span></button>
+          <button class="btn primary" id="btn-topbar-apply-update" style="width:100%;justify-content:center;font-size:12px;display:none" title="一键拉取远端最新代码并更新本地工作台">⬇ 一键更新</button>
           <button class="btn ghost" id="btn-hud-export-cfg" style="width:100%;justify-content:flex-start;font-size:12px" title="一键导出全插件配置">💾 导出全部配置</button>
           <button class="btn ghost" id="btn-hud-import-cfg" style="width:100%;justify-content:flex-start;font-size:12px" title="从备份 JSON 文件恢复全部配置">📥 导入恢复配置</button>
         </div>
@@ -2007,7 +2008,7 @@
         <div class="panel-hdr" style="margin-bottom:10px">
           <div>
             <div class="panel-title">版本检查与一键更新 <span class="tag ice" id="sys-update-badge">未检查</span></div>
-            <div class="dim" style="font-size:12px" id="sys-update-desc">连接 GitHub 私有仓库检查最新版本，支持一键拉取更新与插件配置同步</div>
+            <div class="dim" style="font-size:12px" id="sys-update-desc">连接 GitHub 仓库检查最新版本，支持一键拉取更新与插件配置同步</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn ghost" id="btn-check-update" title="向 GitHub 远程仓库查询是否有新提交">🔍 检查更新</button>
@@ -3862,6 +3863,7 @@ function switchPerspective(name) {
   if (name === 'experts') { loadRules(); if (!ALL_EXPERTS_CACHE.length) loadExpertsCatalog('', '', 60); }
   if (name === 'skills' && !LAST_SKILLS_LIST.length) searchSkillsRegistry('agent');
   if (name === 'guard') { refreshTraces(); loadAutocontinue(); }
+  if (name === 'guide' && typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) { window.checkSystemUpdate(false, { silent: true }); }
 }
 $$('.view-tab[data-perspective]').forEach(b => b.addEventListener('click', () => switchPerspective(b.dataset.perspective)));
 
@@ -9109,44 +9111,54 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
 </script>
 <script id="sys-update-wiring">
 (function(){
-  async function checkSystemUpdate(autoApply) {
+  async function checkSystemUpdate(autoApply, opts = {}) {
+    const silent = !!(opts && opts.silent);
     const badge = document.getElementById('sys-update-badge');
+    const topBadge = document.getElementById('topbar-update-badge');
     const desc = document.getElementById('sys-update-desc');
-    const topBtn = document.getElementById('btn-topbar-update');
+    const topApply = document.getElementById('btn-topbar-apply-update');
     const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
-    if (badge) { badge.textContent = isEn ? 'Checking…' : '检查中…'; badge.className = 'tag ice'; }
+    const setBadges = (txt, cls) => {
+      if (badge) { badge.textContent = txt; badge.className = cls; }
+      if (topBadge) { topBadge.textContent = txt; topBadge.className = cls; }
+    };
+    setBadges(isEn ? 'Checking…' : '检测中…', 'tag ice');
     try {
       const r = await fetch('/api/system/update/check').then(x => x.json());
+      window._sysUpdateCheckedOnce = true;
       if (!r.ok) {
-        if (badge) { badge.textContent = isEn ? 'Not Linked' : '未就绪'; badge.className = 'tag warn'; }
+        setBadges(isEn ? 'Not Linked' : '未就绪', 'tag warn');
         if (desc) desc.textContent = r.error || (isEn ? 'Git repository not configured yet' : '尚未关联 Git 仓库');
-        if (typeof toast === 'function') toast(r.error || '检查更新失败', 'err');
+        if (topApply) topApply.style.display = 'none';
+        if (!silent && typeof toast === 'function') toast(r.error || '检查更新失败', 'err');
         return;
       }
       if (r.hasUpdate) {
-        if (badge) { badge.textContent = (isEn ? 'Update Available +' : '发现新版 +') + r.behindCount; badge.className = 'tag ok'; }
+        setBadges((isEn ? 'Update +' : '可更新 +') + r.behindCount, 'tag warn');
         if (desc) desc.textContent = (isEn ? 'Current ' : '当前 ') + r.currentCommit + ' → ' + r.remoteCommit + ' (' + (r.latestSubject || '') + ')';
-        if (topBtn) topBtn.textContent = '🔄 +' + r.behindCount;
+        if (topApply) { topApply.style.display = 'inline-flex'; topApply.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; }
         if (autoApply) {
           await applySystemUpdate();
-        } else if (typeof toast === 'function') {
-          toast((isEn ? 'New version available: ' : '发现新版本：') + r.remoteCommit + '，可在「新手教程」点击一键更新', 'ok');
+        } else if (!silent && typeof toast === 'function') {
+          toast((isEn ? 'Update available: ' : '可更新：发现新版本 ') + r.remoteCommit + '（+' + r.behindCount + '）', 'ok');
         }
       } else {
-        if (badge) { badge.textContent = (isEn ? 'Up to Date ' : '已是最新 ') + (r.currentCommit || ''); badge.className = 'tag ok'; }
-        if (desc) desc.textContent = (isEn ? 'Synced with GitHub ' : '已与 GitHub 同步 · ') + (r.branch || 'main') + ' @ ' + (r.currentCommit || '') + (r.currentVersion ? ' (v' + r.currentVersion + ')' : '');
-        if (topBtn) topBtn.textContent = isEn ? '🔄 Update' : '🔄 更新';
-        if (typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '当前已是最新版本：') + (r.currentCommit || ''), 'ok');
+        const verStr = r.currentVersion ? 'v' + r.currentVersion : (r.currentCommit || '');
+        setBadges((isEn ? 'Up to Date ' : '已是最新 ') + verStr, 'tag ok');
+        if (desc) desc.textContent = (isEn ? 'Up to date with GitHub ' : '已与 GitHub 同步 · ') + (r.branch || 'main') + ' @ ' + (r.currentCommit || '') + (r.currentVersion ? ' (v' + r.currentVersion + ')' : '');
+        if (topApply) topApply.style.display = 'none';
+        if (!silent && typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '已是最新版本：') + verStr + ' (' + (r.currentCommit || '') + ')', 'ok');
       }
     } catch (e) {
-      if (badge) { badge.textContent = isEn ? 'Check Failed' : '检查失败'; badge.className = 'tag err'; }
-      if (typeof toast === 'function') toast('检查更新失败: ' + e.message, 'err');
+      setBadges(isEn ? 'Check Failed' : '检查失败', 'tag err');
+      if (!silent && typeof toast === 'function') toast('检查更新失败: ' + e.message, 'err');
     }
   }
   async function applySystemUpdate() {
     const btn = document.getElementById('btn-apply-update');
+    const topApply = document.getElementById('btn-topbar-apply-update');
     const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
-    if (btn) { btn.disabled = true; btn.textContent = isEn ? 'Updating…' : '更新中…'; }
+    [btn, topApply].forEach(b => { if (b) { b.disabled = true; b.textContent = isEn ? 'Updating…' : '更新中…'; } });
     try {
       const r = await fetch('/api/system/update/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json());
       if (!r.ok) {
@@ -9155,22 +9167,26 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
       }
       if (r.updated) {
         if (typeof toast === 'function') toast((isEn ? 'Updated to ' : '已更新至 ') + (r.commit || '') + (isEn ? '. Press Ctrl+R to reload.' : '，请按 Ctrl+R 刷新界面'), 'ok');
-        await checkSystemUpdate(false);
+        await checkSystemUpdate(false, { silent: true });
       } else {
         if (typeof toast === 'function') toast(isEn ? 'Already up to date.' : '当前已是最新版本，无需更新', 'ok');
       }
     } catch (e) {
       if (typeof toast === 'function') toast('更新异常: ' + e.message, 'err');
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; }
+      [btn, topApply].forEach(b => { if (b) { b.disabled = false; b.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; } });
     }
   }
+  window.checkSystemUpdate = checkSystemUpdate;
+  window.applySystemUpdate = applySystemUpdate;
   document.addEventListener('DOMContentLoaded', () => {
     const tb = document.getElementById('btn-topbar-update');
+    const ta = document.getElementById('btn-topbar-apply-update');
     const cb = document.getElementById('btn-check-update');
     const ab = document.getElementById('btn-apply-update');
-    if (tb) tb.addEventListener('click', () => { if (typeof switchPerspective === 'function') switchPerspective('guide'); checkSystemUpdate(false); });
-    if (cb) cb.addEventListener('click', () => checkSystemUpdate(false));
+    if (tb) tb.addEventListener('click', (e) => { e.stopPropagation(); checkSystemUpdate(false, { silent: false }); });
+    if (ta) ta.addEventListener('click', (e) => { e.stopPropagation(); applySystemUpdate(); });
+    if (cb) cb.addEventListener('click', () => checkSystemUpdate(false, { silent: false }));
     if (ab) ab.addEventListener('click', () => applySystemUpdate());
 
     async function openExternalUrl(u) {
@@ -9237,7 +9253,11 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
     if (btn && menu) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        menu.style.display = (menu.style.display === 'flex') ? 'none' : 'flex';
+        const opening = (menu.style.display !== 'flex');
+        menu.style.display = opening ? 'flex' : 'none';
+        if (opening && typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) {
+          window.checkSystemUpdate(false, { silent: true });
+        }
       });
       document.addEventListener('click', (e) => {
         if (!menu.contains(e.target) && e.target !== btn) menu.style.display = 'none';
