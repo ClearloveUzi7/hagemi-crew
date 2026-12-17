@@ -228,16 +228,17 @@ export async function assemble(options = {}) {
         step('COPY-FILE', f);
       }
     }
+    const copyFilter = (src) => !/(\.test\.mjs|\.bak|\.backup|\.tmp)$/i.test(src);
     // 复制 assets/ 目录（含专属双轨棱晶 Logo assets/logo.svg）
     const assetsSrc = join(ROOT, 'assets');
     if (existsSync(assetsSrc)) {
-      cpSync(assetsSrc, join(pluginDir, 'assets'), { recursive: true });
+      cpSync(assetsSrc, join(pluginDir, 'assets'), { recursive: true, filter: copyFilter });
       step('COPY-DIR', 'assets/');
     }
-    // 复制 core/ 目录
+    // 复制 core/ 目录（排除单测与备份残留）
     const coreSrc = join(ROOT, 'core');
     if (existsSync(coreSrc)) {
-      cpSync(coreSrc, join(pluginDir, 'core'), { recursive: true });
+      cpSync(coreSrc, join(pluginDir, 'core'), { recursive: true, filter: copyFilter });
       step('COPY-DIR', 'core/');
     }
     // 复制 vendor/ 目录（排除 .git 体积，保留可运行源码与 LICENSE）
@@ -260,17 +261,21 @@ export async function assemble(options = {}) {
         step('COPY-LOCAL-VENDOR', u.id);
       }
     }
-    // 写 plugin.json
+    // 写 plugin.json（保留 id='stitu-o-workbench' 兼容 publish.mjs，其余元数据与根目录 plugin.json / public-surface.lock.json 对齐）
+    const rootPlugin = JSON.parse(readFileSync(join(ROOT, 'plugin.json'), 'utf8'));
+    const surfaceLock = JSON.parse(readFileSync(join(ROOT, 'public-surface.lock.json'), 'utf8'));
+    const realToolCount = Number(surfaceLock?.summary?.totalTools) || (Array.isArray(surfaceLock?.tools) ? surfaceLock.tools.length : 25);
     const pluginJson = {
       id: 'stitu-o-workbench',
-      name: '思图工作台',
-      version: '1.9.0',
+      name: rootPlugin.displayName || rootPlugin.name || '哈基米工程队 (HaGemi Crew)',
+      version: rootPlugin.version || '1.9.1',
+      description: rootPlugin.description || '',
       buildMetadata: buildMeta,
       toolPrefix: 'so_',
       envPrefix: 'STITUO_',
       logTag: '[stitu-o]',
       dataDir: '~/.gemini/stitu-o-studio/',
-      toolCount: 20,
+      toolCount: realToolCount,
       processModel: 'hybrid',
       upstreams: upstreamList.map(u => ({
         id: u.id,
