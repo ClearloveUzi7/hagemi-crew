@@ -33,6 +33,18 @@
       replyBtn: '↩ 引用', copyBtn: '📋 复制', copied: '已复制', pinBtn: '📌 记住', pinnedMem: '已存入本房间长期记忆',
       thinkLabel: '💭 深度思考过程（点击展开/收起）', filterPh: '🔍 筛选本房消息…', filterAll: '全部成员',
       budgetLabel: '房间预算', resetBudget: '重置', benchmarkBtn: '🧪 摸底考卷',
+      rulesBtn: '⚙️ 讨论规则',
+      ruleTips: {
+        blind: '首轮各自独立作答，互不可见；全员交卷后统一揭牌，防止从众附和。',
+        auto: '首轮盲答揭牌后，自动衔接一轮互相交锋讨论，无需手动点下一轮。',
+        anti: '严禁空泛说“我同意楼上”，必须给出新论据、边界反例或可验证质疑。',
+        follow: '当某位哈基米在回复中 @ 了另一位成员时，自动唤醒对方接话回应。',
+        pass: '允许没有新观点的成员回复 [PASS] 跳过本轮，全员跳过即判定观点收敛。',
+        intimate: '私密分区：所有对话严格锁在本房间内，禁止沉淀跨房记忆或全局规则。',
+        len: '控制成员回复的字数风格：简短（微信群聊风）/ 适中 / 详尽深度。',
+        spk: '控制每轮自动挑选发言的人数：全员参与更热闹，2~3 人更省额度。',
+        pmode: '工作陪伴：技术结论严谨，仅首尾带人格口吻；全沉浸：全程完全代入人设。'
+      },
       modes: { casual: '🛋️ 自由闲聊', debate: '⚔️ 圆桌辩论', warroom: '🏗️ 项目研讨会', brainstorm: '🎭 灵感脑暴' },
       billingOffload: '计入主脑省流', billingDirect: '仅记外接消耗'
     },
@@ -68,6 +80,18 @@
       replyBtn: '↩ Reply', copyBtn: '📋 Copy', copied: 'Copied', pinBtn: '📌 Remember', pinnedMem: 'Pinned to room memory',
       thinkLabel: '💭 Reasoning Process (click to toggle)', filterPh: '🔍 Filter messages…', filterAll: 'All Members',
       budgetLabel: 'Budget', resetBudget: 'Reset', benchmarkBtn: '🧪 Benchmark',
+      rulesBtn: '⚙️ Rules',
+      ruleTips: {
+        blind: 'Round 1 answers are hidden from peers until everyone submits, preventing groupthink.',
+        auto: 'Automatically run a cross-discussion round right after Blind Round 1 reveals.',
+        anti: 'Forbids empty agreement; members must add new evidence, edge cases, or challenges.',
+        follow: 'Automatically triggers a follow-up turn when a member @mentions a peer.',
+        pass: 'Allows members with nothing new to reply [PASS]; all-pass marks convergence.',
+        intimate: 'Private partition: locks conversation inside this room, blocking cross-room memory export.',
+        len: 'Controls reply verbosity: Short (chat-style), Medium, or Detailed.',
+        spk: 'Limits how many members speak per round (All vs. 2-3 to save tokens).',
+        pmode: 'Companion keeps tech analysis crisp; Immersive stays 100% in character.'
+      },
       modes: { casual: '🛋️ Casual Lounge', debate: '⚔️ Council Debate', warroom: '🏗️ Project War Room', brainstorm: '🎭 Brainstorm' },
       billingOffload: 'Counts as Main-Model Savings', billingDirect: 'Direct External Usage'
     }
@@ -130,6 +154,7 @@
     replyTo: null,
     msgFilterText: '',
     msgFilterMember: '',
+    rulesMenuOpen: false,
     delegatedBound: false,
     lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
     unreadTimer: null,
@@ -816,44 +841,56 @@
             <button class="btn ghost" id="cr-btn-md" style="padding:4px 9px;font-size:11.5px">${esc(t('exportMd'))}</button>
           </div>
         </div>
-        <div class="cr-rules-bar">
-          <label><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))}</label>
-          <label><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))}</label>
-          <label><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))}</label>
-          <label><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))}</label>
-          <label><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))}</label>
-          <label style="gap:4px">${esc(t('lenLabel'))}:
-            <select id="cr-rule-len" class="inp" style="padding:1px 6px;font-size:11px">
-              <option value="short" ${(rules.replyLength || 'medium') === 'short' ? 'selected' : ''}>${esc(t('lenShort'))}</option>
-              <option value="medium" ${(rules.replyLength || 'medium') === 'medium' ? 'selected' : ''}>${esc(t('lenMedium'))}</option>
-              <option value="detailed" ${rules.replyLength === 'detailed' ? 'selected' : ''}>${esc(t('lenDetailed'))}</option>
-            </select>
-          </label>
-          <label style="gap:4px">${esc(t('spkLabel'))}:
-            <select id="cr-rule-spk" class="inp" style="padding:1px 6px;font-size:11px">
-              <option value="0" ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? 'selected' : ''}>${esc(t('spkAll'))}</option>
-              <option value="3" ${Number(rules.speakersPerRound) === 3 ? 'selected' : ''}>${esc(t('spk3'))}</option>
-              <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
-            </select>
-          </label>
-          <label style="gap:4px">${esc(t('personaModeLabel'))}:
-            <select id="cr-rule-pmode" class="inp" style="padding:1px 6px;font-size:11px">
-              <option value="companion" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? 'selected' : ''}>${esc(t('pmCompanion'))}</option>
-              <option value="immersive" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'immersive' ? 'selected' : ''}>${esc(t('pmImmersive'))}</option>
-            </select>
-          </label>
-          <label><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))}</label>
-        </div>
-        <div class="cr-rules-bar" style="border-top:1px dashed var(--border);justify-content:space-between">
-          <div style="display:flex;gap:6px;align-items:center">
-            <input id="cr-msg-filter" value="${esc(state.msgFilterText || '')}" placeholder="${esc(t('filterPh'))}" class="inp" style="padding:2px 8px;font-size:11px;width:150px" />
+        <div class="cr-rules-bar" style="justify-content:space-between;gap:8px;flex-wrap:nowrap">
+          <div style="display:flex;gap:8px;align-items:center;min-width:0">
+            <div class="cr-rules-wrap">
+              <button type="button" class="btn ghost" id="cr-btn-rules-menu" style="padding:3px 9px;font-size:11.5px;white-space:nowrap">
+                ${esc(t('rulesBtn'))} <span style="opacity:.75;font-size:10.5px;margin-left:3px">${esc((rules.replyLength === 'short' ? t('lenShort') : (rules.replyLength === 'detailed' ? t('lenDetailed') : t('lenMedium'))))} · ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? esc(t('spkAll')) : esc(rules.speakersPerRound)} · ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? esc(t('pmCompanion')) : esc(t('pmImmersive'))}${rules.intimate ? ' · 🔒' : ''}</span> ▾
+              </button>
+              <div class="cr-rules-popover ${state.rulesMenuOpen ? 'open' : ''}" id="cr-rules-popover">
+                <div class="cr-rules-grid">
+                  <label title="${esc(t('ruleTips').blind)}"><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))} <span class="cr-tip-q" title="${esc(t('ruleTips').blind)}">?</span></label>
+                  <label title="${esc(t('ruleTips').auto)}"><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))} <span class="cr-tip-q" title="${esc(t('ruleTips').auto)}">?</span></label>
+                  <label title="${esc(t('ruleTips').anti)}"><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))} <span class="cr-tip-q" title="${esc(t('ruleTips').anti)}">?</span></label>
+                  <label title="${esc(t('ruleTips').follow)}"><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))} <span class="cr-tip-q" title="${esc(t('ruleTips').follow)}">?</span></label>
+                  <label title="${esc(t('ruleTips').pass)}"><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pass)}">?</span></label>
+                  <label title="${esc(t('ruleTips').intimate)}"><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').intimate)}">?</span></label>
+                </div>
+                <div class="cr-rules-selects">
+                  <div class="cr-rules-row" title="${esc(t('ruleTips').len)}">
+                    <span>${esc(t('lenLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').len)}">?</span></span>
+                    <select id="cr-rule-len" class="inp">
+                      <option value="short" ${(rules.replyLength || 'medium') === 'short' ? 'selected' : ''}>${esc(t('lenShort'))}</option>
+                      <option value="medium" ${(rules.replyLength || 'medium') === 'medium' ? 'selected' : ''}>${esc(t('lenMedium'))}</option>
+                      <option value="detailed" ${rules.replyLength === 'detailed' ? 'selected' : ''}>${esc(t('lenDetailed'))}</option>
+                    </select>
+                  </div>
+                  <div class="cr-rules-row" title="${esc(t('ruleTips').spk)}">
+                    <span>${esc(t('spkLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').spk)}">?</span></span>
+                    <select id="cr-rule-spk" class="inp">
+                      <option value="0" ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? 'selected' : ''}>${esc(t('spkAll'))}</option>
+                      <option value="3" ${Number(rules.speakersPerRound) === 3 ? 'selected' : ''}>${esc(t('spk3'))}</option>
+                      <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
+                    </select>
+                  </div>
+                  <div class="cr-rules-row" title="${esc(t('ruleTips').pmode)}">
+                    <span>${esc(t('personaModeLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pmode)}">?</span></span>
+                    <select id="cr-rule-pmode" class="inp">
+                      <option value="companion" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? 'selected' : ''}>${esc(t('pmCompanion'))}</option>
+                      <option value="immersive" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'immersive' ? 'selected' : ''}>${esc(t('pmImmersive'))}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <input id="cr-msg-filter" value="${esc(state.msgFilterText || '')}" placeholder="${esc(t('filterPh'))}" class="inp" style="padding:2px 8px;font-size:11px;width:130px" />
             <select id="cr-msg-fmem" class="inp" style="padding:2px 6px;font-size:11px">
               <option value="">${esc(t('filterAll'))}</option>
               <option value="__USER__" ${state.msgFilterMember === '__USER__' ? 'selected' : ''}>${esc(state.userProfile?.name || '群主')}</option>
               ${(r.members || []).map(m => `<option value="${esc(m.memberId || m.id)}" ${state.msgFilterMember === (m.memberId || m.id) ? 'selected' : ''}>${esc(m.displayName || m.memberId)}</option>`).join('')}
             </select>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;font-size:11px">
+          <div style="display:flex;gap:6px;align-items:center;font-size:11px;white-space:nowrap">
             <span>💰 ${esc(t('budgetLabel'))}: <b>${Math.round(((r.state?.totalInputTokens || 0) + (r.state?.totalOutputTokens || 0)) / 100) / 10}k</b> / ${Number(rules.roomBudgetTokens ?? 60000) > 0 ? Math.round(Number(rules.roomBudgetTokens ?? 60000) / 1000) + 'k' : '∞'}</span>
           </div>
         </div>
@@ -1883,6 +1920,17 @@
     state.delegatedBound = true;
     state.root.addEventListener('click', async (e) => {
       const target = e.target;
+      if (target.closest('#cr-btn-rules-menu')) {
+        state.rulesMenuOpen = !state.rulesMenuOpen;
+        const pop = state.root.querySelector('#cr-rules-popover');
+        if (pop) pop.classList.toggle('open', state.rulesMenuOpen);
+        return;
+      }
+      if (state.rulesMenuOpen && !target.closest('.cr-rules-wrap')) {
+        state.rulesMenuOpen = false;
+        const pop = state.root.querySelector('#cr-rules-popover');
+        if (pop) pop.classList.remove('open');
+      }
       const roomItem = target.closest('[data-cr-room]');
       if (roomItem && !target.closest('[data-cr-del]') && !target.closest('[data-cr-pin]')) {
         loadRoomDetail(roomItem.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
