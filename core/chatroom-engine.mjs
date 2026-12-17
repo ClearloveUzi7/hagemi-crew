@@ -536,11 +536,12 @@ class FallbackStore {
  *   签名 ({ provider, model, messages, temperature, maxTokens, signal }) => Promise<{content, usage}>
  */
 export class ChatroomEngine {
-  constructor({ store, orchStore, callLlm, evalStore } = {}) {
+  constructor({ store, orchStore, callLlm, evalStore, memoryIndex } = {}) {
     this.store = store || new FallbackStore();
     this.orchStore = orchStore || null;
     this.callLlm = callLlm || null;
     this.evalStore = evalStore || null;
+    this.memoryIndex = memoryIndex || null;
     this._listeners = new Map();   // roomId -> Set<listener>
     this._eventLog = new Map();   // roomId -> Array<event>（快照回放）
     this._eventLogLimit = 500;
@@ -548,7 +549,13 @@ export class ChatroomEngine {
     this._runningTurns = new Map();     // roomId -> Promise
     this._pendingFollowUpTurns = new Map(); // roomId -> Array<{content, mentions, replyTo, attachments}>
     this._modelHealth = new Map();      // "providerId::model" -> { status: 'online'|'offline', latencyMs, error, checkedAt }
+    this._kvMemoryCache = new Map();    // roomId -> { round, sharedBlock } KV-Safe 轮内前缀锁
     this._personaCache = null;
+  }
+
+  invalidateMemoryCache(roomId) {
+    if (roomId) this._kvMemoryCache.delete(roomId);
+    else this._kvMemoryCache.clear();
   }
 
   getModelHealthSnapshot() {
@@ -766,11 +773,37 @@ export class ChatroomEngine {
     return { name: "群主", avatar: "😎", avatarUrl: "", bio: "" };
   }
 
-  _buildSystemPrompt(room, member, contextText, antiSycophancy, blind, { mentionedMe = false, hasPeerMessages = false } = {}) {
+  _extractPersonaAnchor(prompt, maxChars = 220) {
+    const raw = String(prompt || "").trim();
+    if (!raw) return "";
+    const m = raw.match(/<!--\s*anchor-start\s*-->([\s\S]*?)<!--\s*anchor-end\s*-->/i);
+    if (m && m[1]) return m[1].trim().slice(0, maxChars);
+    if (raw.length <= 300) return "";
+    return raw.slice(0, maxChars).trim() + "…";
+  }
+
+  _formatTimeGapHint(messages = []) {
+    if (!Array.isArray(messages) || messages.length < 2) return "";
+    const prev = messages[messages.length - 2];
+    const curr = messages[messages.length - 1];
+    const tPrev = prev?.createdAt || (prev?.ts ? new Date(prev.ts).getTime() : 0);
+    const tCurr = curr?.createdAt || (curr?.ts ? new Date(curr.ts).getTime() : Date.now());
+    if (!tPrev || !tCurr || tCurr <= tPrev) return "";
+    const gapHours = (tCurr - tPrev) / 3600000;
+    if (gapHours < 4) return "";
+    if (gapHours >= 24) {
+      return `距离上次聊天已过去约 ${Math.round(gapHours / 24)} 天，可自然流露久别重逢的问候感。`;
+    }
+    return `距离上次聊天已过去约 ${Math.round(gapHours)} 小时，可自然接续上次话题。`;
+  }
+
+  _buildSystemPrompt(room, member, contextText, antiSycophancy, blind, { mentionedMe = false, hasPeerMessages = false, timeGapHint = "", recalledHistory = "" } = {}) {
     const persona = this._personaOf(member);
     const userProf = this._getUserProfile();
     const myId = memberKey(member);
     const myName = member?.displayName || member?.name || (persona?.name?.zh || persona?.name?.en) || myId || "成员";
+    const personaMode = String(room?.rules?.personaMode || ((room?.mode === "casual" || room?.mode === "brainstorm") ? "immersive" : "companion"));
+    const isIntimate = Boolean(room?.rules?.intimate);
     const lines = [];
     lines.push(`你是多成员讨论室「${room?.title || room?.id}」（模式：${room?.mode || "debate"}）中的固定成员，你必须始终以第一人称保持自己鲜明的专业视角与人格风格，禁止以通用 AI 助手口吻泛泛而谈。`);
     lines.push(`【你的身份】`);
@@ -786,11 +819,20 @@ export class ChatroomEngine {
       if (persona?.prompt) lines.push(`- 你的行为准则（务必严格遵守）：${persona.prompt}`);
     }
     if (member?.customPrompt) lines.push(`- 补充设定：${member.customPrompt}`);
+    if (personaMode === "companion") {
+      lines.push(`- 演绎模式（Companion 工作陪伴）：技术分析、代码与架构结论保持严谨清晰，仅在开场与收尾自然带出你的人格口吻，不让角色扮演喧宾夺主。`);
+    } else {
+      lines.push(`- 演绎模式（Immersive 全沉浸）：全程完全代入你的人格、口癖与情绪反应，不要跳出角色变成客服腔。`);
+    }
+    if (isIntimate) {
+      lines.push(`- 🔒 当前为私密分区房间：所有对话严格保密，仅留存本房间，不外泄至其他工程房。`);
+    }
 
     // 注入用户（群主）自定义身份与人设
     lines.push(`\n【发言人（群主）身份】`);
     lines.push(`- 称呼：${userProf.name || "群主"}（聊天时请自然称呼对方）`);
     if (userProf.bio) lines.push(`- 对方人设与背景：${userProf.bio}`);
+    if (timeGapHint) lines.push(`- [时间感知] ${timeGapHint}`);
 
     // 注入在场其他成员名单，建立群体认知
     const peers = (room?.members || []).filter((m) => m && !m.muted && memberKey(m) !== myId);
@@ -828,25 +870,41 @@ export class ChatroomEngine {
     if (room?.rules?.allowPass !== false) {
       lines.push(`- 仅当你真的没有任何新观点、且认同当前讨论已收敛时，才单独回复 [PASS]。`);
     }
-    // 注入固定房间 L2/L3 长期记忆与角色个人小本本
+    // 注入固定房间 L2/L3 长期记忆与角色个人小本本（含 KV-Safe 轮内快照锁 + 单卡记忆开关）
+    const allowPersonaMem = persona?.memoryEnabled !== false;
     if (typeof this.store?.getRoomMemory === "function") {
       try {
-        const mem = this.store.getRoomMemory(room?.id);
-        const facts = (mem?.sharedFacts || []).slice(-12);
-        const notes = (mem?.memberNotes?.[myId] || []).slice(-8);
+        const curRound = Number(room?.state?.round || 0);
+        let locked = this._kvMemoryCache.get(room?.id);
+        if (!locked || locked.round !== curRound) {
+          const mem = this.store.getRoomMemory(room?.id);
+          const facts = (mem?.sharedFacts || []).slice(-12);
+          const episodes = typeof this.store?.listEpisodes === "function"
+            ? (this.store.listEpisodes(room?.id) || []).slice(-3)
+            : [];
+          const sharedLines = [];
+          if (facts.length > 0) {
+            sharedLines.push(`- 本房间共同约定与已知事实：`);
+            for (const f of facts) sharedLines.push(`  · ${f.text}`);
+          }
+          if (episodes.length > 0) {
+            sharedLines.push(`- 本房间往期讨论回顾：`);
+            for (const ep of episodes) sharedLines.push(`  · [R${ep.round || 0}] ${ep.summary}`);
+          }
+          locked = { round: curRound, mem, sharedText: sharedLines.join("\n") };
+          if (room?.id) this._kvMemoryCache.set(room.id, locked);
+        }
+        const notes = (locked.mem?.memberNotes?.[myId] || []).slice(-8);
         const globalKey = member?.personaId || member?.expertId || "";
-        const globalNotes = (globalKey && typeof this.store?.getPersonaGlobalNotes === "function")
+        const globalNotes = (allowPersonaMem && !isIntimate && globalKey && typeof this.store?.getPersonaGlobalNotes === "function")
           ? (this.store.getPersonaGlobalNotes(globalKey) || []).slice(-8)
           : [];
-        const episodes = typeof this.store?.listEpisodes === "function"
-          ? (this.store.listEpisodes(room?.id) || []).slice(-3)
+        const starredJournals = (allowPersonaMem && !isIntimate && globalKey && typeof this.store?.listPersonaJournal === "function")
+          ? (this.store.listPersonaJournal(globalKey) || []).filter((j) => j?.starred).slice(-5)
           : [];
-        if (facts.length > 0 || notes.length > 0 || globalNotes.length > 0 || episodes.length > 0) {
+        if (locked.sharedText || notes.length > 0 || globalNotes.length > 0 || starredJournals.length > 0) {
           lines.push(`\n【长期记忆（仅供背景参考）】`);
-          if (facts.length > 0) {
-            lines.push(`- 本房间共同约定与已知事实：`);
-            for (const f of facts) lines.push(`  · ${f.text}`);
-          }
+          if (locked.sharedText) lines.push(locked.sharedText);
           if (notes.length > 0) {
             lines.push(`- 你在本房间的个人小本本（仅你可见）：`);
             for (const n of notes) lines.push(`  · ${n.text}`);
@@ -855,14 +913,19 @@ export class ChatroomEngine {
             lines.push(`- 你跨房间记住的长期记忆（来自你与对方之前在其他讨论组的经历）：`);
             for (const gn of globalNotes) lines.push(`  · ${gn.text}`);
           }
-          if (episodes.length > 0) {
-            lines.push(`- 本房间往期讨论回顾：`);
-            for (const ep of episodes) lines.push(`  · [R${ep.round || 0}] ${ep.summary}`);
+          if (starredJournals.length > 0) {
+            lines.push(`- 你的星标重要手记：`);
+            for (const sj of starredJournals) lines.push(`  · ★ ${sj.text}`);
           }
         }
       } catch {}
     }
+    if (recalledHistory) lines.push(`\n【早期相关历史召回（FTS5）】\n${recalledHistory}`);
     if (contextText) lines.push(`\n[只读上下文（已脱敏）]\n${contextText}`);
+    const anchor = this._extractPersonaAnchor(persona?.prompt || "");
+    if (anchor) {
+      lines.push(`\n[身份锚提醒（防 OOC）] 始终牢记你的核心人设：${anchor}`);
+    }
     return lines.join("\n");
   }
 
@@ -877,9 +940,32 @@ export class ChatroomEngine {
       visible.push(m);
     }
     const hasPeerMessages = visible.some((m) => m.role !== "user" && m.memberId && String(m.memberId) !== myId);
+    const timeGapHint = this._formatTimeGapHint(visible);
+    let recalledHistory = "";
+    if (this.memoryIndex && visible.length > 30) {
+      try {
+        const lastUser = [...visible].reverse().find((m) => m.role === "user" && m.content);
+        if (lastUser) {
+          const hits = this.memoryIndex.search(lastUser.content, {
+            source: "chatroom_msg",
+            roomId: room?.id,
+            strictRoom: true,
+            includeIntimate: Boolean(room?.rules?.intimate),
+            limit: 4
+          });
+          const recentIds = new Set(visible.slice(-30).map((m) => `room_msg:${room?.id}:${m.id}`));
+          const older = hits.filter((h) => !recentIds.has(h.id));
+          if (older.length > 0) {
+            recalledHistory = older.map((h) => `- ${h.title}: ${String(h.content || "").slice(0, 220)}`).join("\n");
+          }
+        }
+      } catch {}
+    }
     const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind, {
       mentionedMe,
-      hasPeerMessages
+      hasPeerMessages,
+      timeGapHint,
+      recalledHistory
     });
     const chat = visible.slice(-30).map((m) => {
       if (m.role === "user") {
@@ -1415,15 +1501,31 @@ export class ChatroomEngine {
       round: room?.state?.round || 0,
       createdAt: Date.now()
     });
-    // 自动沉淀 L2 往期片段与 L3 共识事实
+    // 自动沉淀 L2 往期片段与 L3 共识事实（私密分区房间绝不外泄规则候选或写入跨房索引）
     try {
+      const isIntimate = Boolean(room?.rules?.intimate);
       if (typeof this.store?.appendEpisode === "function" && summary.tldr) {
         this.store.appendEpisode(roomId, { summary: summary.tldr, round: room?.state?.round || 0 });
       }
       if (typeof this.store?.addSharedFact === "function" && Array.isArray(summary.consensus)) {
         for (const c of summary.consensus.slice(0, 3)) {
-          if (c && String(c).trim()) this.store.addSharedFact(roomId, String(c).trim(), "summary");
+          if (c && String(c).trim()) {
+            this.store.addSharedFact(roomId, String(c).trim(), "summary", { layer: "knowledge", importance: 0.75 });
+          }
         }
+      }
+      this.invalidateMemoryCache(roomId);
+      if (this.memoryIndex && summary.tldr) {
+        this.memoryIndex.upsert({
+          id: `room_sum:${roomId}:${saved.id}`,
+          source: "chatroom_mem",
+          roomId,
+          layer: "knowledge",
+          importance: 0.8,
+          intimate: isIntimate,
+          title: `${room.title || roomId} · 纪要`,
+          content: summary.tldr
+        });
       }
     } catch {}
     this._emit(roomId, { type: "summary_created", summaryId: saved.id });

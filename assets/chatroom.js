@@ -26,6 +26,9 @@
       tldr: '一句话结论 (TL;DR)', consensus: '已达成共识', disagreements: '核心分歧',
       actions: '可执行行动项', ruleCands: '避坑规则候选',
       createPersona: '+ 新建自定义人格', pName: '人格名称', pTag: '一句话风格', pPrompt: '人格行为指令', save: '保存',
+      personaModeLabel: '演绎', pmCompanion: '工作陪伴', pmImmersive: '全沉浸', intimateLabel: '🔒 私密分区',
+      memSearchPh: '🔍 FTS5 检索聊天/记忆/避坑规则…', memSearchBtn: '检索',
+      memEnable: '启用跨房长期记忆', insertAnchor: '⚓ 插入身份锚', trashTitle: '🗑️ 人格卡回收站', restoreBtn: '恢复',
       modes: { casual: '🛋️ 自由闲聊', debate: '⚔️ 圆桌辩论', warroom: '🏗️ 项目研讨会', brainstorm: '🎭 灵感脑暴' },
       billingOffload: '计入主脑省流', billingDirect: '仅记外接消耗'
     },
@@ -54,6 +57,9 @@
       tldr: 'TL;DR', consensus: 'Consensus', disagreements: 'Disagreements',
       actions: 'Action Items', ruleCands: 'Rule Candidates',
       createPersona: '+ New Persona', pName: 'Persona Name', pTag: 'Tagline', pPrompt: 'Persona System Prompt', save: 'Save',
+      personaModeLabel: 'Mode', pmCompanion: 'Companion', pmImmersive: 'Immersive', intimateLabel: '🔒 Private',
+      memSearchPh: '🔍 FTS5 search chats, memory & rules…', memSearchBtn: 'Search',
+      memEnable: 'Cross-room memory', insertAnchor: '⚓ Insert Anchor', trashTitle: '🗑️ Persona Trash', restoreBtn: 'Restore',
       modes: { casual: '🛋️ Casual Lounge', debate: '⚔️ Council Debate', warroom: '🏗️ Project War Room', brainstorm: '🎭 Brainstorm' },
       billingOffload: 'Counts as Main-Model Savings', billingDirect: 'Direct External Usage'
     }
@@ -108,6 +114,10 @@
     userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
     modelHealth: {},
     pendingAttachments: [],
+    memSearchQuery: '',
+    memSearchResults: [],
+    trashPersonas: [],
+    journalEntries: [],
     lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
     unreadTimer: null,
     snapshot: null,
@@ -734,6 +744,13 @@
               <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
             </select>
           </label>
+          <label style="gap:4px">${esc(t('personaModeLabel'))}:
+            <select id="cr-rule-pmode" class="inp" style="padding:1px 6px;font-size:11px">
+              <option value="companion" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? 'selected' : ''}>${esc(t('pmCompanion'))}</option>
+              <option value="immersive" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'immersive' ? 'selected' : ''}>${esc(t('pmImmersive'))}</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))}</label>
         </div>
         <div class="cr-status-strip ${state.statusText ? 'show' : ''}" id="cr-status-strip">
           <span class="cr-st-txt">${esc(state.statusText)}</span>
@@ -863,6 +880,22 @@
         const members = r.members || [];
         rightHtml = `
           <div class="cr-member-card" style="margin-bottom:8px">
+            <b style="font-size:12px">🔍 FTS5 ${isEn() ? 'Unified Search' : '全局记忆与规则检索'}</b>
+            <div style="display:flex;gap:4px">
+              <input id="cr-fts-inp" value="${esc(state.memSearchQuery || '')}" placeholder="${esc(t('memSearchPh'))}" />
+              <button class="btn primary" id="cr-btn-fts" style="font-size:11px;padding:3px 8px">${esc(t('memSearchBtn'))}</button>
+            </div>
+            ${(state.memSearchResults || []).length ? state.memSearchResults.map(h => `
+              <div style="font-size:11px;padding:4px 6px;border-radius:6px;background:var(--bg-elev);margin-top:3px">
+                <div style="display:flex;justify-content:space-between;color:var(--sub)">
+                  <span><b>[${esc(h.source)}]</b> ${esc(h.title || '')}</span>
+                  <span>${h.importance >= 0.7 ? '🔒' : '🌊'} ${esc(h.layer || '')}</span>
+                </div>
+                <div style="margin-top:2px">${esc(String(h.content || '').slice(0, 140))}</div>
+              </div>
+            `).join('') : ''}
+          </div>
+          <div class="cr-member-card" style="margin-bottom:8px">
             <b style="font-size:12px">🧠 ${esc(t('sharedFacts'))}</b>
             <div style="display:flex;gap:4px">
               <input id="cr-mem-fact-inp" placeholder="${esc(t('addFactPh'))}" />
@@ -870,8 +903,8 @@
             </div>
             ${facts.length ? facts.map(f => `
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;font-size:11.5px;padding:4px 6px;border-radius:6px;background:var(--bg-elev)">
-                <span>· ${esc(f.text)}</span>
-                <button class="cr-mini-btn" data-cr-del-fact="${esc(f.id)}">✕</button>
+                <span>${(f.importance >= 0.7 || f.layer === 'anchor') ? '🔒 ' : '· '}${esc(f.text)}</span>
+                <button class="cr-mini-btn" data-cr-del-fact="${esc(f.id)}" data-cr-hard="${(f.importance >= 0.7 || f.layer === 'anchor') ? '1' : '0'}">✕</button>
               </div>
             `).join('') : `<div style="font-size:11px;color:var(--sub)">暂无共享长期记忆</div>`}
           </div>
@@ -950,13 +983,29 @@
               <input id="cr-p-name" placeholder="${esc(t('pName'))}" />
             </div>
             <input id="cr-p-tag" placeholder="${esc(t('pTag'))}" />
-            <textarea id="cr-p-prompt" maxlength="8000" rows="5" placeholder="${esc(t('pPrompt'))}（支持详细世界观、口癖、背景故事、行为禁忌，最高 8000 字）" style="width:100%;font-size:11.5px;padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--txt);resize:vertical"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="cr-p-mem" checked /> 🧠 ${esc(t('memEnable'))}</label>
+              <button type="button" class="cr-mini-btn" id="cr-btn-insert-anchor">${esc(t('insertAnchor'))}</button>
+            </div>
+            <textarea id="cr-p-prompt" maxlength="8000" rows="5" placeholder="${esc(t('pPrompt'))}（支持 <!-- anchor-start --> 核心身份锚 <!-- anchor-end -->，最高 8000 字）" style="width:100%;font-size:11.5px;padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--txt);resize:vertical"></textarea>
             <div style="display:flex;justify-content:space-between;align-items:center">
               <span id="cr-p-count" style="font-size:10.5px;color:var(--sub)">0 / 8000</span>
               <button class="btn primary" id="cr-btn-save-persona" style="font-size:11.5px;padding:4px 10px">${esc(t('save'))}</button>
             </div>
           </div>
           ${pList}
+          <div class="cr-member-card" style="margin-top:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b style="font-size:11.5px">${esc(t('trashTitle'))}</b>
+              <button class="cr-mini-btn" id="cr-btn-load-trash">↻</button>
+            </div>
+            ${(state.trashPersonas || []).length ? state.trashPersonas.map(tr => `
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-top:3px">
+                <span>${esc((tr.persona?.avatar || '🎭') + ' ' + loc(tr.persona?.name))}</span>
+                <button class="cr-mini-btn" data-cr-restore-trash="${esc(tr.file)}">${esc(t('restoreBtn'))}</button>
+              </div>
+            `).join('') : `<div style="font-size:10.5px;color:var(--sub)">${isEn() ? 'Empty' : '暂无已删除人格'}</div>`}
+          </div>
         `;
       }
     }
@@ -1137,6 +1186,12 @@
     root.querySelector('#cr-rule-spk')?.addEventListener('change', (e) => {
       saveRoomPatch({ rules: { ...(state.room?.rules || {}), speakersPerRound: Number(e.target.value) } }).catch(err => notify(err.message, 'err'));
     });
+    root.querySelector('#cr-rule-pmode')?.addEventListener('change', (e) => {
+      saveRoomPatch({ rules: { ...(state.room?.rules || {}), personaMode: e.target.value } }).catch(err => notify(err.message, 'err'));
+    });
+    root.querySelector('#cr-rule-intimate')?.addEventListener('change', (e) => {
+      saveRoomPatch({ rules: { ...(state.room?.rules || {}), intimate: e.target.checked } }).catch(err => notify(err.message, 'err'));
+    });
     root.querySelector('#cr-btn-save-profile')?.addEventListener('click', async () => {
       const name = root.querySelector('#cr-u-name')?.value?.trim() || '群主';
       const avatar = root.querySelector('#cr-u-avatar')?.value?.trim() || '😎';
@@ -1250,9 +1305,22 @@
         render();
       } catch (e) { notify(e.message, 'err'); }
     });
-    root.querySelectorAll('[data-cr-del-fact]').forEach(b => b.addEventListener('click', async () => {
+    root.querySelector('#cr-btn-fts')?.addEventListener('click', async () => {
+      const q = root.querySelector('#cr-fts-inp')?.value?.trim() || '';
+      state.memSearchQuery = q;
       try {
-        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/fact/' + encodeURIComponent(b.dataset.crDelFact), { method: 'DELETE' });
+        const res = await api('/api/chatrooms/memory/search?q=' + encodeURIComponent(q) + '&roomId=' + encodeURIComponent(state.room?.id || '') + (state.room?.rules?.intimate ? '&includeIntimate=1' : ''));
+        state.memSearchResults = res.hits || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelectorAll('[data-cr-del-fact]').forEach(b => b.addEventListener('click', async () => {
+      const isHard = b.dataset.crHard === '1';
+      if (isHard && !window.confirm(isEn() ? 'This memory has high importance (>=0.7). Confirm delete?' : '该记忆受重要度硬保护（>=0.7），确定要删除吗？')) {
+        return;
+      }
+      try {
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/fact/' + encodeURIComponent(b.dataset.crDelFact) + (isHard ? '?force=1' : ''), { method: 'DELETE' });
         state.memory = res.memory;
         render();
       } catch (e) { notify(e.message, 'err'); }
@@ -1327,16 +1395,42 @@
       if (members[idx]) members[idx] = { ...members[idx], modelBinding: providerId && model ? { providerId, model } : {} };
       saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
     }));
+    root.querySelector('#cr-btn-insert-anchor')?.addEventListener('click', () => {
+      const ta = root.querySelector('#cr-p-prompt');
+      if (!ta) return;
+      if (!ta.value.includes('<!-- anchor-start -->')) {
+        ta.value = '<!-- anchor-start -->\n核心性格与口癖摘要（150字内，防长聊掉人设）\n<!-- anchor-end -->\n\n' + ta.value;
+        ta.dispatchEvent(new Event('input'));
+      }
+      ta.focus();
+    });
     root.querySelector('#cr-btn-save-persona')?.addEventListener('click', async () => {
       const avatar = root.querySelector('#cr-p-avatar')?.value?.trim() || '🎭';
       const name = root.querySelector('#cr-p-name')?.value?.trim();
       const tagline = root.querySelector('#cr-p-tag')?.value?.trim();
       const prompt = root.querySelector('#cr-p-prompt')?.value?.trim();
+      const memoryEnabled = root.querySelector('#cr-p-mem')?.checked !== false;
       if (!name || !prompt) return notify(isEn() ? 'Name and prompt required' : '请填写人格名称与行为指令', 'err');
-      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ avatar, name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt }) });
+      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ avatar, name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt, memoryEnabled }) });
       await loadOverview();
       notify(isEn() ? 'Persona saved' : '自定义人格卡已保存');
     });
+    root.querySelector('#cr-btn-load-trash')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/chatrooms/personas/trash');
+        state.trashPersonas = res.trash || [];
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelectorAll('[data-cr-restore-trash]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/chatrooms/personas/restore', { method: 'POST', body: JSON.stringify({ file: b.dataset.crRestoreTrash }) });
+        state.personas = res.personas || state.personas;
+        state.trashPersonas = res.trash || [];
+        notify(isEn() ? 'Persona restored' : '已从回收站恢复人格卡');
+        render();
+      } catch (e) { notify(e.message, 'err'); }
+    }));
     root.querySelectorAll('[data-cr-del-persona]').forEach(b => b.addEventListener('click', async () => {
       await api('/api/chatrooms/personas/' + encodeURIComponent(b.dataset.crDelPersona), { method: 'DELETE' });
       await loadOverview();

@@ -765,3 +765,40 @@ test("空回复容灾：主模型返回空内容时自动切 fallback，绝不�
   const aiMsg = store.listMessages("room-1").find((m) => m.role === "assistant");
   assert.equal(aiMsg.content, "备选模型正常兜底回复");
 });
+
+test("soul-md & lanxi Phase 3：身份锚防OOC + companion模式 + 单卡记忆开关 + 私密分区", async () => {
+  const seen = [];
+  const callLlm = async ({ messages }) => {
+    const sys = messages.find((m) => m.role === "system")?.content || "";
+    seen.push(sys);
+    return { content: "收到，保持人设且严谨分析", usage: { totalTokens: 10 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    rules: { blindRound1: false, speakersPerRound: 1, personaMode: "companion", intimate: true, speakerPolicy: "local_relevance" },
+    members: [
+      {
+        id: "m_cat",
+        memberId: "m_cat",
+        displayName: "测试猫娘",
+        personaId: "p_no_mem",
+        persona: {
+          id: "p_no_mem",
+          name: { zh: "测试猫娘" },
+          memoryEnabled: false,
+          prompt: "<!-- anchor-start -->我是猫娘核心锚喵~<!-- anchor-end --> 详细长背景".repeat(5)
+        },
+        role: "member",
+        modelBinding: { providerId: "p1", model: "m1" }
+      }
+    ]
+  }), callLlm);
+  store.getPersonaGlobalNotes = () => [{ id: "g1", text: "不应注入的跨房记忆" }];
+
+  await engine.runUserTurn("room-1", { content: "帮我看下这段架构" });
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].includes("Companion 工作陪伴"), "应注入 companion 演绎模式");
+  assert.ok(seen[0].includes("私密分区房间"), "应注入私密分区提示");
+  assert.ok(seen[0].includes("身份锚提醒"), "应注入魂匣身份锚");
+  assert.ok(seen[0].includes("我是猫娘核心锚喵~"), "应包含锚文本");
+  assert.ok(!seen[0].includes("不应注入的跨房记忆"), "memoryEnabled=false 或 intimate=true 时不应注入跨房记忆");
+});

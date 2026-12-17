@@ -44,12 +44,18 @@ export function createSpaProxy(options = {}) {
     const storeMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-store.mjs')).href);
     const engineMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-engine.mjs')).href);
     const evalMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-eval.mjs')).href);
+    const memMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'memory-index.mjs')).href);
     const orchMod = await import(pathToFileURL(join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib', 'store.mjs')).href);
     const crStore = new storeMod.ChatroomStore();
     const evalStore = new evalMod.ChatroomEvalStore();
     const orchStore = new orchMod.OrchestratorStore();
-    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore, evalStore });
-    _chatroomBundle = { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, crEngine };
+    const memoryIndex = new memMod.MemoryIndex();
+    try {
+      memoryIndex.syncProjectRules(resolve(spaDir));
+      memoryIndex.syncChatroomStore(crStore);
+    } catch {}
+    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore, evalStore, memoryIndex });
+    _chatroomBundle = { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, memoryIndex, crEngine };
     return _chatroomBundle;
   }
   // 内置 dashboard 子进程 stderr/stdout 落盘日志（便于诊断"引擎未起"类故障）
@@ -1445,7 +1451,7 @@ ${rawPrompt}`;
       // ===== 哈基米聊天室 / 讨论室独立路由：/api/chatrooms/*（零侵入上游，独立命名空间）=====
       if (path === '/api/chatrooms' || path.startsWith('/api/chatrooms/')) {
         try {
-          const { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, crEngine } = await getChatroomBundle();
+          const { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, memoryIndex, crEngine } = await getChatroomBundle();
           const sub = path.slice('/api/chatrooms'.length) || '/';
 
           if (sub === '/eval-matrix' && req.method === 'GET') {
@@ -1524,10 +1530,40 @@ ${rawPrompt}`;
             const persona = crStore.upsertPersona(body || {});
             return send(200, { ok: true, persona, personas: crStore.listPersonas() });
           }
+          if (sub === '/personas/trash' && req.method === 'GET') {
+            return send(200, { ok: true, trash: crStore.listTrashPersonas() });
+          }
+          if (sub === '/personas/restore' && req.method === 'POST') {
+            const body = await readBody(req);
+            const restored = crStore.restorePersonaFromTrash(body?.file || '');
+            return send(200, { ok: true, persona: restored, personas: crStore.listPersonas(), trash: crStore.listTrashPersonas() });
+          }
           if (sub.startsWith('/personas/') && req.method === 'DELETE') {
             const pid = decodeURIComponent(sub.slice('/personas/'.length));
             const deleted = crStore.deletePersona(pid);
             return send(200, { ok: true, deleted, personas: crStore.listPersonas() });
+          }
+          if (sub === '/memory/search' && req.method === 'GET') {
+            const q = String(urlObj.searchParams.get('q') || '').trim();
+            const qRoom = String(urlObj.searchParams.get('roomId') || '').trim();
+            const qSource = String(urlObj.searchParams.get('source') || '').trim();
+            const incIntimate = urlObj.searchParams.get('includeIntimate') === '1';
+            try { memoryIndex.syncChatroomStore(crStore); } catch {}
+            const hits = memoryIndex.search(q, {
+              roomId: qRoom,
+              source: qSource,
+              includeIntimate: incIntimate,
+              limit: 20
+            });
+            return send(200, { ok: true, hits, stats: memoryIndex.stats() });
+          }
+          if (sub === '/memory/stats' && req.method === 'GET') {
+            return send(200, { ok: true, stats: memoryIndex.stats() });
+          }
+          if (sub.startsWith('/journal/') && sub.endsWith('/star') && req.method === 'POST') {
+            const eid = decodeURIComponent(sub.slice('/journal/'.length, -'/star'.length));
+            const updated = crStore.toggleJournalStar(eid);
+            return send(200, { ok: true, entry: updated });
           }
           if (sub === '/abort-all' && req.method === 'POST') {
             crEngine.abortAllRooms();
@@ -1672,12 +1708,51 @@ ${rawPrompt}`;
           }
           if (action === 'memory' && segs[2] === 'fact' && req.method === 'POST') {
             const body = await readBody(req);
-            const memory = crStore.addSharedFact(roomId, body?.text || '', body?.source || 'manual');
+            const memory = crStore.addSharedFact(roomId, body?.text || '', body?.source || 'manual', {
+              layer: body?.layer,
+              importance: body?.importance
+            });
+            crEngine.invalidateMemoryCache(roomId);
+            try {
+              const curRoom = crStore.getRoom(roomId);
+              const latest = (memory.sharedFacts || []).slice(-1)[0];
+              if (latest) {
+                memoryIndex.upsert({
+                  id: `room_fact:${roomId}:${latest.id}`,
+                  source: 'chatroom_mem',
+                  roomId,
+                  layer: latest.layer || 'structural',
+                  importance: latest.importance ?? 0.65,
+                  intimate: Boolean(curRoom?.rules?.intimate),
+                  supersedes: body?.supersedes || '',
+                  title: curRoom?.title || roomId,
+                  content: latest.text
+                });
+              }
+            } catch {}
             return send(200, { ok: true, memory });
           }
           if (action === 'memory' && segs[2] === 'fact' && segs[3] && req.method === 'DELETE') {
-            const memory = crStore.removeSharedFact(roomId, decodeURIComponent(segs[3]));
+            const force = urlObj.searchParams.get('force') === '1';
+            const fid = decodeURIComponent(segs[3]);
+            const memory = crStore.removeSharedFact(roomId, fid, { force });
+            crEngine.invalidateMemoryCache(roomId);
+            try { memoryIndex.remove(`room_fact:${roomId}:${fid}`, { force }); } catch {}
             return send(200, { ok: true, memory });
+          }
+          if (action === 'journal' && req.method === 'GET') {
+            const pk = String(urlObj.searchParams.get('personaKey') || '').trim();
+            return send(200, { ok: true, entries: crStore.listPersonaJournal(pk) });
+          }
+          if (action === 'journal' && req.method === 'POST') {
+            const body = await readBody(req);
+            const entry = crStore.addPersonaJournal(body?.personaKey || '', {
+              text: body?.text || '',
+              starred: Boolean(body?.starred),
+              roomId
+            });
+            crEngine.invalidateMemoryCache(roomId);
+            return send(200, { ok: true, entry });
           }
           if (action === 'memory' && segs[2] === 'note' && req.method === 'POST') {
             const body = await readBody(req);

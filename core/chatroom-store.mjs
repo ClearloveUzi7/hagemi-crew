@@ -53,6 +53,8 @@ export const MODE_PRESETS = {
       followUpMentions: true,
       speakersPerRound: 0, // 0 = 全员参与聊天
       replyLength: "short", // short | medium | detailed
+      personaMode: "immersive", // companion | immersive
+      intimate: false,
       speakerPolicy: "local_relevance",
       maxRounds: 20,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -69,6 +71,8 @@ export const MODE_PRESETS = {
       followUpMentions: true,
       speakersPerRound: 0,
       replyLength: "medium",
+      personaMode: "companion",
+      intimate: false,
       speakerPolicy: "local_relevance",
       maxRounds: 6,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -85,6 +89,8 @@ export const MODE_PRESETS = {
       followUpMentions: true,
       speakersPerRound: 0,
       replyLength: "detailed",
+      personaMode: "companion",
+      intimate: false,
       speakerPolicy: "local_relevance",
       maxRounds: 10,
       maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
@@ -101,6 +107,8 @@ export const MODE_PRESETS = {
       followUpMentions: true,
       speakersPerRound: 0,
       replyLength: "medium",
+      personaMode: "immersive",
+      intimate: false,
       speakerPolicy: "local_relevance",
       maxRounds: 12,
       maxTokensPerRoom: 3072,
@@ -109,6 +117,21 @@ export const MODE_PRESETS = {
     billingMode: "direct"
   }
 };
+
+/**
+ * 苍蓝魂匣风格：从人设提示词中提取浓缩身份锚（防长聊掉人设并省 Token）。
+ * 优先匹配 `<!-- anchor-start --> ... <!-- anchor-end -->`，若无标记且超长则提取首段摘要。
+ */
+export function extractPersonaAnchor(prompt, maxChars = 220) {
+  const raw = String(prompt || "").trim();
+  if (!raw) return "";
+  const m = raw.match(/<!--\s*anchor-start\s*-->([\s\S]*?)<!--\s*anchor-end\s*-->/i);
+  if (m && m[1]) {
+    return m[1].trim().slice(0, maxChars);
+  }
+  if (raw.length <= maxChars) return raw;
+  return raw.slice(0, maxChars).trim() + "…";
+}
 
 // ---------------------------------------------------------------------------
 // 内置人格卡（双语）
@@ -410,6 +433,8 @@ export class ChatroomStore {
   _personasFile() { return path.join(this.dataDir, "personas.json"); }
   _userProfileFile() { return path.join(this.dataDir, "user-profile.json"); }
   _personaMemoryFile() { return path.join(this.dataDir, "persona-memory.json"); }
+  _personaJournalFile() { return path.join(this.dataDir, "persona-journal.jsonl"); }
+  _trashDir() { return path.join(this.dataDir, ".trash"); }
   _roomDir(roomId) { return path.join(this.roomsDir, sanitizeRoomId(roomId)); }
   _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
   _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
@@ -729,7 +754,7 @@ export class ChatroomStore {
     return next;
   }
 
-  addSharedFact(roomId, text, source = "manual") {
+  addSharedFact(roomId, text, source = "manual", opts = {}) {
     const clean = String(text || "").trim();
     if (!clean) throw new Error("记忆内容不能为空");
     if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
@@ -738,18 +763,28 @@ export class ChatroomStore {
     if (mem.sharedFacts.some((f) => String(f?.text || "").trim() === clean)) {
       return mem;
     }
+    const layer = opts.layer || (source === "summary" ? "knowledge" : "structural");
+    const importance = Math.max(0, Math.min(1, Number(opts.importance ?? (source === "summary" ? 0.75 : 0.65))));
     mem.sharedFacts.push({
       id: `fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       text: clean.slice(0, 500),
       source: String(source || "manual"),
+      layer,
+      importance,
       createdAt: Date.now()
     });
     return this._saveRoomMemory(roomId, mem);
   }
 
-  removeSharedFact(roomId, factId) {
+  removeSharedFact(roomId, factId, { force = false } = {}) {
     if (!this.getRoom(roomId)) throw new Error(`未找到房间：${roomId}`);
     const mem = this.getRoomMemory(roomId);
+    const target = mem.sharedFacts.find((f) => f?.id === factId);
+    if (target && ((target.importance ?? 0) >= 0.7 || target.layer === "anchor") && !force) {
+      const err = new Error(`HARD_PROTECTED: 该记忆重要度较高（${target.importance}），删除需二次确认`);
+      err.code = "HARD_PROTECTED";
+      throw err;
+    }
     mem.sharedFacts = mem.sharedFacts.filter((f) => f?.id !== factId);
     return this._saveRoomMemory(roomId, mem);
   }
@@ -827,9 +862,38 @@ export class ChatroomStore {
     const p = this.getPersona(personaId);
     if (!p) return false;
     if (p.builtin === true) throw new Error(`内置人格卡不可删除：${personaId}`);
+    // 苍蓝魂匣风格：删除前先落盘 .trash/ 回收站备份
+    try {
+      fs.mkdirSync(this._trashDir(), { recursive: true });
+      const backupFile = path.join(this._trashDir(), `persona-${sanitizeRoomId(personaId)}-${Date.now()}.json`);
+      writeJsonAtomic(backupFile, { deletedAt: Date.now(), persona: p });
+    } catch {}
     this._personas.personas = this._personas.personas.filter((x) => x?.id !== personaId);
     this._persistPersonas();
     return true;
+  }
+
+  listTrashPersonas() {
+    try {
+      if (!fs.existsSync(this._trashDir())) return [];
+      const files = fs.readdirSync(this._trashDir()).filter((f) => f.startsWith("persona-") && f.endsWith(".json")).sort().reverse();
+      return files.map((file) => {
+        const raw = readJsonSafe(path.join(this._trashDir(), file), null);
+        return raw?.persona ? { file, deletedAt: raw.deletedAt || 0, persona: raw.persona } : null;
+      }).filter(Boolean).slice(0, 20);
+    } catch {
+      return [];
+    }
+  }
+
+  restorePersonaFromTrash(trashFile) {
+    const safeName = path.basename(String(trashFile || ""));
+    const full = path.join(this._trashDir(), safeName);
+    const raw = readJsonSafe(full, null);
+    if (!raw?.persona) throw new Error("未找到回收站人格卡备份");
+    const restored = this.upsertPersona({ ...raw.persona, builtin: false });
+    try { fs.rmSync(full, { force: true }); } catch {}
+    return restored;
   }
 
   upsertPersona(input = {}) {
@@ -843,7 +907,8 @@ export class ChatroomStore {
       tagline: typeof input.tagline === "object" ? input.tagline : { zh: String(input.tagline || ""), en: String(input.tagline || "") },
       prompt: String(input.prompt || "").slice(0, 8000),
       traits: Array.isArray(input.traits) ? input.traits : [],
-      temperature: Number(input.temperature) || 0.8
+      temperature: Number(input.temperature) || 0.8,
+      memoryEnabled: input.memoryEnabled !== false
     };
     if (existingIdx >= 0) {
       if (this._personas.personas[existingIdx]?.builtin) throw new Error(`内置人格卡不可修改：${id}`);
@@ -947,6 +1012,51 @@ export class ChatroomStore {
       writeJsonAtomic(this._personaMemoryFile(), data);
     }
     return data.byKey[k] || [];
+  }
+
+  // ---------------- 苍蓝魂匣风格：温感星标手记流 ----------------
+
+  listPersonaJournal(personaKey = "") {
+    if (!fs.existsSync(this._personaJournalFile())) return [];
+    try {
+      const all = parseJsonl(fs.readFileSync(this._personaJournalFile(), "utf8"));
+      return personaKey ? all.filter((x) => x?.personaKey === personaKey) : all;
+    } catch {
+      return [];
+    }
+  }
+
+  addPersonaJournal(personaKey, { text, starred = false, roomId = "" } = {}) {
+    const pk = String(personaKey || "").trim();
+    const clean = String(text || "").trim();
+    if (!pk || !clean) throw new Error("角色标识与手记内容不能为空");
+    const rec = {
+      id: `jrn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      personaKey: pk,
+      text: clean.slice(0, 600),
+      starred: Boolean(starred),
+      roomId: String(roomId || ""),
+      createdAt: Date.now()
+    };
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    fs.appendFileSync(this._personaJournalFile(), JSON.stringify(rec) + "\n", "utf8");
+    return rec;
+  }
+
+  toggleJournalStar(entryId) {
+    const all = this.listPersonaJournal();
+    let updated = null;
+    const next = all.map((x) => {
+      if (x?.id === entryId) {
+        updated = { ...x, starred: !x.starred };
+        return updated;
+      }
+      return x;
+    });
+    if (updated) {
+      writeTextAtomic(this._personaJournalFile(), next.map((x) => JSON.stringify(x)).join("\n") + (next.length ? "\n" : ""));
+    }
+    return updated;
   }
 
   // ---------------- 全量备份导出 / 导入恢复（接入全插件配置迁移） ----------------

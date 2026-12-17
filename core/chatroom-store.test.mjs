@@ -14,6 +14,7 @@ import {
   MODE_PRESETS,
   BUILTIN_PERSONAS,
   ROOM_TEMPLATES,
+  extractPersonaAnchor,
   ChatroomStore
 } from "./chatroom-store.mjs";
 import { ChatroomEngine } from "./chatroom-engine.mjs";
@@ -483,3 +484,39 @@ test("roomId 非法字符被归一化（目录名安全）", () => {
 });
 
 function sanitizeId(id) { return String(id).replace(/[^a-zA-Z0-9._-]+/g, "_"); }
+
+test("extractPersonaAnchor 提取 anchor 标记并支持超长截取", () => {
+  const withTag = "前面很长废话\n<!-- anchor-start -->\n我是双子星猫娘，傲娇但靠谱喵~\n<!-- anchor-end -->\n后面设定";
+  assert.equal(extractPersonaAnchor(withTag), "我是双子星猫娘，傲娇但靠谱喵~");
+  const longText = "甲".repeat(320);
+  const clipped = extractPersonaAnchor(longText, 100);
+  assert.equal(clipped.length, 101);
+  assert.ok(clipped.endsWith("…"));
+});
+
+test("removePersona 进回收站保护且可从 .trash 恢复 + 星标手记 + 硬保护记忆", () => {
+  const dir = tmpDir();
+  const store = new ChatroomStore({ dataDir: dir });
+  const p = store.upsertPersona({ id: "p_cat", name: "测试猫娘", prompt: "喵~", memoryEnabled: false });
+  assert.equal(p.memoryEnabled, false);
+  assert.equal(store.removePersona("p_cat"), true);
+  assert.equal(store.getPersona("p_cat"), null);
+
+  const trash = store.listTrashPersonas();
+  assert.equal(trash.length, 1);
+  const restored = store.restorePersonaFromTrash(trash[0].file);
+  assert.equal(restored.id, "p_cat");
+  assert.equal(store.listTrashPersonas().length, 0);
+
+  const j = store.addPersonaJournal("p_cat", { text: "和群主约定周五吃火锅", starred: true, roomId: "r1" });
+  assert.equal(j.starred, true);
+  const toggled = store.toggleJournalStar(j.id);
+  assert.equal(toggled.starred, false);
+
+  store.createRoom({ id: "r_hp", title: "硬保护房", mode: "warroom" });
+  const mem = store.addSharedFact("r_hp", "核心架构铁律", "summary", { layer: "knowledge", importance: 0.85 });
+  const fid = mem.sharedFacts[0].id;
+  assert.throws(() => store.removeSharedFact("r_hp", fid), (e) => e.code === "HARD_PROTECTED");
+  const after = store.removeSharedFact("r_hp", fid, { force: true });
+  assert.equal(after.sharedFacts.length, 0);
+});
