@@ -193,22 +193,22 @@
         </div>
       </details>
 
-      <!-- 实时并发看板（轮询 GET /api/orch/live-board） -->
-      <div class="panel" id="orch-live-board-panel">
-        <div class="panel-hdr">
+      <!-- 实时并发看板（轮询 GET /api/orch/live-board；与协同配方一致，采用原生 details 折叠） -->
+      <details class="panel" id="orch-live-board-panel">
+        <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div class="panel-title"><span data-i18n="liveBoardTitle">实时执行看板 · 并发任务轮询</span> <span class="tag ice" id="orch-live-board-meta">LIVE</span></div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span class="dim" data-i18n="liveBoardHint">点击展开：每 15 秒自动轮询并发任务</span>
             <span class="dim" id="orch-live-board-updated">-</span>
             <button class="btn ghost" id="btn-orch-live-board-refresh" type="button" style="padding:4px 10px;font-size:11.5px">↻ 立即刷新</button>
-            <button class="btn ghost" id="btn-orch-live-board-toggle" type="button" aria-expanded="true" aria-controls="orch-live-board-body" style="padding:4px 10px;font-size:11.5px">▾ 收起</button>
           </div>
-        </div>
-        <div id="orch-live-board-body">
+        </summary>
+        <div id="orch-live-board-body" style="margin-top:12px">
           <div id="orch-live-board-cards" class="grid-3">
             <div class="dim">正在加载实时看板…</div>
           </div>
         </div>
-      </div>
+      </details>
 
       <!-- 垂直三步自由编排流水线 -->
       <div class="stepper">
@@ -586,7 +586,7 @@
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <div class="view-tabs" id="orch-ledger-range-tabs" style="margin-bottom:0">
-              <button class="view-tab" data-lrange="24h">今天 (24h)</button>
+              <button class="view-tab" data-lrange="24h" id="btn-ledger-range-24h">今天 (24H)</button>
               <button class="view-tab active" data-lrange="7d">近 7 天</button>
               <button class="view-tab" data-lrange="30d">近 30 天</button>
               <button class="view-tab" data-lrange="all">全部</button>
@@ -596,6 +596,10 @@
               <span class="dim" style="font-size:11px">~</span>
               <input type="date" id="orch-ledger-end" style="width:128px;border:none;background:transparent;padding:2px 4px;height:26px" title="结束日期" />
             </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 9px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);height:34px;cursor:pointer" title="开启后统计主会话切换到外接模型的 Token 流量；Gemini 自带模型永不记入">
+              <input type="checkbox" id="orch-ledger-include-main-session" checked />
+              <span>记入主会话外接模型</span>
+            </label>
             <button class="btn ghost" id="btn-orch-export-ledger" style="height:34px;padding:4px 12px;font-size:12px" title="导出按项目与会话的省流明细 CSV">📥 导出账单 CSV</button>
           </div>
         </div>
@@ -609,6 +613,7 @@
           <div class="metric-box" style="padding:10px 12px"><div class="dim">缓存命中省流率</div><div style="font-size:18px;font-weight:700" id="kpi-cache-rate">-</div><div class="dim" style="font-size:11px" id="kpi-cache-sub">-</div></div>
           <div class="metric-box" style="padding:10px 12px"><div class="dim">协作派单成功率</div><div style="font-size:18px;font-weight:700" id="kpi-run-rate">-</div><div class="dim" style="font-size:11px" id="kpi-run-sub">-</div></div>
         </div>
+        <div id="orch-ledger-main-session-summary" class="dim" style="font-size:11.5px;margin:-4px 0 10px"></div>
         <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
             <b style="font-size:12.5px">📈 各时段省流走势图（柱状：单时段节省主脑 Token · 折线：累计走势）</b>

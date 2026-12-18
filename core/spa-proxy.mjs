@@ -234,6 +234,28 @@ async function handleApi(req, res, url) {
           res.end(readFileSync(poFull));
           return;
         }
+        // 哈基米立绘静态别名：仓库根 branding/ 或打包后的 vendor/agy-agency-agents/assets/branding/
+        if (cleanUrl.startsWith('/branding/')) {
+          const brandRoots = [
+            resolve(spaDir, 'branding'),
+            resolve(spaDir, 'vendor', 'agy-agency-agents', 'assets', 'branding'),
+          ];
+          const brandRoot = brandRoots.find(r => existsSync(r));
+          const rel = cleanUrl.slice('/branding/'.length);
+          const brandFull = brandRoot ? resolve(brandRoot, rel) : '';
+          if (!brandRoot || !isWithinDir(brandFull, brandRoot) || !existsSync(brandFull) || !statSync(brandFull).isFile()) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('not found');
+            return;
+          }
+          const bExt = extname(brandFull);
+          res.writeHead(200, {
+            'Content-Type': MIME_TYPES[bExt] || 'application/octet-stream',
+            'Cache-Control': 'public, max-age=86400',
+          });
+          res.end(readFileSync(brandFull));
+          return;
+        }
         let filePath = cleanUrl === '/' ? `/${indexFile}` : cleanUrl;
         const full = resolve(spaDir, '.' + filePath);
         if (!isWithinDir(full, spaDir)) {

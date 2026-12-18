@@ -34,6 +34,13 @@
       thinkLabel: '💭 深度思考过程（点击展开/收起）', filterPh: '🔍 筛选本房消息…', filterAll: '全部成员',
       budgetLabel: '房间预算', resetBudget: '重置', benchmarkBtn: '🧪 摸底考卷',
       rulesBtn: '⚙️ 讨论规则',
+      rtBtn: '圆桌', rtTitle: '展开/收起迷你圆桌态势与立场光谱',
+      filterBtn: '筛选', filterTitle: '筛选消息与房间预算',
+      memberCfg: '模型与人设配置', blindSealed: '盲答密封中 · 等待全员交卷后统一揭牌',
+      pickAvatar: '🎨 挑哈基米立绘', clearAvatar: '清除立绘',
+      avatarPickerHint: '点击立绘换装（复用 branding/ 现有 442 张哈基米）',
+      avatarSearchPh: '搜索立绘名称…', avatarEmpty: '暂无匹配立绘',
+      personaLabel: '人格', modelLabel: '模型', noModel: '未绑定模型',
       ruleTips: {
         blind: '首轮各自独立作答，互不可见；全员交卷后统一揭牌，防止从众附和。',
         auto: '首轮盲答揭牌后，自动衔接一轮互相交锋讨论，无需手动点下一轮。',
@@ -81,6 +88,13 @@
       thinkLabel: '💭 Reasoning Process (click to toggle)', filterPh: '🔍 Filter messages…', filterAll: 'All Members',
       budgetLabel: 'Budget', resetBudget: 'Reset', benchmarkBtn: '🧪 Benchmark',
       rulesBtn: '⚙️ Rules',
+      rtBtn: 'Roundtable', rtTitle: 'Toggle mini roundtable & stance spectrum',
+      filterBtn: 'Filter', filterTitle: 'Filter messages & room budget',
+      memberCfg: 'Model & persona settings', blindSealed: 'Blind answer sealed · reveals when everyone submits',
+      pickAvatar: '🎨 Pick HaGemi Portrait', clearAvatar: 'Clear Portrait',
+      avatarPickerHint: 'Click a portrait to dress up (reuses 442 branding/ HaGemi portraits)',
+      avatarSearchPh: 'Search portraits…', avatarEmpty: 'No matching portraits',
+      personaLabel: 'Persona', modelLabel: 'Model', noModel: 'No model bound',
       ruleTips: {
         blind: 'Round 1 answers are hidden from peers until everyone submits, preventing groupthink.',
         auto: 'Automatically run a cross-discussion round right after Blind Round 1 reveals.',
@@ -144,7 +158,7 @@
     experts: [],
     expertPickerOpen: false,
     userProfile: { name: '群主', avatar: '😎', avatarUrl: '', bio: '' },
-    hostProfile: { name: '主脑 Gemini', avatar: '🧠', color: '#6366f1', personaId: '' },
+    hostProfile: { name: '主脑 Gemini', avatar: '🧠', avatarUrl: '', color: '#6366f1', personaId: '' },
     modelHealth: {},
     pendingAttachments: [],
     memSearchQuery: '',
@@ -155,6 +169,10 @@
     msgFilterText: '',
     msgFilterMember: '',
     rulesMenuOpen: false,
+    filterMenuOpen: false,
+    rtOpen: false,
+    avatarLibrary: null,
+    expandedMembers: {},
     delegatedBound: false,
     lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
     unreadTimer: null,
@@ -291,9 +309,10 @@
     let row = box.querySelector(sel);
     if (!row) {
       const color = data.color || pickColor(data.senderName || data.memberId);
-      const avHtml = renderAvatarHtml({ avatar: data.avatar || '', name: data.senderName || data.memberId, color, isSelf: false });
+      const avHtml = renderAvatarHtml({ avatarUrl: data.avatarUrl || '', avatar: data.avatar || '', name: data.senderName || data.memberId, color, isSelf: false, personaId: data.personaId || '', speaking: true });
       const wrap = document.createElement('div');
       wrap.className = 'cr-msg-row other cr-streaming-row';
+      wrap.style.setProperty('--role-col', color);
       wrap.setAttribute('data-cr-stream', String(data.memberId));
       wrap.innerHTML = `
         ${avHtml}
@@ -302,7 +321,7 @@
             <span class="cr-msg-sender">${esc(data.senderName || data.memberId)}</span>
             <span class="cr-msg-meta">⏳ streaming…</span>
           </div>
-          <div class="cr-msg" style="border-left-color:${esc(color)}">
+          <div class="cr-msg" style="--role-col:${esc(color)}">
             <div class="cr-msg-body"></div>
           </div>
         </div>
@@ -311,7 +330,10 @@
       row = wrap;
     }
     const bodyEl = row.querySelector('.cr-msg-body');
-    if (bodyEl) bodyEl.innerHTML = formatMessageBody(data.content || '');
+    if (bodyEl) {
+      const content = data.content || '';
+      bodyEl.innerHTML = content ? formatMessageBody(content) : '<span class="cr-typing-dots"><span></span><span></span><span></span></span>';
+    }
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }
 
@@ -369,8 +391,29 @@
     } catch { state.providers = []; }
   }
 
+  async function loadAvatarLibrary() {
+    if (Array.isArray(state.avatarLibrary) && state.avatarLibrary.length) return state.avatarLibrary;
+    try {
+      const res = await api('/api/avatars');
+      const map = res?.avatars || {};
+      state.avatarLibrary = Object.entries(map)
+        .map(([slug, url]) => ({ slug, url }))
+        .sort((a, b) => a.slug.localeCompare(b.slug));
+      window._HAGEMI_AVATAR_LIBRARY = { avatars: map };
+    } catch { state.avatarLibrary = []; }
+    return state.avatarLibrary;
+  }
+
+  function resolveAvatarUrl(opts) {
+    if (window.HagemiVisuals && typeof window.HagemiVisuals.resolveAvatarUrl === 'function') {
+      return window.HagemiVisuals.resolveAvatarUrl(opts || {});
+    }
+    return String(opts?.avatarUrl || '').trim();
+  }
+
   async function loadOverview() {
     await loadProviders();
+    await loadAvatarLibrary();
     const res = await api('/api/chatrooms');
     state.rooms = res.rooms || [];
     state.templates = res.templates || [];
@@ -580,20 +623,56 @@
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
     return AVATAR_PALETTE[h % AVATAR_PALETTE.length];
   }
-  function renderAvatarHtml({ avatarUrl, avatar, name, color, isSelf, size, personaId }) {
-    const cls = `cr-avatar${isSelf ? ' self' : ''}${size === 'sm' ? ' sm' : ''}`;
-    if (avatarUrl) {
-      return `<div class="${cls}" title="${esc(name || '')}"><img src="${esc(avatarUrl)}" alt="${esc(name || '')}" /></div>`;
+  function renderAvatarHtml({ avatarUrl, avatar, name, color, isSelf, size, personaId, speaking, extraClass, member }) {
+    const col = color || pickColor(name || personaId || 'm');
+    const url = resolveAvatarUrl({ avatarUrl: avatarUrl || '', personaId: isSelf ? '' : (personaId || ''), member: member || null });
+    const cls = `cr-avatar${isSelf ? ' self' : ''}${size === 'sm' ? ' sm' : ''}${speaking ? ' speaking' : ''}${extraClass ? ' ' + extraClass : ''}`;
+    if (url) {
+      return `<div class="${cls}" style="--role-col:${esc(col)}" title="${esc(name || '')}"><span class="cr-avatar-inner"><img src="${esc(url)}" alt="${esc(name || '')}" loading="lazy" /></span></div>`;
     }
     if (!isSelf && personaId && window.HagemiVisuals && typeof window.HagemiVisuals.getPersonaSvg === 'function') {
-      const svg = window.HagemiVisuals.getPersonaSvg(personaId, color || pickColor(name));
-      if (svg) return `<div class="${cls} cr-avatar-svg" title="${esc(name || '')}">${svg}</div>`;
+      const svg = window.HagemiVisuals.getPersonaSvg(personaId, col);
+      if (svg) return `<div class="${cls} cr-avatar-svg" style="--role-col:${esc(col)}" title="${esc(name || '')}"><span class="cr-avatar-inner">${svg}</span></div>`;
     }
     const glyph = isSelf
       ? (avatar || state.userProfile?.avatar || (isEn() ? 'Me' : '我'))
       : (avatar || (String(name || 'H').trim().slice(0, 1)));
-    const bgStyle = isSelf ? '' : ` style="background:${esc(color || pickColor(name))}"`;
-    return `<div class="${cls}"${bgStyle} title="${esc(name || '')}">${esc(glyph)}</div>`;
+    const innerBg = isSelf ? 'var(--brand-grad)' : esc(col);
+    return `<div class="${cls}" style="--role-col:${esc(col)}" title="${esc(name || '')}"><span class="cr-avatar-inner" style="background:${innerBg}">${esc(glyph)}</span></div>`;
+  }
+
+  function updateAvatarPreview(el, opts) {
+    if (el) el.innerHTML = renderAvatarHtml(opts || {});
+  }
+
+  function renderAvatarPicker(container, selectedUrl, onPick) {
+    if (!container) return;
+    const lib = state.avatarLibrary || [];
+    let current = selectedUrl || '';
+    container.innerHTML = `
+      <input type="text" class="cr-av-search" placeholder="${esc(t('avatarSearchPh'))}" />
+      <div class="cr-av-picker-grid"></div>
+      <div class="cr-av-picker-foot"><span>${esc(t('avatarPickerHint'))}</span><span>${lib.length}</span></div>`;
+    const searchEl = container.querySelector('.cr-av-search');
+    const grid = container.querySelector('.cr-av-picker-grid');
+    const draw = (q) => {
+      const query = String(q || '').trim().toLowerCase();
+      const list = query ? lib.filter(it => it.slug.toLowerCase().includes(query)) : lib;
+      grid.innerHTML = list.length ? list.map(it => `
+        <button type="button" class="cr-av-pick-item ${it.url === current ? 'selected' : ''}" data-cr-av-url="${esc(it.url)}" title="${esc(it.slug)}">
+          <img src="${esc(it.url)}" alt="${esc(it.slug)}" loading="lazy" />
+        </button>`).join('') : `<div style="grid-column:1/-1;font-size:11px;color:var(--sub);text-align:center;padding:10px 0">${esc(t('avatarEmpty'))}</div>`;
+    };
+    grid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cr-av-url]');
+      if (!btn) return;
+      const url = btn.dataset.crAvUrl || '';
+      current = url;
+      grid.querySelectorAll('.cr-av-pick-item').forEach(x => x.classList.toggle('selected', x === btn));
+      onPick(url);
+    });
+    searchEl?.addEventListener('input', () => draw(searchEl.value));
+    draw('');
   }
 
   function getAtCandidates(query) {
@@ -609,7 +688,8 @@
         name: m.displayName || mid,
         sub: p ? loc(p.tagline) : '',
         avatar: m.avatar || p?.avatar || '',
-        avatarUrl: m.avatarUrl || '',
+        personaId: m.personaId || p?.id || '',
+        avatarUrl: resolveAvatarUrl({ avatarUrl: m.avatarUrl || p?.avatarUrl || '', personaId: m.personaId || p?.id || '', persona: p, member: m }),
         color: m.color || p?.color || pickColor(m.displayName || mid)
       });
     }
@@ -628,7 +708,7 @@
     pop.classList.add('show');
     pop.innerHTML = state.atItems.map((it, idx) => `
       <button type="button" class="cr-at-opt ${idx === state.atIndex ? 'active' : ''}" data-cr-at-idx="${idx}">
-        ${renderAvatarHtml({ avatarUrl: it.avatarUrl, avatar: it.avatar, name: it.name, color: it.color, size: 'sm' })}
+        ${renderAvatarHtml({ avatarUrl: it.avatarUrl, personaId: it.personaId || '', avatar: it.avatar, name: it.name, color: it.color, size: 'sm' })}
         <b>@${esc(it.name)}</b>
         <span class="at-sub">${esc(it.sub || '')}</span>
       </button>
@@ -703,18 +783,28 @@
       if (fTxt && !String(m.content || '').toLowerCase().includes(fTxt) && !String(m.senderName || '').toLowerCase().includes(fTxt)) return false;
       return true;
     });
-    return list.length ? list.map(m => {
+    if (!list.length) return `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+    let prevKey = null;
+    let prevPassed = false;
+    return list.map(m => {
       const isUser = m.role === 'user' || m.senderType === 'user';
       const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
       const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
       const senderLabel = isUser
         ? (m.senderName || state.userProfile?.name || (isEn() ? 'Host' : '群主'))
         : (m.memberName || m.senderName || memObj?.displayName || m.memberId || '哈基米');
+      const senderKey = isUser ? '__USER__' : String(m.memberId || senderLabel || 'sys');
       if (m.status === 'passed') {
-        return `<div class="cr-msg-row passed"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
+        prevKey = senderKey;
+        prevPassed = true;
+        return `<div class="cr-msg-row passed" style="--role-col:${esc(m.color || memObj?.color || pObj?.color || '#818cf8')}"><div class="cr-msg passed"><span>⏭ <b>${esc(senderLabel)}</b> · ${esc(t('passLabel'))}</span></div></div>`;
       }
-      const stateCls = m.visibility === 'blind' ? 'blind' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
-      const bodyTxt = (m.visibility === 'blind' && !r.state?.blindRevealed) ? t('blindPending') : (m.content || '');
+      const grouped = !prevPassed && prevKey === senderKey;
+      prevKey = senderKey;
+      prevPassed = false;
+      const blindSealed = m.visibility === 'blind' && !r.state?.blindRevealed;
+      const stateCls = blindSealed ? 'blind blind-sealed' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
+      const bodyTxt = blindSealed ? t('blindSealed') : (m.content || '');
       const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
       const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
       const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
@@ -722,16 +812,17 @@
       const roundTag = m.round ? `R${m.round}` : '';
       const pLabel = m.personaName || (pObj ? loc(pObj.name) : '');
       const personaBadge = (!isUser && pLabel && pLabel !== senderLabel)
-        ? `<span class="tag ice" style="font-size:10px;padding:1px 6px">${esc(pLabel)}</span>`
+        ? `<span class="cr-role-pill" style="--role-col:${esc(m.color || memObj?.color || pObj?.color || pickColor(senderLabel))}">${esc(pLabel)}</span>`
         : '';
       const accentColor = m.color || memObj?.color || pObj?.color || pickColor(senderLabel);
       const avatarHtml = renderAvatarHtml({
-        avatarUrl: isUser ? (m.avatarUrl || state.userProfile?.avatarUrl || '') : (m.avatarUrl || memObj?.avatarUrl || ''),
+        avatarUrl: isUser ? (m.avatarUrl || state.userProfile?.avatarUrl || '') : (m.avatarUrl || memObj?.avatarUrl || pObj?.avatarUrl || ''),
         avatar: isUser ? (m.avatar || state.userProfile?.avatar || '😎') : (m.avatar || memObj?.avatar || pObj?.avatar || ''),
         name: senderLabel,
-        color: accentColor,
+        color: isUser ? '#6366f1' : accentColor,
         isSelf: isUser,
-        personaId: !isUser ? (memObj?.personaId || pObj?.id || '') : ''
+        personaId: !isUser ? (memObj?.personaId || pObj?.id || '') : '',
+        member: memObj
       });
       const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
         ? m.mentionNames
@@ -751,33 +842,36 @@
       const replyQuoteHtml = m.replyTo
         ? `<div class="cr-reply-quote">↩ <b>${esc(m.replyTo.senderName || '')}</b>: ${esc(m.replyTo.snippet || '')}</div>`
         : '';
-      const bubbleStyle = !isUser ? ` style="border-left-color:${esc(accentColor)}"` : '';
-      return `
-        <div class="cr-msg-row ${isUser ? 'self' : 'other'}">
-          ${avatarHtml}
-          <div class="cr-msg-col">
-            <div class="cr-msg-namebar">
-              <span class="cr-msg-sender">${esc(senderLabel)}</span>
-              ${personaBadge}
-              <span class="cr-msg-meta">${esc([roundTag, modelTag, outTok ? `${outTok} tok` : ''].filter(Boolean).join(' · '))}</span>
-            </div>
-            <div class="cr-msg ${stateCls}"${bubbleStyle}>
-              ${replyQuoteHtml}
-              ${mentionBadges}
-              ${attBadges}
-              <div class="cr-msg-body">${formatMessageBody(bodyTxt)}</div>
+      const timeTag = m.createdAt ? (() => { try { return new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } })() : '';
+      const metaText = [roundTag, modelTag, outTok ? `${outTok} tok` : '', timeTag].filter(Boolean).join(' · ');
+      const bubbleInner = blindSealed
+        ? `<div class="cr-blind-seal"><span class="cr-blind-lock">🔒</span><span>${esc(t('blindSealed'))}</span></div>`
+        : `${replyQuoteHtml}${mentionBadges}${attBadges}<div class="cr-msg-body">${formatMessageBody(bodyTxt)}</div>`;
+      const actionsHtml = blindSealed ? '' : `
               <div class="cr-msg-actions">
                 <button class="cr-mini-btn" data-cr-reply="${esc(m.id)}">${esc(t('replyBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-copy="${esc(m.id)}">${esc(t('copyBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-pin-mem="${esc(m.id)}">${esc(t('pinBtn'))}</button>
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
                 <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
-              </div>
+              </div>`;
+      return `
+        <div class="cr-msg-row ${isUser ? 'self' : 'other'}${grouped ? ' cr-msg-grouped' : ''}" style="--role-col:${esc(accentColor)}">
+          ${grouped ? '<div class="cr-avatar-slot"></div>' : avatarHtml}
+          <div class="cr-msg-col">
+            ${grouped ? '' : `<div class="cr-msg-namebar">
+              <span class="cr-msg-sender">${esc(senderLabel)}</span>
+              ${personaBadge}
+              <span class="cr-msg-meta">${esc(metaText)}</span>
+            </div>`}
+            <div class="cr-msg ${stateCls}" title="${esc(metaText)}">
+              ${bubbleInner}
+              ${actionsHtml}
             </div>
           </div>
         </div>
       `;
-    }).join('') : `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
+    }).join('');
   }
 
   function renderMessagesOnly(forceScroll) {
@@ -825,99 +919,128 @@
       const rules = r.rules || {};
       const billingTxt = r.billingMode === 'offload' ? t('billingOffload') : t('billingDirect');
       const msgHtml = buildMessagesHtml(r);
+      const activeMembers = (r.members || []).filter(m => !m.muted);
+      const stackHtml = activeMembers.slice(0, 5).map(m => {
+        const pObj = state.personas.find(x => x.id === m.personaId);
+        const url = resolveAvatarUrl({ avatarUrl: m.avatarUrl, personaId: m.personaId || pObj?.id, persona: pObj, member: m });
+        const col = m.color || pObj?.color || pickColor(m.displayName || m.memberId);
+        return url
+          ? `<img src="${esc(url)}" alt="${esc(m.displayName || '')}" title="${esc(m.displayName || '')}" loading="lazy" />`
+          : `<span class="cr-stack-fallback" style="background:${esc(col)}" title="${esc(m.displayName || '')}">${esc(String(m.displayName || m.memberId || '?').slice(0, 1))}</span>`;
+      }).join('');
+      const roomAccent = activeMembers[0]?.color || state.personas.find(x => x.id === activeMembers[0]?.personaId)?.color || '#6366f1';
+      const lenLabel = rules.replyLength === 'short' ? t('lenShort') : (rules.replyLength === 'detailed' ? t('lenDetailed') : t('lenMedium'));
+      const spkLabel = (rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? t('spkAll') : String(rules.speakersPerRound);
+      const pMode = rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion');
+      const rulesSummary = `${lenLabel} · ${spkLabel} · ${pMode === 'companion' ? t('pmCompanion') : t('pmImmersive')}${rules.intimate ? ' · 🔒' : ''}`;
+      const budgetTxt = `💰 ${esc(t('budgetLabel'))}: <b>${Math.round(((r.state?.totalInputTokens || 0) + (r.state?.totalOutputTokens || 0)) / 100) / 10}k</b> / ${Number(rules.roomBudgetTokens ?? 60000) > 0 ? Math.round(Number(rules.roomBudgetTokens ?? 60000) / 1000) + 'k' : '∞'}`;
 
-      const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}">📢 @${esc(t('mentionAll'))}</button>`;
+      const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}"><span class="cr-chip-glyph" style="background:var(--brand-grad)">📢</span><span>@${esc(t('mentionAll'))}</span></button>`;
       const mentionChips = allChip + (r.members || []).filter(m => !m.muted).map(m => {
         const mid = m.memberId || m.id;
-        return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}" data-cr-mention-name="${esc(m.displayName || mid)}">@${esc(m.displayName || mid)}</button>`;
+        const pObj = state.personas.find(x => x.id === m.personaId);
+        const url = resolveAvatarUrl({ avatarUrl: m.avatarUrl, personaId: m.personaId || pObj?.id, persona: pObj, member: m });
+        const col = m.color || pObj?.color || pickColor(m.displayName || mid);
+        const av = url
+          ? `<img src="${esc(url)}" alt="" loading="lazy" />`
+          : `<span class="cr-chip-glyph" style="background:${esc(col)}">${esc(m.avatar || pObj?.avatar || String(m.displayName || mid).slice(0, 1))}</span>`;
+        return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}" data-cr-mention-name="${esc(m.displayName || mid)}">${av}<span>@${esc(m.displayName || mid)}</span></button>`;
       }).join('');
 
       centerHtml = `
-        <div class="cr-room-bar">
-          <div style="display:flex;align-items:center;gap:8px;min-width:0">
-            <b style="font-size:13.5px;color:var(--txt)">${esc(r.title)}</b>
-            <select id="cr-mode-sel" class="inp" style="padding:3px 8px;font-size:11.5px">
-              ${Object.entries(modes).map(([k, v]) => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
-            </select>
-            <span class="tag ice" style="font-size:10.5px">${esc(billingTxt)}</span>
+        <div class="cr-unified-bar" style="--ambient-col:${esc(roomAccent)}">
+          <div class="cr-bar-left">
+            <div class="room-title-wrap">
+              <div class="room-title-main">
+                <b title="${esc(r.title)}">${esc(r.title)}</b>
+                <select id="cr-mode-sel" class="inp cr-mode-sel">
+                  ${Object.entries(modes).map(([k, v]) => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+                </select>
+                <span class="cr-mode-tag">${esc(billingTxt)}</span>
+              </div>
+              <div class="room-subtitle">${esc(`${activeMembers.length} ${isEn() ? 'HaGemi on stage' : '位哈基米在场'}`)}</div>
+            </div>
+            <button type="button" class="cr-avatar-stack-btn ${state.rtOpen ? 'open' : ''}" id="cr-btn-rt-toggle" title="${esc(t('rtTitle'))}">
+              <span class="cr-stack-imgs">${stackHtml}</span>
+              <span class="cr-stack-label">${esc(t('rtBtn'))} ${state.rtOpen ? '▴' : '▾'}</span>
+            </button>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="btn ghost" id="cr-btn-next" style="padding:4px 9px;font-size:11.5px">${esc(t('nextRound'))}</button>
-            <button class="btn ghost" id="cr-btn-autochat" style="padding:4px 9px;font-size:11.5px">${esc(t('autoChat'))}</button>
-            <button class="btn ghost" id="cr-btn-abort" style="padding:4px 9px;font-size:11.5px;color:var(--err)">${esc(t('pause'))}</button>
-            <button class="btn primary" id="cr-btn-sum" style="padding:4px 9px;font-size:11.5px">${esc(t('summarize'))}</button>
-            <button class="btn ghost" id="cr-btn-md" style="padding:4px 9px;font-size:11.5px">${esc(t('exportMd'))}</button>
+          <div class="cr-bar-actions">
+            <button class="cr-icon-btn" id="cr-btn-rules-menu" title="${esc(t('rulesBtn'))}">${esc(t('rulesBtn'))}<span class="cr-rules-sum">${esc(rulesSummary)}</span> ▾</button>
+            <button class="cr-icon-btn" id="cr-btn-filter-menu" title="${esc(t('filterTitle'))}">🔍 ${esc(t('filterBtn'))}</button>
+            <button class="cr-icon-btn primary" id="cr-btn-sum">${esc(t('summarize'))}</button>
+            <button class="cr-icon-btn" id="cr-btn-next">${esc(t('nextRound'))}</button>
+            <button class="cr-icon-btn" id="cr-btn-autochat">${esc(t('autoChat'))}</button>
+            <button class="cr-icon-btn danger" id="cr-btn-abort">${esc(t('pause'))}</button>
+            <button class="cr-icon-btn" id="cr-btn-md" title="${esc(t('exportMd'))}">📄 MD</button>
           </div>
-        </div>
-        <div class="cr-rules-bar" style="justify-content:space-between;gap:8px;flex-wrap:nowrap">
-          <div style="display:flex;gap:8px;align-items:center;min-width:0">
-            <div class="cr-rules-wrap">
-              <button type="button" class="btn ghost" id="cr-btn-rules-menu" style="padding:3px 9px;font-size:11.5px;white-space:nowrap">
-                ${esc(t('rulesBtn'))} <span style="opacity:.75;font-size:10.5px;margin-left:3px">${esc((rules.replyLength === 'short' ? t('lenShort') : (rules.replyLength === 'detailed' ? t('lenDetailed') : t('lenMedium'))))} · ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? esc(t('spkAll')) : esc(rules.speakersPerRound)} · ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? esc(t('pmCompanion')) : esc(t('pmImmersive'))}${rules.intimate ? ' · 🔒' : ''}</span> ▾
-              </button>
-              <div class="cr-rules-popover ${state.rulesMenuOpen ? 'open' : ''}" id="cr-rules-popover">
-                <div class="cr-rules-grid">
-                  <label title="${esc(t('ruleTips').blind)}"><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))} <span class="cr-tip-q" title="${esc(t('ruleTips').blind)}">?</span></label>
-                  <label title="${esc(t('ruleTips').auto)}"><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))} <span class="cr-tip-q" title="${esc(t('ruleTips').auto)}">?</span></label>
-                  <label title="${esc(t('ruleTips').anti)}"><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))} <span class="cr-tip-q" title="${esc(t('ruleTips').anti)}">?</span></label>
-                  <label title="${esc(t('ruleTips').follow)}"><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))} <span class="cr-tip-q" title="${esc(t('ruleTips').follow)}">?</span></label>
-                  <label title="${esc(t('ruleTips').pass)}"><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pass)}">?</span></label>
-                  <label title="${esc(t('ruleTips').intimate)}"><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').intimate)}">?</span></label>
-                </div>
-                <div class="cr-rules-selects">
-                  <div class="cr-rules-row" title="${esc(t('ruleTips').len)}">
-                    <span>${esc(t('lenLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').len)}">?</span></span>
-                    <select id="cr-rule-len" class="inp">
-                      <option value="short" ${(rules.replyLength || 'medium') === 'short' ? 'selected' : ''}>${esc(t('lenShort'))}</option>
-                      <option value="medium" ${(rules.replyLength || 'medium') === 'medium' ? 'selected' : ''}>${esc(t('lenMedium'))}</option>
-                      <option value="detailed" ${rules.replyLength === 'detailed' ? 'selected' : ''}>${esc(t('lenDetailed'))}</option>
-                    </select>
-                  </div>
-                  <div class="cr-rules-row" title="${esc(t('ruleTips').spk)}">
-                    <span>${esc(t('spkLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').spk)}">?</span></span>
-                    <select id="cr-rule-spk" class="inp">
-                      <option value="0" ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? 'selected' : ''}>${esc(t('spkAll'))}</option>
-                      <option value="3" ${Number(rules.speakersPerRound) === 3 ? 'selected' : ''}>${esc(t('spk3'))}</option>
-                      <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
-                    </select>
-                  </div>
-                  <div class="cr-rules-row" title="${esc(t('ruleTips').pmode)}">
-                    <span>${esc(t('personaModeLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pmode)}">?</span></span>
-                    <select id="cr-rule-pmode" class="inp">
-                      <option value="companion" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? 'selected' : ''}>${esc(t('pmCompanion'))}</option>
-                      <option value="immersive" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'immersive' ? 'selected' : ''}>${esc(t('pmImmersive'))}</option>
-                    </select>
-                  </div>
-                </div>
+          <div class="cr-rules-popover ${state.rulesMenuOpen ? 'open' : ''}" id="cr-rules-popover">
+            <div class="cr-rules-grid">
+              <label title="${esc(t('ruleTips').blind)}"><input type="checkbox" id="cr-rule-blind" ${rules.blindRound1 ? 'checked' : ''} /> ${esc(t('blind'))} <span class="cr-tip-q" title="${esc(t('ruleTips').blind)}">?</span></label>
+              <label title="${esc(t('ruleTips').auto)}"><input type="checkbox" id="cr-rule-auto" ${rules.autoCrossDiscuss ? 'checked' : ''} /> ${esc(t('autoDiscuss'))} <span class="cr-tip-q" title="${esc(t('ruleTips').auto)}">?</span></label>
+              <label title="${esc(t('ruleTips').anti)}"><input type="checkbox" id="cr-rule-anti" ${rules.antiSycophancy ? 'checked' : ''} /> ${esc(t('antiSyc'))} <span class="cr-tip-q" title="${esc(t('ruleTips').anti)}">?</span></label>
+              <label title="${esc(t('ruleTips').follow)}"><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))} <span class="cr-tip-q" title="${esc(t('ruleTips').follow)}">?</span></label>
+              <label title="${esc(t('ruleTips').pass)}"><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pass)}">?</span></label>
+              <label title="${esc(t('ruleTips').intimate)}"><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').intimate)}">?</span></label>
+            </div>
+            <div class="cr-rules-selects">
+              <div class="cr-rules-row" title="${esc(t('ruleTips').len)}">
+                <span>${esc(t('lenLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').len)}">?</span></span>
+                <select id="cr-rule-len" class="inp">
+                  <option value="short" ${(rules.replyLength || 'medium') === 'short' ? 'selected' : ''}>${esc(t('lenShort'))}</option>
+                  <option value="medium" ${(rules.replyLength || 'medium') === 'medium' ? 'selected' : ''}>${esc(t('lenMedium'))}</option>
+                  <option value="detailed" ${rules.replyLength === 'detailed' ? 'selected' : ''}>${esc(t('lenDetailed'))}</option>
+                </select>
+              </div>
+              <div class="cr-rules-row" title="${esc(t('ruleTips').spk)}">
+                <span>${esc(t('spkLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').spk)}">?</span></span>
+                <select id="cr-rule-spk" class="inp">
+                  <option value="0" ${(rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? 'selected' : ''}>${esc(t('spkAll'))}</option>
+                  <option value="3" ${Number(rules.speakersPerRound) === 3 ? 'selected' : ''}>${esc(t('spk3'))}</option>
+                  <option value="2" ${Number(rules.speakersPerRound) === 2 ? 'selected' : ''}>${esc(t('spk2'))}</option>
+                </select>
+              </div>
+              <div class="cr-rules-row" title="${esc(t('ruleTips').pmode)}">
+                <span>${esc(t('personaModeLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pmode)}">?</span></span>
+                <select id="cr-rule-pmode" class="inp">
+                  <option value="companion" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'companion' ? 'selected' : ''}>${esc(t('pmCompanion'))}</option>
+                  <option value="immersive" ${(rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion')) === 'immersive' ? 'selected' : ''}>${esc(t('pmImmersive'))}</option>
+                </select>
               </div>
             </div>
-            <input id="cr-msg-filter" value="${esc(state.msgFilterText || '')}" placeholder="${esc(t('filterPh'))}" class="inp" style="padding:2px 8px;font-size:11px;width:130px" />
-            <select id="cr-msg-fmem" class="inp" style="padding:2px 6px;font-size:11px">
+          </div>
+          <div class="cr-filter-popover ${state.filterMenuOpen ? 'open' : ''}" id="cr-filter-popover">
+            <input id="cr-msg-filter" value="${esc(state.msgFilterText || '')}" placeholder="${esc(t('filterPh'))}" class="inp" />
+            <select id="cr-msg-fmem" class="inp">
               <option value="">${esc(t('filterAll'))}</option>
               <option value="__USER__" ${state.msgFilterMember === '__USER__' ? 'selected' : ''}>${esc(state.userProfile?.name || '群主')}</option>
               ${(r.members || []).map(m => `<option value="${esc(m.memberId || m.id)}" ${state.msgFilterMember === (m.memberId || m.id) ? 'selected' : ''}>${esc(m.displayName || m.memberId)}</option>`).join('')}
             </select>
+            <div class="cr-budget-line">${budgetTxt}</div>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;font-size:11px;white-space:nowrap">
-            <span>💰 ${esc(t('budgetLabel'))}: <b>${Math.round(((r.state?.totalInputTokens || 0) + (r.state?.totalOutputTokens || 0)) / 100) / 10}k</b> / ${Number(rules.roomBudgetTokens ?? 60000) > 0 ? Math.round(Number(rules.roomBudgetTokens ?? 60000) / 1000) + 'k' : '∞'}</span>
-          </div>
+        </div>
+        <div class="cr-rt-drawer ${state.rtOpen ? 'open' : ''}" id="cr-rt-drawer">
+          <div class="cr-rt-mount" id="cr-roundtable-mount"></div>
+          <div class="cr-stance-wrap" id="cr-stance-mount"></div>
         </div>
         <div class="cr-status-strip ${state.statusText ? 'show' : ''}" id="cr-status-strip">
           <span class="cr-st-txt">${esc(state.statusText)}</span>
         </div>
         <div class="cr-messages" id="cr-messages">${msgHtml}</div>
-        <div class="cr-composer">
-          <div class="cr-at-popup" id="cr-at-popup"></div>
-          <div id="cr-reply-bar">${state.replyTo ? `<div class="cr-reply-bar"><span>↩ ${esc(state.replyTo.senderName || '')}: ${esc(String(state.replyTo.content || '').slice(0, 60))}</span><button type="button" class="cr-mini-btn" id="cr-btn-clear-reply">✕</button></div>` : ''}</div>
-          <div class="cr-mentions-row"><span>${esc(t('mentionHint'))}</span>${mentionChips}</div>
-          <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => (a.type === 'image' && a.dataUrl)
-            ? `<span class="cr-att-chip cr-att-chip-img"><img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span><button type="button" data-cr-rm-att="${i}">✕</button></span>`
-            : `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
-          <div class="cr-compose-row">
-            <input type="file" id="cr-file-inp" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.js,.mjs,.ts,.py,.css,.html,.xml,.yaml,.yml,.log,.csv" style="display:none" />
-            <button type="button" class="btn ghost" id="cr-btn-attach" title="附加图片/文本/代码文件（也支持直接 Ctrl+V 粘贴截图）" style="height:40px;padding:0 10px">📎/🖼️</button>
-            <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
-            <button class="btn primary" id="cr-btn-send" style="height:40px;padding:0 14px">${esc(t('send'))}</button>
+        <div class="cr-composer-wrap">
+          <div class="cr-composer">
+            <div class="cr-at-popup" id="cr-at-popup"></div>
+            <div id="cr-reply-bar">${state.replyTo ? `<div class="cr-reply-bar"><span>↩ ${esc(state.replyTo.senderName || '')}: ${esc(String(state.replyTo.content || '').slice(0, 60))}</span><button type="button" class="cr-mini-btn" id="cr-btn-clear-reply">✕</button></div>` : ''}</div>
+            <div class="cr-mentions-row"><span class="cr-mention-hint">${esc(t('mentionHint'))}</span>${mentionChips}</div>
+            <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => (a.type === 'image' && a.dataUrl)
+              ? `<span class="cr-att-chip cr-att-chip-img"><img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span><button type="button" data-cr-rm-att="${i}">✕</button></span>`
+              : `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
+            <div class="cr-compose-row">
+              <input type="file" id="cr-file-inp" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.js,.mjs,.ts,.py,.css,.html,.xml,.yaml,.yml,.log,.csv" style="display:none" />
+              <button type="button" class="btn ghost" id="cr-btn-attach" title="附加图片/文本/代码文件（也支持直接 Ctrl+V 粘贴截图）" style="height:40px;padding:0 10px">📎/🖼️</button>
+              <textarea id="cr-input" placeholder="${esc(t('placeholder'))}"></textarea>
+              <button class="btn primary" id="cr-btn-send" style="height:40px;padding:0 14px">${esc(t('send'))}</button>
+            </div>
           </div>
         </div>
       `;
@@ -930,14 +1053,17 @@
 
       if (state.rightTab === 'members') {
         const memHtml = (r.members || []).map((m, idx) => {
+          const mid = m.memberId || m.id;
           const curVal = m.modelBinding?.providerId && m.modelBinding?.model ? `${m.modelBinding.providerId}::${m.modelBinding.model}` : '';
           const pObj = state.personas.find(x => x.id === m.personaId);
+          const col = m.color || pObj?.color || pickColor(m.displayName || mid);
           const avHtml = renderAvatarHtml({
             avatarUrl: m.avatarUrl || '',
             avatar: m.avatar || pObj?.avatar || '',
-            name: m.displayName || m.memberId,
-            color: m.color || pObj?.color || pickColor(m.displayName || m.memberId),
-            size: 'sm'
+            name: m.displayName || mid,
+            color: col,
+            personaId: m.personaId || pObj?.id || '',
+            member: m
           });
           const hKey = `${m.modelBinding?.providerId || ''}::${m.modelBinding?.model || ''}`;
           const hInfo = state.modelHealth?.[hKey];
@@ -945,32 +1071,47 @@
           const hTitle = hInfo?.status === 'online'
             ? `在线 (${hInfo.latencyMs || 0}ms)`
             : (hInfo?.status === 'offline' ? `离线: ${hInfo.error || '连接失败'}` : '未检测（点击「检测在线」或发消息自动更新）');
+          const pLabel = pObj ? loc(pObj.name) : (m.expertSnapshot?.domain || (isEn() ? 'HaGemi' : '哈基米'));
+          const mLabel = m.modelBinding?.model || t('noModel');
+          const expanded = !!state.expandedMembers[mid || String(idx)];
           return `
-            <div class="cr-member-card ${m.muted ? 'muted' : ''}">
+            <div class="cr-member-card ${m.muted ? 'muted' : ''} ${expanded ? 'expanded' : ''}" style="--role-col:${esc(col)}">
               <div class="cr-member-top">
-                <div style="display:flex;align-items:center;gap:6px;min-width:0">
-                  ${avHtml}
-                  <span class="cr-online-dot ${hCls}" title="${esc(hTitle)}"></span>
-                  <b style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.displayName || m.memberId)}</b>
-                  ${m.slot ? `<span class="tag ice" style="font-size:9.5px;padding:1px 5px">${esc(m.slot)}</span>` : ''}
+                ${avHtml}
+                <div class="cr-mc-info">
+                  <div class="cr-mc-name">
+                    <span>${esc(m.displayName || mid)}</span>
+                    <span class="cr-online-dot ${hCls}" title="${esc(hTitle)}"></span>
+                    ${m.slot ? `<span class="cr-role-pill" style="--role-col:${esc(col)}">${esc(m.slot)}</span>` : ''}
+                  </div>
+                  <div class="cr-mc-sub" title="${esc(`${pLabel} · ${mLabel}`)}">${esc(pLabel)} · ${esc(mLabel)}</div>
                 </div>
-                <div style="display:flex;gap:4px">
-                  <button class="cr-mini-btn" data-cr-mute="${idx}">${m.muted ? '🔇' : '🔊'}</button>
-                  <button class="cr-mini-btn" data-cr-rm-mem="${idx}">✕</button>
+                <div class="cr-mc-actions">
+                  <button class="cr-mini-btn" data-cr-mute="${idx}" title="${m.muted ? 'Unmute' : 'Mute'}">${m.muted ? '🔇' : '🔊'}</button>
+                  <button class="cr-mini-btn" data-cr-mem-toggle="${idx}" title="${esc(t('memberCfg'))}" aria-expanded="${expanded ? 'true' : 'false'}">⚙️</button>
                 </div>
               </div>
-              <div class="cr-member-grid">
-                <select data-cr-mem-persona="${idx}">
-                  <option value="">(无独立人格)</option>
-                  ${state.personas.map(p => `<option value="${esc(p.id)}" ${m.personaId === p.id ? 'selected' : ''}>${esc((p.avatar || '') + ' ' + loc(p.name))}</option>`).join('')}
-                </select>
-                <select data-cr-mem-model="${idx}">
-                  <option value="">(默认模型)</option>
-                  ${modelOpts.map(o => {
-                    const v = `${o.providerId}::${o.model}`;
-                    return `<option value="${esc(v)}" ${v === curVal ? 'selected' : ''}>${esc(o.label)}</option>`;
-                  }).join('')}
-                </select>
+              <div class="cr-mem-drawer">
+                <div class="cr-mem-field">
+                  <label>${esc(t('personaLabel'))}</label>
+                  <select data-cr-mem-persona="${idx}">
+                    <option value="">${isEn() ? '(No persona)' : '(无独立人格)'}</option>
+                    ${state.personas.map(p => `<option value="${esc(p.id)}" ${m.personaId === p.id ? 'selected' : ''}>${esc((p.avatar || '') + ' ' + loc(p.name))}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="cr-mem-field">
+                  <label>${esc(t('modelLabel'))}</label>
+                  <select data-cr-mem-model="${idx}">
+                    <option value="">${isEn() ? '(Default model)' : '(默认模型)'}</option>
+                    ${modelOpts.map(o => {
+                      const v = `${o.providerId}::${o.model}`;
+                      return `<option value="${esc(v)}" ${v === curVal ? 'selected' : ''}>${esc(o.label)}</option>`;
+                    }).join('')}
+                  </select>
+                </div>
+                <div class="cr-mem-field" style="grid-column:1/-1;display:flex;justify-content:flex-end">
+                  <button class="cr-mini-btn" data-cr-rm-mem="${idx}">✕ ${isEn() ? 'Remove from room' : '移出房间'}</button>
+                </div>
               </div>
             </div>
           `;
@@ -991,28 +1132,44 @@
             </div>
           </div>
         ` : '';
-        const hp = state.hostProfile || { name: '主脑 Gemini', avatar: '🧠', color: '#6366f1', personaId: '' };
+        const hp = state.hostProfile || { name: '主脑 Gemini', avatar: '🧠', avatarUrl: '', color: '#6366f1', personaId: '' };
+        const userAv = state.userProfile?.avatarUrl || '';
+        const hostAv = hp.avatarUrl || '';
         const myProfBox = `
-          <div class="cr-member-card" style="margin-bottom:8px">
-            <b style="font-size:12px">${esc(t('myProfile'))}</b>
-            <div style="display:flex;gap:4px">
-              <input id="cr-u-avatar" value="${esc(state.userProfile?.avatar || '😎')}" placeholder="${esc(t('myAvatarPh'))}" style="width:52px;text-align:center" />
-              <input id="cr-u-name" value="${esc(state.userProfile?.name || '群主')}" placeholder="${esc(t('myNamePh'))}" />
+          <div class="cr-member-card" style="margin-bottom:8px;--role-col:#6366f1">
+            <div class="cr-mp-head">
+              <div id="cr-u-av-preview">${renderAvatarHtml({ avatarUrl: userAv, avatar: state.userProfile?.avatar || '😎', name: state.userProfile?.name || '群主', color: '#6366f1', isSelf: true })}</div>
+              <div class="cr-mp-title">${esc(t('myProfile'))}</div>
+            </div>
+            <div class="cr-mp-actions">
+              <input id="cr-u-avatar" value="${esc(state.userProfile?.avatar || '😎')}" placeholder="${esc(t('myAvatarPh'))}" style="width:52px;text-align:center;flex:0 0 52px" />
+              <input id="cr-u-name" value="${esc(state.userProfile?.name || '群主')}" placeholder="${esc(t('myNamePh'))}" style="flex:1;min-width:0" />
+              <button type="button" class="cr-mini-btn" data-cr-av-toggle="user">🖼️ ${esc(t('pickAvatar'))}</button>
+              <button type="button" class="cr-mini-btn" data-cr-av-clear="user">${esc(t('clearAvatar'))}</button>
             </div>
             <input id="cr-u-bio" value="${esc(state.userProfile?.bio || '')}" placeholder="${esc(t('myBioPh'))}" />
+            <input type="hidden" id="cr-u-avatar-url" value="${esc(userAv)}" />
+            <div class="cr-av-picker" id="cr-u-av-picker" data-cr-av-picker="user"></div>
             <button class="btn ghost" id="cr-btn-save-profile" style="font-size:11px;padding:3px 8px">${esc(t('save'))}</button>
           </div>
-          <div class="cr-member-card" style="margin-bottom:8px">
-            <b style="font-size:12px">${esc(t('hostProfile'))}</b>
+          <div class="cr-member-card" style="margin-bottom:8px;--role-col:${esc(hp.color || '#6366f1')}">
+            <div class="cr-mp-head">
+              <div id="cr-h-av-preview">${renderAvatarHtml({ avatarUrl: hostAv, avatar: hp.avatar || '🧠', name: hp.name || '主脑 Gemini', color: hp.color || '#6366f1', personaId: hp.personaId || '' })}</div>
+              <div class="cr-mp-title">${esc(t('hostProfile'))}</div>
+            </div>
             <select id="cr-h-persona" style="font-size:11px">
               <option value="">${esc(t('hostPersonaPh'))}</option>
               ${state.personas.map(p => `<option value="${esc(p.id)}" ${hp.personaId === p.id ? 'selected' : ''}>${esc((p.avatar || '🎭') + ' ' + loc(p.name))}</option>`).join('')}
             </select>
-            <div style="display:flex;gap:4px">
-              <input id="cr-h-avatar" value="${esc(hp.avatar || '🧠')}" style="width:48px;text-align:center" />
-              <input id="cr-h-name" value="${esc(hp.name || '主脑 Gemini')}" placeholder="${esc(t('hostNamePh'))}" />
-              <input id="cr-h-color" type="color" value="${esc(hp.color || '#6366f1')}" style="width:36px;padding:1px" />
+            <div class="cr-mp-actions">
+              <input id="cr-h-avatar" value="${esc(hp.avatar || '🧠')}" style="width:48px;text-align:center;flex:0 0 48px" />
+              <input id="cr-h-name" value="${esc(hp.name || '主脑 Gemini')}" placeholder="${esc(t('hostNamePh'))}" style="flex:1;min-width:0" />
+              <input id="cr-h-color" type="color" value="${esc(hp.color || '#6366f1')}" style="width:36px;padding:1px;flex:0 0 36px" />
+              <button type="button" class="cr-mini-btn" data-cr-av-toggle="host">🖼️ ${esc(t('pickAvatar'))}</button>
+              <button type="button" class="cr-mini-btn" data-cr-av-clear="host">${esc(t('clearAvatar'))}</button>
             </div>
+            <input type="hidden" id="cr-h-avatar-url" value="${esc(hostAv)}" />
+            <div class="cr-av-picker" id="cr-h-av-picker" data-cr-av-picker="host"></div>
             <button class="btn ghost" id="cr-btn-save-host" style="font-size:11px;padding:3px 8px">${esc(t('save'))}</button>
           </div>
         `;
@@ -1134,22 +1291,41 @@
           `;
         }
       } else {
-        const pList = state.personas.map(p => `
-          <div class="cr-member-card">
+        const pList = state.personas.map(p => {
+          const col = p.color || pickColor(p.id);
+          const av = renderAvatarHtml({ avatarUrl: p.avatarUrl || '', personaId: p.id, avatar: p.avatar || '🎭', name: loc(p.name), color: col, size: 'sm' });
+          return `
+          <div class="cr-member-card" style="--role-col:${esc(col)}">
             <div class="cr-member-top">
-              <b style="font-size:12px">${esc((p.avatar || '🎭') + ' ' + loc(p.name))}</b>
-              ${!p.builtin ? `<button class="cr-mini-btn" data-cr-del-persona="${esc(p.id)}">✕</button>` : '<span class="tag ice" style="font-size:10px">内置</span>'}
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
+                <div data-cr-persona-av-preview="${esc(p.id)}">${av}</div>
+                <div class="cr-mc-info">
+                  <div class="cr-mc-name"><span>${esc(loc(p.name))}</span></div>
+                  <div class="cr-mc-sub">${esc(loc(p.tagline))}</div>
+                </div>
+              </div>
+              ${!p.builtin
+                ? `<div class="cr-mc-actions"><button class="cr-mini-btn" data-cr-persona-av-toggle="${esc(p.id)}" title="${esc(t('pickAvatar'))}">🖼️</button><button class="cr-mini-btn" data-cr-del-persona="${esc(p.id)}">✕</button></div>`
+                : `<span class="tag ice" style="font-size:10px">${isEn() ? 'Built-in' : '内置'}</span>`}
             </div>
-            <div style="font-size:11px;color:var(--sub)">${esc(loc(p.tagline))}</div>
+            ${!p.builtin ? `<div class="cr-av-picker" data-cr-persona-av-picker="${esc(p.id)}"></div>` : ''}
           </div>
-        `).join('');
+        `;
+        }).join('');
         rightHtml = `
-          <div class="cr-member-card" style="margin-bottom:8px">
-            <b style="font-size:12px">${esc(t('createPersona'))}（最高 8,000 字）</b>
-            <div style="display:flex;gap:4px">
-              <input id="cr-p-avatar" placeholder="🎭" style="width:46px;text-align:center" />
-              <input id="cr-p-name" placeholder="${esc(t('pName'))}" />
+          <div class="cr-member-card" style="margin-bottom:8px;--role-col:#8b5cf6">
+            <div class="cr-mp-head">
+              <div id="cr-p-av-preview">${renderAvatarHtml({ avatarUrl: '', personaId: '', avatar: '🎭', name: t('createPersona'), color: '#8b5cf6' })}</div>
+              <div class="cr-mp-title">${esc(t('createPersona'))}（${isEn() ? 'max 8,000 chars' : '最高 8,000 字'}）</div>
             </div>
+            <div class="cr-mp-actions">
+              <input id="cr-p-avatar" placeholder="🎭" style="width:46px;text-align:center;flex:0 0 46px" />
+              <input id="cr-p-name" placeholder="${esc(t('pName'))}" style="flex:1;min-width:0" />
+              <button type="button" class="cr-mini-btn" data-cr-av-toggle="persona">🖼️ ${esc(t('pickAvatar'))}</button>
+              <button type="button" class="cr-mini-btn" data-cr-av-clear="persona">${esc(t('clearAvatar'))}</button>
+            </div>
+            <input type="hidden" id="cr-p-avatar-url" value="" />
+            <div class="cr-av-picker" id="cr-p-av-picker" data-cr-av-picker="persona"></div>
             <input id="cr-p-tag" placeholder="${esc(t('pTag'))}" />
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
               <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="cr-p-mem" checked /> 🧠 ${esc(t('memEnable'))}</label>
@@ -1298,29 +1474,37 @@
     root.querySelector('#cr-h-persona')?.addEventListener('change', (e) => {
       const pid = e.target.value || '';
       const pObj = state.personas.find(x => x.id === pid);
+      const avEl = root.querySelector('#cr-h-avatar');
+      const nmEl = root.querySelector('#cr-h-name');
+      const clEl = root.querySelector('#cr-h-color');
+      const urlEl = root.querySelector('#cr-h-avatar-url');
       if (pObj) {
-        const avEl = root.querySelector('#cr-h-avatar');
-        const nmEl = root.querySelector('#cr-h-name');
-        const clEl = root.querySelector('#cr-h-color');
         if (avEl) avEl.value = pObj.avatar || '🎭';
         if (nmEl) nmEl.value = loc(pObj.name) || '主脑 Gemini';
         if (clEl && pObj.color) clEl.value = pObj.color;
+        if (urlEl) urlEl.value = pObj.avatarUrl || '';
       } else {
-        const avEl = root.querySelector('#cr-h-avatar');
-        const nmEl = root.querySelector('#cr-h-name');
-        const clEl = root.querySelector('#cr-h-color');
         if (avEl) avEl.value = '🧠';
         if (nmEl) nmEl.value = '主脑 Gemini';
         if (clEl) clEl.value = '#6366f1';
+        if (urlEl) urlEl.value = '';
       }
+      updateAvatarPreview(root.querySelector('#cr-h-av-preview'), {
+        avatarUrl: urlEl?.value || '',
+        avatar: avEl?.value?.trim() || '🧠',
+        name: nmEl?.value?.trim() || '主脑 Gemini',
+        color: clEl?.value || '#6366f1',
+        personaId: pid
+      });
     });
     root.querySelector('#cr-btn-save-host')?.addEventListener('click', async () => {
       const personaId = root.querySelector('#cr-h-persona')?.value || '';
       const avatar = root.querySelector('#cr-h-avatar')?.value?.trim() || '🧠';
+      const avatarUrl = root.querySelector('#cr-h-avatar-url')?.value || '';
       const name = root.querySelector('#cr-h-name')?.value?.trim() || '主脑 Gemini';
       const color = root.querySelector('#cr-h-color')?.value?.trim() || '#6366f1';
       try {
-        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, name, color }) });
+        const res = await api('/api/chatrooms/host-profile', { method: 'PUT', body: JSON.stringify({ personaId, avatar, avatarUrl, name, color }) });
         state.hostProfile = res.hostProfile;
         notify(isEn() ? 'Host bubble identity saved' : `已更新主脑气泡身份「${avatar} ${name}」`);
         render();
@@ -1388,6 +1572,120 @@
     root.querySelector('#cr-btn-abort')?.addEventListener('click', abortCurrent);
     root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
     root.querySelector('#cr-btn-md')?.addEventListener('click', exportMd);
+    root.querySelector('#cr-btn-rt-toggle')?.addEventListener('click', () => {
+      state.rtOpen = !state.rtOpen;
+      const drawer = root.querySelector('#cr-rt-drawer');
+      if (drawer) drawer.classList.toggle('open', state.rtOpen);
+      const btn = root.querySelector('#cr-btn-rt-toggle');
+      if (btn) {
+        btn.classList.toggle('open', state.rtOpen);
+        const lbl = btn.querySelector('.cr-stack-label');
+        if (lbl) lbl.textContent = `${t('rtBtn')} ${state.rtOpen ? '▴' : '▾'}`;
+      }
+      if (state.rtOpen) {
+        state.rulesMenuOpen = false;
+        state.filterMenuOpen = false;
+        root.querySelector('#cr-rules-popover')?.classList.remove('open');
+        root.querySelector('#cr-filter-popover')?.classList.remove('open');
+        const mount = root.querySelector('#cr-roundtable-mount');
+        if (mount && !mount.innerHTML.trim()) {
+          window.HagemiApp?.emit('chatroom:rendered', { root: state.root, room: state.room, messages: state.messages, personas: state.personas, rightTab: state.rightTab, isEn: isEn() });
+        }
+      }
+    });
+    root.querySelector('#cr-btn-filter-menu')?.addEventListener('click', () => {
+      state.filterMenuOpen = !state.filterMenuOpen;
+      root.querySelector('#cr-filter-popover')?.classList.toggle('open', state.filterMenuOpen);
+      if (state.filterMenuOpen) {
+        state.rulesMenuOpen = false;
+        root.querySelector('#cr-rules-popover')?.classList.remove('open');
+      }
+    });
+    root.querySelectorAll('[data-cr-av-toggle]').forEach(btn => btn.addEventListener('click', () => {
+      const target = btn.dataset.crAvToggle || '';
+      const panel = root.querySelector(`[data-cr-av-picker="${target}"]`);
+      if (!panel) return;
+      const willOpen = !panel.classList.contains('open');
+      root.querySelectorAll('.cr-av-picker.open').forEach(p => { if (p !== panel) p.classList.remove('open'); });
+      panel.classList.toggle('open', willOpen);
+      if (!willOpen) return;
+      const q = (sel) => root.querySelector(sel);
+      if (target === 'user') {
+        renderAvatarPicker(panel, q('#cr-u-avatar-url')?.value || '', (url) => {
+          const hidden = q('#cr-u-avatar-url'); if (hidden) hidden.value = url;
+          updateAvatarPreview(q('#cr-u-av-preview'), {
+            avatarUrl: url, avatar: q('#cr-u-avatar')?.value?.trim() || '😎',
+            name: q('#cr-u-name')?.value?.trim() || state.userProfile?.name || '群主',
+            color: '#6366f1', isSelf: true
+          });
+        });
+      } else if (target === 'host') {
+        renderAvatarPicker(panel, q('#cr-h-avatar-url')?.value || '', (url) => {
+          const hidden = q('#cr-h-avatar-url'); if (hidden) hidden.value = url;
+          updateAvatarPreview(q('#cr-h-av-preview'), {
+            avatarUrl: url, avatar: q('#cr-h-avatar')?.value?.trim() || '🧠',
+            name: q('#cr-h-name')?.value?.trim() || '主脑 Gemini',
+            color: q('#cr-h-color')?.value || '#6366f1',
+            personaId: q('#cr-h-persona')?.value || ''
+          });
+        });
+      } else if (target === 'persona') {
+        renderAvatarPicker(panel, q('#cr-p-avatar-url')?.value || '', (url) => {
+          const hidden = q('#cr-p-avatar-url'); if (hidden) hidden.value = url;
+          updateAvatarPreview(q('#cr-p-av-preview'), {
+            avatarUrl: url, avatar: q('#cr-p-avatar')?.value?.trim() || '🎭',
+            name: q('#cr-p-name')?.value?.trim() || t('createPersona'), color: '#8b5cf6'
+          });
+        });
+      }
+    }));
+    root.querySelectorAll('[data-cr-av-clear]').forEach(btn => btn.addEventListener('click', () => {
+      const target = btn.dataset.crAvClear || '';
+      const q = (sel) => root.querySelector(sel);
+      if (target === 'user') {
+        const hidden = q('#cr-u-avatar-url'); if (hidden) hidden.value = '';
+        updateAvatarPreview(q('#cr-u-av-preview'), { avatarUrl: '', avatar: q('#cr-u-avatar')?.value?.trim() || '😎', name: q('#cr-u-name')?.value?.trim() || state.userProfile?.name || '群主', color: '#6366f1', isSelf: true });
+      } else if (target === 'host') {
+        const hidden = q('#cr-h-avatar-url'); if (hidden) hidden.value = '';
+        updateAvatarPreview(q('#cr-h-av-preview'), { avatarUrl: '', avatar: q('#cr-h-avatar')?.value?.trim() || '🧠', name: q('#cr-h-name')?.value?.trim() || '主脑 Gemini', color: q('#cr-h-color')?.value || '#6366f1', personaId: q('#cr-h-persona')?.value || '' });
+      } else if (target === 'persona') {
+        const hidden = q('#cr-p-avatar-url'); if (hidden) hidden.value = '';
+        updateAvatarPreview(q('#cr-p-av-preview'), { avatarUrl: '', avatar: q('#cr-p-avatar')?.value?.trim() || '🎭', name: q('#cr-p-name')?.value?.trim() || t('createPersona'), color: '#8b5cf6' });
+      }
+    }));
+    root.querySelectorAll('[data-cr-persona-av-toggle]').forEach(btn => btn.addEventListener('click', () => {
+      const pid = btn.dataset.crPersonaAvToggle || '';
+      const p = state.personas.find(x => x.id === pid);
+      const panel = root.querySelector(`[data-cr-persona-av-picker="${pid}"]`);
+      if (!p || p.builtin || !panel) return;
+      const willOpen = !panel.classList.contains('open');
+      root.querySelectorAll('.cr-av-picker.open').forEach(x => { if (x !== panel) x.classList.remove('open'); });
+      panel.classList.toggle('open', willOpen);
+      if (!willOpen) return;
+      renderAvatarPicker(panel, p.avatarUrl || '', async (url) => {
+        try {
+          const res = await api('/api/chatrooms/personas', {
+            method: 'POST',
+            body: JSON.stringify({ id: p.id, avatar: p.avatar, avatarUrl: url, name: p.name, tagline: p.tagline, prompt: p.prompt, traits: p.traits, temperature: p.temperature, memoryEnabled: p.memoryEnabled })
+          });
+          p.avatarUrl = url;
+          if (res?.persona) Object.assign(p, res.persona);
+          const prev = root.querySelector(`[data-cr-persona-av-preview="${pid}"]`);
+          updateAvatarPreview(prev, { avatarUrl: url, personaId: p.id, avatar: p.avatar || '🎭', name: loc(p.name), color: p.color || pickColor(p.id), size: 'sm' });
+          notify(isEn() ? 'Persona avatar updated' : '已更新人格立绘');
+        } catch (e) { notify(e.message, 'err'); }
+      });
+    }));
+    root.querySelectorAll('[data-cr-mem-toggle]').forEach(btn => btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.crMemToggle);
+      const m = (state.room?.members || [])[idx];
+      if (!m) return;
+      const key = m.memberId || m.id || String(idx);
+      state.expandedMembers[key] = !state.expandedMembers[key];
+      const card = btn.closest('.cr-member-card');
+      if (card) card.classList.toggle('expanded', !!state.expandedMembers[key]);
+      btn.setAttribute('aria-expanded', state.expandedMembers[key] ? 'true' : 'false');
+    }));
     root.querySelector('#cr-mode-sel')?.addEventListener('change', (e) => saveRoomPatch({ mode: e.target.value }).catch(err => notify(err.message, 'err')));
     ['blind', 'auto', 'anti', 'follow', 'pass'].forEach(k => {
       const map = { blind: 'blindRound1', auto: 'autoCrossDiscuss', anti: 'antiSycophancy', follow: 'followUpMentions', pass: 'allowPass' };
@@ -1410,9 +1708,10 @@
     root.querySelector('#cr-btn-save-profile')?.addEventListener('click', async () => {
       const name = root.querySelector('#cr-u-name')?.value?.trim() || '群主';
       const avatar = root.querySelector('#cr-u-avatar')?.value?.trim() || '😎';
+      const avatarUrl = root.querySelector('#cr-u-avatar-url')?.value || '';
       const bio = root.querySelector('#cr-u-bio')?.value?.trim() || '';
       try {
-        const res = await api('/api/chatrooms/user-profile', { method: 'PUT', body: JSON.stringify({ name, avatar, bio }) });
+        const res = await api('/api/chatrooms/user-profile', { method: 'PUT', body: JSON.stringify({ name, avatar, avatarUrl, bio }) });
         state.userProfile = res.userProfile;
         notify(isEn() ? 'Identity saved' : `已保存你的身份「${name}」`);
         render();
@@ -1514,6 +1813,7 @@
       if (!ex || !state.room) return;
       const members = [...(state.room.members || [])];
       const mid = 'm_' + Date.now().toString(36);
+      const exAv = ex.avatarUrl || (typeof ex.avatar === 'string' && /^(\/|https?:|data:)/.test(ex.avatar) ? ex.avatar : '');
       members.push({
         id: mid,
         memberId: mid,
@@ -1522,7 +1822,7 @@
         expertSnapshot: { name: ex.name || ex.title || '', domain: ex.division || ex.domain || '', description: ex.description || '' },
         personaId: null,
         avatar: '🎓',
-        avatarUrl: '',
+        avatarUrl: exAv,
         color: pickColor(ex.name || mid),
         role: 'member',
         muted: false
@@ -1605,7 +1905,7 @@
       const members = [...(state.room?.members || [])];
       const n = members.length + 1;
       const p = state.personas[n % state.personas.length];
-      members.push({ memberId: 'm_' + Date.now().toString(36), displayName: loc(p?.name) || ('哈基米 ' + n), role: 'member', personaId: p?.id || null, muted: false });
+      members.push({ memberId: 'm_' + Date.now().toString(36), displayName: loc(p?.name) || ('哈基米 ' + n), role: 'member', personaId: p?.id || null, avatar: p?.avatar || '', avatarUrl: p?.avatarUrl || '', color: p?.color || pickColor(p?.id || String(n)), muted: false });
       await saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
     });
     root.querySelectorAll('[data-cr-mute]').forEach(b => b.addEventListener('click', () => {
@@ -1622,7 +1922,8 @@
     root.querySelectorAll('[data-cr-mem-persona]').forEach(sel => sel.addEventListener('change', () => {
       const members = [...(state.room?.members || [])];
       const idx = Number(sel.dataset.crMemPersona);
-      if (members[idx]) members[idx] = { ...members[idx], personaId: sel.value || null };
+      const pObj = state.personas.find(x => x.id === sel.value);
+      if (members[idx]) members[idx] = { ...members[idx], personaId: sel.value || null, avatarUrl: '', avatar: pObj?.avatar || members[idx].avatar || '', color: pObj?.color || members[idx].color };
       saveRoomPatch({ members }).catch(e => notify(e.message, 'err'));
     }));
     root.querySelectorAll('[data-cr-mem-model]').forEach(sel => sel.addEventListener('change', () => {
@@ -1643,12 +1944,13 @@
     });
     root.querySelector('#cr-btn-save-persona')?.addEventListener('click', async () => {
       const avatar = root.querySelector('#cr-p-avatar')?.value?.trim() || '🎭';
+      const avatarUrl = root.querySelector('#cr-p-avatar-url')?.value || '';
       const name = root.querySelector('#cr-p-name')?.value?.trim();
       const tagline = root.querySelector('#cr-p-tag')?.value?.trim();
       const prompt = root.querySelector('#cr-p-prompt')?.value?.trim();
       const memoryEnabled = root.querySelector('#cr-p-mem')?.checked !== false;
       if (!name || !prompt) return notify(isEn() ? 'Name and prompt required' : '请填写人格名称与行为指令', 'err');
-      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ avatar, name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt, memoryEnabled }) });
+      await api('/api/chatrooms/personas', { method: 'POST', body: JSON.stringify({ avatar, avatarUrl, name: { zh: name, en: name }, tagline: { zh: tagline, en: tagline }, prompt, memoryEnabled }) });
       await loadOverview();
       notify(isEn() ? 'Persona saved' : '自定义人格卡已保存');
     });
@@ -1701,13 +2003,22 @@
       const target = e.target;
       if (target.closest('#cr-btn-rules-menu')) {
         state.rulesMenuOpen = !state.rulesMenuOpen;
+        if (state.rulesMenuOpen) {
+          state.filterMenuOpen = false;
+          state.root.querySelector('#cr-filter-popover')?.classList.remove('open');
+        }
         const pop = state.root.querySelector('#cr-rules-popover');
         if (pop) pop.classList.toggle('open', state.rulesMenuOpen);
         return;
       }
-      if (state.rulesMenuOpen && !target.closest('.cr-rules-wrap')) {
+      if (state.rulesMenuOpen && !target.closest('#cr-rules-popover') && !target.closest('#cr-btn-rules-menu')) {
         state.rulesMenuOpen = false;
         const pop = state.root.querySelector('#cr-rules-popover');
+        if (pop) pop.classList.remove('open');
+      }
+      if (state.filterMenuOpen && !target.closest('#cr-filter-popover') && !target.closest('#cr-btn-filter-menu')) {
+        state.filterMenuOpen = false;
+        const pop = state.root.querySelector('#cr-filter-popover');
         if (pop) pop.classList.remove('open');
       }
       const roomItem = target.closest('[data-cr-room]');

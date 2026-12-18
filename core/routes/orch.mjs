@@ -1,7 +1,98 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.5): /api/orch*
-import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordExternalUsage } from '../usage-recorder.mjs';
+
+function mainUsagePaths(dataDir) {
+  const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
+  return {
+    dir,
+    flag: join(dir, 'main-session-usage.json'),
+    log: join(dir, 'main-session-usage.jsonl'),
+  };
+}
+function readMainUsageEnabled(dataDir) {
+  try {
+    const { flag } = mainUsagePaths(dataDir);
+    if (!existsSync(flag)) return true;
+    const parsed = JSON.parse(String(readFileSync(flag, 'utf8')).replace(/^\uFEFF/, ''));
+    if (parsed && typeof parsed === 'object' && typeof parsed.enabled === 'boolean') return parsed.enabled;
+    return true;
+  } catch { return true; }
+}
+function writeMainUsageEnabled(dataDir, enabled) {
+  const { dir, flag } = mainUsagePaths(dataDir);
+  try { mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+  const payload = { enabled: !!enabled, updatedAt: new Date().toISOString() };
+  writeFileSync(flag, JSON.stringify(payload, null, 2), 'utf8');
+  return payload;
+}
+const __mainUsageLogCache = { path: '', offset: 0, entries: [], pending: '' };
+function readMainSessionTimeline(dataDir, maxEntries = 5000) {
+  const { log } = mainUsagePaths(dataDir);
+  const cache = __mainUsageLogCache;
+  if (!existsSync(log)) {
+    if (cache.path === log) { cache.offset = 0; cache.entries = []; cache.pending = ''; }
+    return [];
+  }
+  let st;
+  try { st = statSync(log); } catch { return cache.path === log ? cache.entries : []; }
+  if (cache.path !== log || st.size < cache.offset) {
+    cache.path = log; cache.offset = 0; cache.entries = []; cache.pending = '';
+  }
+  if (st.size > cache.offset) {
+    try {
+      const buf = Buffer.alloc(st.size - cache.offset);
+      const fd = openSync(log, 'r');
+      try { readSync(fd, buf, 0, buf.length, cache.offset); } finally { closeSync(fd); }
+      cache.offset = st.size;
+      const chunk = cache.pending + buf.toString('utf8');
+      const lines = chunk.split(/\r?\n/);
+      cache.pending = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        try {
+          const e = JSON.parse(line);
+          if (!e || typeof e !== 'object') continue;
+          const ts = Number(e.ts || e.timestamp || 0);
+          if (!(ts > 0)) continue;
+          const pTok = Math.max(0, Math.floor(Number(e.promptTokens ?? e.inputTokens ?? 0) || 0));
+          const cTok = Math.max(0, Math.floor(Number(e.completionTokens ?? e.outputTokens ?? 0) || 0));
+          const cachedTok = Math.min(pTok, Math.max(0, Math.floor(Number(e.cachedTokens || 0) || 0)));
+          const totalTok = Math.max(0, Math.floor(Number(e.totalTokens || (pTok + cTok)) || 0));
+          const outcome = String(e.outcome || '');
+          cache.entries.push({
+            ts,
+            ok: outcome === 'succeeded' || e.ok === true,
+            source: 'main-session-external',
+            mainSession: true,
+            providerId: String(e.provider || 'external'),
+            model: String(e.model || 'unknown'),
+            promptTokens: pTok,
+            totalTokens: totalTok,
+            cachedTokens: cachedTok,
+            durationMs: Math.max(0, Math.floor(Number(e.latencyMs || 0) || 0)),
+            savedMainTokens: 0,
+          });
+        } catch { /* skip malformed line */ }
+      }
+      if (cache.entries.length > maxEntries) cache.entries.splice(0, cache.entries.length - maxEntries);
+    } catch { /* ignore read errors */ }
+  }
+  return cache.entries;
+}
+function summarizeMainSessionUsage(entries) {
+  const summary = { count: entries.length, okCount: 0, failedCount: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 };
+  for (const e of entries) {
+    if (e.ok) summary.okCount++; else summary.failedCount++;
+    summary.promptTokens += Number(e.promptTokens || 0);
+    summary.totalTokens += Number(e.totalTokens || 0);
+    summary.cachedTokens += Number(e.cachedTokens || 0);
+  }
+  summary.completionTokens = Math.max(0, summary.totalTokens - summary.promptTokens);
+  return summary;
+}
 
 export function createOrchRoutes({ spaDir, orchBase, router = null }) {
   return async function handleOrchRoutes(ctx) {
@@ -74,6 +165,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               byModel[key].tokens += Number(r.totalTokens || r.tokens || 0);
             }
             const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
+            const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
+            const mainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const mainSummary = summarizeMainSessionUsage(mainEntries);
             const analytics = {
               totalRuns: runs.length,
               okRuns: runs.filter(r => r.ok || r.status === 'completed' || r.status === 'success').length,
@@ -86,6 +180,11 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               bySession: storeAnalytics.bySession || [],
               insights: storeAnalytics.insights || [],
               timeline: storeAnalytics.timeline || [],
+              mainSession: {
+                enabled: mainEnabled,
+                summary: mainSummary,
+                timeline: mainEnabled ? mainEntries.slice() : [],
+              },
             };
             { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics }); return true; }
           }
@@ -321,6 +420,12 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           if (sub === '/settings' && req.method === 'POST') {
             const cfg = orchStore.updateRoutingAndSettings(body);
             { send(200, { ok: true, config: cfg }); return true; }
+          }
+          if (sub === '/main-session-usage/settings' && req.method === 'POST') {
+            const raw = body && body.enabled;
+            const enabled = !(raw === false || raw === 'false' || raw === 0 || raw === '0');
+            const saved = writeMainUsageEnabled(orchStore.dataDir, enabled);
+            { send(200, { ok: true, ...saved }); return true; }
           }
           if (sub === '/reinforce' && req.method === 'POST') {
             const validModes = new Set(['off', 'smart', 'always', 'dual', 'invincible', 'supreme']);

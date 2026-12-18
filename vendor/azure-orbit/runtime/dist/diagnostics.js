@@ -6,8 +6,85 @@ exports.getRecentModelNames = getRecentModelNames;
 exports.clearDiagnostics = clearDiagnostics;
 /** Process-local, bounded diagnostics. No prompts, response text, URLs or credentials are retained. */
 const node_crypto_1 = require("node:crypto");
+const node_fs = require("node:fs");
+const node_path = require("node:path");
+const node_os = require("node:os");
 const MAX_REQUESTS = 200;
 const requests = [];
+const MAIN_USAGE_LOG_FILE = 'main-session-usage.jsonl';
+const MAIN_USAGE_FLAG_FILE = 'main-session-usage.json';
+const MAIN_USAGE_MAX_BYTES = 16 * 1024 * 1024;
+let mainUsageFlagCache = { path: '', mtimeMs: -1, size: -1, enabled: true };
+function mainUsageDataDir() {
+    const custom = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR;
+    if (custom && String(custom).trim())
+        return String(custom).trim();
+    return node_path.join(node_os.homedir(), '.gemini', 'external-orchestrator');
+}
+function isMainSessionUsageEnabled() {
+    try {
+        const flagPath = node_path.join(mainUsageDataDir(), MAIN_USAGE_FLAG_FILE);
+        const st = node_fs.statSync(flagPath);
+        if (mainUsageFlagCache.path === flagPath && mainUsageFlagCache.mtimeMs === st.mtimeMs && mainUsageFlagCache.size === st.size)
+            return mainUsageFlagCache.enabled;
+        let enabled = true;
+        try {
+            const parsed = JSON.parse(String(node_fs.readFileSync(flagPath, 'utf8')).replace(/^\uFEFF/, ''));
+            if (parsed && typeof parsed === 'object' && typeof parsed.enabled === 'boolean')
+                enabled = parsed.enabled;
+        }
+        catch { /* keep default enabled */ }
+        mainUsageFlagCache = { path: flagPath, mtimeMs: st.mtimeMs, size: st.size, enabled };
+        return enabled;
+    }
+    catch {
+        mainUsageFlagCache = { path: '', mtimeMs: -1, size: -1, enabled: true };
+        return true;
+    }
+}
+/** Persist main-session external-model usage (never Gemini built-in traffic: only customRequest reaches diagnostics). */
+function persistMainSessionUsage(record) {
+    try {
+        if (!record || (record.kind || 'request') !== 'request')
+            return;
+        if (!isMainSessionUsageEnabled())
+            return;
+        const model = String(record.model || '').trim();
+        const provider = String(record.provider || '').trim();
+        if (!model && !provider)
+            return;
+        const dir = mainUsageDataDir();
+        node_fs.mkdirSync(dir, { recursive: true });
+        const logPath = node_path.join(dir, MAIN_USAGE_LOG_FILE);
+        try {
+            const st = node_fs.statSync(logPath);
+            if (st.size > MAIN_USAGE_MAX_BYTES) {
+                const rotated = logPath + '.1';
+                try { node_fs.unlinkSync(rotated); } catch { /* ignore */ }
+                node_fs.renameSync(logPath, rotated);
+            }
+        }
+        catch { /* log not created yet */ }
+        const promptTokens = Number.isFinite(record.inputTokens) && record.inputTokens > 0 ? Math.floor(record.inputTokens) : 0;
+        const completionTokens = Number.isFinite(record.outputTokens) && record.outputTokens > 0 ? Math.floor(record.outputTokens) : 0;
+        const cachedTokens = Number.isFinite(record.cachedTokens) && record.cachedTokens > 0 ? Math.floor(record.cachedTokens) : 0;
+        const entry = {
+            ts: Number(record.timestamp) || Date.now(),
+            model,
+            provider,
+            stream: record.stream !== false,
+            outcome: record.outcome || 'unknown',
+            ...(typeof record.status === 'number' ? { status: record.status } : {}),
+            latencyMs: Math.max(0, Number(record.latencyMs) || 0),
+            promptTokens,
+            completionTokens,
+            cachedTokens,
+            totalTokens: promptTokens + completionTokens,
+        };
+        node_fs.appendFile(logPath, JSON.stringify(entry) + '\n', () => { /* async, never blocks model requests */ });
+    }
+    catch { /* usage statistics must never break model requests */ }
+}
 let epoch = 0;
 let active = 0;
 let startedAt = Date.now();
@@ -70,7 +147,7 @@ function beginDiagnosticRequest(input) {
             if (requestEpoch !== epoch)
                 return;
             const status = count(result.status);
-            requests.unshift({
+            const record = {
                 id: (0, node_crypto_1.randomUUID)(),
                 timestamp,
                 model: label(result.model ?? input.model),
@@ -81,8 +158,10 @@ function beginDiagnosticRequest(input) {
                 ...(status !== undefined && status >= 100 && status <= 599 ? { status } : {}),
                 latencyMs: Math.max(0, Date.now() - timestamp),
                 ...usage,
-            });
+            };
+            requests.unshift(record);
             requests.length = Math.min(requests.length, MAX_REQUESTS);
+            persistMainSessionUsage(record);
         },
     };
 }

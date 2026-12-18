@@ -518,14 +518,21 @@ async function refreshModelsHub() {
       const fmtTok = (n) => Number(n || 0).toLocaleString();
       const renderLedgerByRange = () => {
         const range = window._LEDGER_RANGE || '7d';
+        const todayMode = window._LEDGER_TODAY_MODE === 'today0' ? 'today0' : '24h';
         const now = Date.now();
+        const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+        const btn24 = $('#btn-ledger-range-24h') || document.querySelector('#orch-ledger-range-tabs [data-lrange="24h"]');
+        if (btn24) {
+          btn24.textContent = todayMode === 'today0' ? '今天 (0点)' : '今天 (24H)';
+          btn24.title = todayMode === 'today0' ? '当前：从本地 0 点起算，点击切换回最近 24 小时' : '当前：最近 24 小时，点击切换为从本地 0 点起算';
+        }
         const sd = $('#orch-ledger-start')?.value ? new Date($('#orch-ledger-start').value + 'T00:00:00').getTime() : 0;
         const ed = $('#orch-ledger-end')?.value ? new Date($('#orch-ledger-end').value + 'T23:59:59').getTime() : 0;
         let minTs = 0, maxTs = now + 86400000;
         if (sd || ed) {
           minTs = sd || 0;
           maxTs = ed || (now + 86400000);
-        } else if (range === '24h') minTs = now - 24 * 3600 * 1000;
+        } else if (range === '24h') minTs = todayMode === 'today0' ? startOfToday.getTime() : now - 24 * 3600 * 1000;
         else if (range === '7d') minTs = now - 7 * 86400 * 1000;
         else if (range === '30d') minTs = now - 30 * 86400 * 1000;
 
@@ -549,21 +556,45 @@ async function refreshModelsHub() {
             };
           }).filter(x => x.ts > 0).sort((a, b) => a.ts - b.ts);
         }
+        const ms = an.mainSession || {};
+        const mainEnabled = ms.enabled !== false;
+        const mainAll = mainEnabled && Array.isArray(ms.timeline) ? ms.timeline : [];
+        const mainTl = mainAll.filter(x => x.ts >= minTs && x.ts <= maxTs);
+        const mainTot = mainTl.reduce((s, x) => s + (x.totalTokens || 0), 0);
+        const mainPrompt = mainTl.reduce((s, x) => s + (x.promptTokens || 0), 0);
+        const mainCached = mainTl.reduce((s, x) => s + (x.cachedTokens || 0), 0);
         const tl = allTl.filter(x => x.ts >= minTs && x.ts <= maxTs);
         const tot = an.totals || {};
 
-        // 若 timeline 为空且为 all，回退到 totals
+        // 若 timeline 为空且为 all，回退到 totals（主会话外接流量仅并入“外接分流”Token/缓存，不计省主脑与派单成功率）
         const useTl = allTl.length > 0;
         const sumSaved = useTl ? tl.reduce((s, x) => s + (x.savedMainTokens || 0), 0) : (tot.estimatedSavedMainTokens || 0);
-        const sumTot = useTl ? tl.reduce((s, x) => s + (x.totalTokens || 0), 0) : (tot.totalTokens || 0);
-        const sumPrompt = useTl ? tl.reduce((s, x) => s + (x.promptTokens || 0), 0) : (tot.promptTokens || 0);
-        const sumCached = useTl ? tl.reduce((s, x) => s + (x.cachedTokens || 0), 0) : (tot.cachedTokensTotal || 0);
+        const sumTot = (useTl ? tl.reduce((s, x) => s + (x.totalTokens || 0), 0) : (tot.totalTokens || 0)) + mainTot;
+        const sumPrompt = (useTl ? tl.reduce((s, x) => s + (x.promptTokens || 0), 0) : (tot.promptTokens || 0)) + mainPrompt;
+        const sumCached = (useTl ? tl.reduce((s, x) => s + (x.cachedTokens || 0), 0) : (tot.cachedTokensTotal || 0)) + mainCached;
         const sumRuns = useTl ? tl.length : Number(tot.totalRuns || an.totalRuns || 0);
         const sumOk = useTl ? tl.filter(x => x.ok).length : Number(tot.completedRuns || an.okRuns || 0);
         const cacheRate = sumPrompt > 0 ? Math.round((sumCached / sumPrompt) * 1000) / 10 : (tot.cacheHitRate || 0);
 
+        const msChk = $('#orch-ledger-include-main-session');
+        if (msChk) msChk.checked = mainEnabled;
+        const msSummary = $('#orch-ledger-main-session-summary');
+        if (msSummary) {
+          if (!mainEnabled) {
+            msSummary.textContent = '主会话外接模型统计：已关闭（仅统计主会话外接模型流量；Gemini 自带模型永不记入）';
+          } else {
+            const msr = ms.summary || {};
+            const allCount = Number(msr.count ?? mainAll.length);
+            const allTot = Number(msr.totalTokens ?? mainAll.reduce((s, x) => s + (x.totalTokens || 0), 0));
+            const allCached = Number(msr.cachedTokens ?? mainAll.reduce((s, x) => s + (x.cachedTokens || 0), 0));
+            msSummary.textContent = allCount > 0
+              ? `主会话外接模型统计：已开启 · 当前时段 ${mainTl.length} 次 / ${fmtTok(mainTot)} tok · 历史累计 ${allCount} 次 / ${fmtTok(allTot)} tok（缓存 ${fmtTok(allCached)} tok）· 仅统计外接模型，不含 Gemini 自带模型`
+              : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）';
+          }
+        }
+
         if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
-        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接分流 ${fmtTok(sumTot)} tok · ${sumRuns} 次`;
+        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接分流 ${fmtTok(sumTot)} tok · 派单 ${sumRuns} 次` + (mainTl.length ? ` · 主会话 ${mainTl.length} 次` : '');
         if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
         if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
         if ($('#kpi-run-rate')) {
@@ -587,10 +618,18 @@ async function refreshModelsHub() {
           const buckets = new Map();
           const hourly = range === '24h' && !sd && !ed;
           if (hourly) {
-            for (let i = 23; i >= 0; i--) {
-              const d = new Date(now - i * 3600 * 1000);
-              const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
-              buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+            if (todayMode === 'today0') {
+              for (let h = 0; h < 24; h++) {
+                const d = new Date(startOfToday.getTime() + h * 3600 * 1000);
+                const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
+                buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+              }
+            } else {
+              for (let i = 23; i >= 0; i--) {
+                const d = new Date(now - i * 3600 * 1000);
+                const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
+                buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+              }
             }
           } else if (range === '7d' && !sd && !ed) {
             for (let i = 6; i >= 0; i--) {
@@ -1173,7 +1212,15 @@ $$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click',
   if ($('#orch-ledger-proj-filter')) $('#orch-ledger-proj-filter').style.display = tab === 'sessions' ? '' : 'none';
 }));
 $$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener('click', () => {
-  window._LEDGER_RANGE = btn.dataset.lrange || '7d';
+  const next = btn.dataset.lrange || '7d';
+  const prev = window._LEDGER_RANGE || '7d';
+  if (next === '24h') {
+    if (prev === '24h') window._LEDGER_TODAY_MODE = (window._LEDGER_TODAY_MODE === 'today0') ? '24h' : 'today0';
+    else window._LEDGER_TODAY_MODE = '24h';
+  } else if (prev === '24h' && next !== '24h') {
+    window._LEDGER_TODAY_MODE = '24h';
+  }
+  window._LEDGER_RANGE = next;
   $$('#orch-ledger-range-tabs [data-lrange]').forEach(b => b.classList.toggle('active', b === btn));
   if ($('#orch-ledger-start')) $('#orch-ledger-start').value = '';
   if ($('#orch-ledger-end')) $('#orch-ledger-end').value = '';
@@ -1186,6 +1233,17 @@ $$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener(
 });
 $('#orch-ledger-proj-filter')?.addEventListener('change', () => {
   if (typeof window._renderLedgerSessions === 'function') window._renderLedgerSessions();
+});
+$('#orch-ledger-include-main-session')?.addEventListener('change', async (e) => {
+  const enabled = !!e.target.checked;
+  try {
+    await API.j('/api/orch/main-session-usage/settings', { method: 'POST', body: JSON.stringify({ enabled }) });
+    toast(enabled ? '已开启：主会话外接模型流量将记入省流账本（不含 Gemini 自带模型）' : '已关闭：主会话外接模型流量不再记入省流账本', 'ok');
+    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
+  } catch (err) {
+    e.target.checked = !enabled;
+    toast('保存主会话统计开关失败：' + (err?.message || err), 'err');
+  }
 });
 $('#btn-orch-export-ledger')?.addEventListener('click', () => {
   const an = window._LAST_LEDGER_ANALYTICS || {};
@@ -1611,7 +1669,17 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
   const btn = $('#btn-orch-modal-mount-selected');
   btn.disabled = true;
   try {
-    await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: savedPid }) });
+    let syncNotice = '';
+    try {
+      await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: savedPid }) });
+    } catch (syncErr) {
+      const sm = String(syncErr?.message || syncErr || '');
+      if (/unknown orch endpoint/i.test(sm)) {
+        syncNotice = '控制台服务仍为旧版本（/provider/sync-orbit 未加载），已尝试直接挂载；如失败请重启控制台服务';
+      } else {
+        throw syncErr;
+      }
+    }
     const r = await API.callTool('so_orbit_mount_models', { providerId: savedPid, modelNames: sel });
     if (r?.isError || r?.result?.isError) throw new Error(extractText(r?.result || r) || '挂载失败');
     const txt = extractText(r?.result);
@@ -1624,9 +1692,9 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
     if (!okAll) {
       const reason = failed.map(f => `${f.model || f.name || '?'}: ${f.error || f.reason || '未知错误'}`).join('；')
         || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
-      toast(`挂载失败：${reason}`, 'err');
+      toast(`挂载失败：${reason}` + (syncNotice ? `（${syncNotice}）` : ''), 'err');
     } else {
-      toast(`已挂载 ${mc} 个模型到反重力客户端左下角菜单`);
+      toast(`已挂载 ${mc} 个模型到反重力客户端左下角菜单` + (syncNotice ? `（提示：${syncNotice}）` : ''));
     }
     if (Number.isFinite(mc) && mc > 0) {
       try { await API.orbitRefreshMenu(); } catch {}
@@ -2331,28 +2399,12 @@ $('#btn-test-provider').addEventListener('click', async () => {
       out.innerHTML = html;
     }).catch(function(e){ out.textContent = T("引用校验失败：", "Citation verification failed: ") + e.message; });
   }
-  var LIVE_BOARD_COLLAPSE_KEY = "stitu_live_board_collapsed";
-  function isLiveBoardCollapsed(){ try { return localStorage.getItem(LIVE_BOARD_COLLAPSE_KEY) === "1"; } catch (e) { return false; } }
-  function applyLiveBoardCollapsed(collapsed){
-    var panel = $id("orch-live-board-panel");
-    var body = $id("orch-live-board-body");
-    var btn = $id("btn-orch-live-board-toggle");
-    if (panel) panel.classList.toggle("is-collapsed", !!collapsed);
-    if (body) body.style.display = collapsed ? "none" : "";
-    if (btn) {
-      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      btn.textContent = collapsed ? T("▸ 展开", "▸ Expand") : T("▾ 收起", "▾ Collapse");
-    }
-  }
   function init(){
-    applyLiveBoardCollapsed(isLiveBoardCollapsed());
-    var tb = $id("btn-orch-live-board-toggle");
-    if (tb) tb.addEventListener("click", function(){
-      var next = !isLiveBoardCollapsed();
-      try { localStorage.setItem(LIVE_BOARD_COLLAPSE_KEY, next ? "1" : "0"); } catch (e) {}
-      applyLiveBoardCollapsed(next);
+    var rb = $id("btn-orch-live-board-refresh");
+    if (rb) rb.addEventListener("click", function(e){
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      loadLiveBoard();
     });
-    var rb = $id("btn-orch-live-board-refresh"); if (rb) rb.addEventListener("click", function(){ loadLiveBoard(); });
     var hEl = $id("orch-budget-hour-tokens"); if (hEl) hEl.addEventListener("change", saveBudget);
     var cEl = $id("orch-budget-fail-cap"); if (cEl) cEl.addEventListener("change", saveBudget);
     var br = $id("btn-orch-budget-reset"); if (br) br.addEventListener("click", resetBudget);

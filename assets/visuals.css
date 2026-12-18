@@ -756,14 +756,19 @@
 
 /* ===== Chatroom Visuals: Mini Roundtable, Stance Bar, Multimodal & Cards ===== */
 .cr-avatar-svg {
-  padding: 0 !important;
-  overflow: hidden;
-  background: transparent !important;
+  padding: 2px !important;
+  overflow: visible;
+  background: linear-gradient(135deg, var(--role-col, #818cf8), color-mix(in srgb, var(--role-col, #818cf8) 34%, rgba(255,255,255,.24))) !important;
+}
+.cr-avatar-svg.sm { padding: 1.5px !important; }
+.cr-avatar-svg .cr-avatar-inner {
+  background: transparent;
 }
 .cr-avatar-svg svg {
   width: 100%;
   height: 100%;
   display: block;
+  border-radius: 11px;
 }
 .cr-roundtable-strip {
   background: var(--input-bg);
@@ -796,9 +801,10 @@
   gap: 6px;
 }
 .cr-stance-bar {
-  height: 10px;
-  border-radius: 999px;
-  background: var(--border);
+  height: 8px;
+  border-radius: 99px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
   overflow: hidden;
   display: flex;
 }

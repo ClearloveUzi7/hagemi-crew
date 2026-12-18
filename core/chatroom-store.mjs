@@ -556,7 +556,7 @@ export class ChatroomStore {
         memberId: mid,
         displayName: p ? (p.name?.zh || p.name?.en || pid) : pid,
         avatar: p?.avatar || "🤖",
-        avatarUrl: "",
+        avatarUrl: p?.avatarUrl || "",
         color: p?.color || "#6366f1",
         role: pid.includes("synthesizer") ? "chair" : "member",
         personaId: pid,
@@ -904,6 +904,7 @@ export class ChatroomStore {
       id,
       builtin: false,
       avatar: input.avatar || "🎭",
+      avatarUrl: String(input.avatarUrl || "").trim(),
       name: typeof input.name === "object" ? input.name : { zh: String(input.name || id), en: String(input.name || id) },
       tagline: typeof input.tagline === "object" ? input.tagline : { zh: String(input.tagline || ""), en: String(input.tagline || "") },
       prompt: String(input.prompt || "").slice(0, 8000),
@@ -974,6 +975,7 @@ export class ChatroomStore {
       schemaVersion: 1,
       name: "主脑 Gemini",
       avatar: "🧠",
+      avatarUrl: "",
       color: "#6366f1",
       personaId: "",
       updatedAt: null
@@ -984,6 +986,7 @@ export class ChatroomStore {
       schemaVersion: 1,
       name: String(raw.name || "主脑 Gemini").trim() || "主脑 Gemini",
       avatar: String(raw.avatar || "🧠").trim() || "🧠",
+      avatarUrl: String(raw.avatarUrl || "").trim(),
       color: String(raw.color || "#6366f1").trim() || "#6366f1",
       personaId: String(raw.personaId || "").trim(),
       updatedAt: raw.updatedAt || null
@@ -1004,6 +1007,9 @@ export class ChatroomStore {
       avatar: input.avatar !== undefined
         ? (String(input.avatar).trim() || pObj?.avatar || "🧠")
         : (pObj?.avatar && input.personaId !== undefined ? pObj.avatar : cur.avatar),
+      avatarUrl: input.avatarUrl !== undefined
+        ? String(input.avatarUrl).trim()
+        : (pObj?.avatarUrl && input.personaId !== undefined ? String(pObj.avatarUrl).trim() : cur.avatarUrl),
       color: input.color !== undefined
         ? (String(input.color).trim() || pObj?.color || "#6366f1")
         : (pObj?.color && input.personaId !== undefined ? pObj.color : cur.color),

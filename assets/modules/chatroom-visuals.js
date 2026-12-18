@@ -1,9 +1,25 @@
-/* assets/modules/chatroom-visuals.js — Bespoke SVG Avatars, Mini Roundtable SVG, Stance Bar, Paste-Image Lightbox & SillyTavern Card UI */
+﻿/* assets/modules/chatroom-visuals.js — HaGemi Portrait Avatars, Mini Roundtable SVG (real portraits), Stance Bar, Paste-Image Lightbox & SillyTavern Card UI */
 (function () {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const notify = (msg, kind) => { if (typeof window.toast === 'function') window.toast(msg, kind || 'ok'); };
 
-  /* ===== 1. Bespoke Crisp SVG Avatar Pack for Builtin Personas ===== */
+  /* ===== 1. Builtin Persona -> branding/ HaGemi Portrait Map (zero new image weight) ===== */
+  const PERSONA_AVATARS = {
+    'persona-architect': '/branding/engineering/engineering-software-architect.jpg',
+    'persona-skeptic': '/branding/engineering/engineering-code-reviewer.jpg',
+    'persona-operator': '/branding/engineering/engineering-sre.jpg',
+    'persona-pragmatist': '/branding/engineering/engineering-rapid-prototyper.jpg',
+    'persona-devil-advocate': '/branding/engineering/engineering-threat-detection-engineer.jpg',
+    'persona-economist': '/branding/engineering/engineering-finops-engineer.jpg',
+    'persona-synthesizer': '/branding/engineering/engineering-multi-agent-systems-architect.jpg',
+    'persona-gemini-catgirl': '/branding/engineering/engineering-ai-engineer.jpg',
+    'persona-snarky-friend': '/branding/marketing/marketing-social-media-strategist.jpg',
+    'persona-warm-listener': '/branding/support/support-support-responder.jpg',
+    'persona-wild-dreamer': '/branding/design/design-whimsy-injector.jpg',
+    'persona-encyclopedia': '/branding/academic/academic-historian.jpg',
+    'persona-zen-philosopher': '/branding/academic/academic-psychologist.jpg'
+  };
+
   const AVATAR_GLYPHS = {
     architect: '<path d="M12 26L20 11L28 26Z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><circle cx="20" cy="21" r="2.2" fill="#fff"/>',
     redteam: '<path d="M20 9L29 14V21C29 26 25 29.5 20 31C15 29.5 11 26 11 21V14Z" fill="none" stroke="#fff" stroke-width="2.1"/><path d="M16 17L24 25M24 17L16 25" stroke="#fff" stroke-width="2"/>',
@@ -21,14 +37,14 @@
     const id = String(personaId || '').toLowerCase();
     if (!id) return '';
     if (id.includes('arch') || id.includes('system')) return 'architect';
-    if (id.includes('red') || id.includes('devil') || id.includes('critic') || id.includes('audit')) return 'redteam';
+    if (id.includes('red') || id.includes('devil') || id.includes('critic') || id.includes('audit') || id.includes('snark')) return 'redteam';
     if (id.includes('prag') || id.includes('impl') || id.includes('eng') || id.includes('code')) return 'pragmatist';
-    if (id.includes('crea') || id.includes('idea') || id.includes('brain') || id.includes('wild')) return 'creative';
+    if (id.includes('crea') || id.includes('idea') || id.includes('brain') || id.includes('wild') || id.includes('dream')) return 'creative';
     if (id.includes('skep') || id.includes('qa') || id.includes('test')) return 'skeptic';
     if (id.includes('pm') || id.includes('prod') || id.includes('plan')) return 'pm';
-    if (id.includes('sec') || id.includes('guard')) return 'security';
-    if (id.includes('phil') || id.includes('psy') || id.includes('think')) return 'philosopher';
-    if (id.includes('comp') || id.includes('friend') || id.includes('warm') || id.includes('cat')) return 'companion';
+    if (id.includes('sec') || id.includes('guard') || id.includes('operator') || id.includes('sre')) return 'security';
+    if (id.includes('phil') || id.includes('psy') || id.includes('think') || id.includes('zen') || id.includes('encycl')) return 'philosopher';
+    if (id.includes('comp') || id.includes('friend') || id.includes('warm') || id.includes('cat') || id.includes('listen')) return 'companion';
     if (id.includes('host') || id.includes('mod') || id.includes('gemini')) return 'host';
     return '';
   }
@@ -45,11 +61,33 @@
     </svg>`;
   }
 
-  window.HagemiVisuals = { getPersonaSvg };
+  function resolveAvatarUrl(opts) {
+    const { avatarUrl, personaId, persona, member } = opts || {};
+    const direct = String(avatarUrl || '').trim();
+    if (direct) return direct;
+    const p = persona && typeof persona === 'object' ? persona : null;
+    const pUrl = p ? String(p.avatarUrl || '').trim() : '';
+    if (pUrl) return pUrl;
+    const pid = String(personaId || p?.id || member?.personaId || '').trim();
+    if (pid && PERSONA_AVATARS[pid]) return PERSONA_AVATARS[pid];
+    const lib = window._HAGEMI_AVATAR_LIBRARY && window._HAGEMI_AVATAR_LIBRARY.avatars ? window._HAGEMI_AVATAR_LIBRARY.avatars : null;
+    if (lib) {
+      const exId = String(member?.expertId || member?.expertSnapshot?.id || '').trim();
+      if (exId && lib[exId]) return lib[exId];
+      if (pid && lib[pid]) return lib[pid];
+    }
+    return '';
+  }
 
-  /* ===== 2. Mini Roundtable SVG + Stance Spectrum Bar ===== */
-  let rtCollapsed = true;
+  window.HagemiVisuals = {
+    getPersonaSvg,
+    resolveAvatarUrl,
+    PERSONA_AVATARS,
+    buildRoundtableSvg,
+    injectRoundtableAndCards
+  };
 
+  /* ===== 2. Mini Roundtable SVG (real portraits via clipPath) + Stance Spectrum Bar ===== */
   function computeStanceCounts(messages) {
     let pro = 0, mid = 0, con = 0;
     const recent = (messages || []).filter(m => m.role !== 'user' && m.senderType !== 'user' && m.status !== 'passed').slice(-12);
@@ -62,82 +100,97 @@
     return { pro, mid, con, total: Math.max(1, pro + mid + con) };
   }
 
-  function buildRoundtableSvg(room, messages) {
+  function buildRoundtableSvg(room, messages, personas) {
     const members = (room?.members || []).filter(m => !m.muted).slice(0, 8);
-    const W = 210, H = 96, cx = 105, cy = 48, rx = 74, ry = 32;
+    const W = 260, H = 128, cx = 130, cy = 64, rx = 92, ry = 42;
     const lastMsg = [...(messages || [])].reverse().find(m => m.role !== 'user' && m.senderType !== 'user');
     const lastMid = lastMsg?.memberId || '';
     const blindUnrevealed = Boolean(room?.rules?.blindRound1 && !room?.state?.blindRevealed);
+    const roomKey = String(room?.id || 'room').replace(/[^a-zA-Z0-9_-]/g, '').slice(-8) || 'room';
+    const pList = Array.isArray(personas) ? personas : [];
 
+    const defs = [];
     const nodes = members.map((m, i) => {
       const mid = m.memberId || m.id;
       const ang = (Math.PI * 2 * i) / Math.max(1, members.length) - Math.PI / 2;
-      const x = (cx + rx * Math.cos(ang)).toFixed(1);
-      const y = (cy + ry * Math.sin(ang)).toFixed(1);
+      const x = Number((cx + rx * Math.cos(ang)).toFixed(1));
+      const y = Number((cy + ry * Math.sin(ang)).toFixed(1));
       const active = mid === lastMid;
-      const col = esc(m.color || '#6366f1');
-      const short = esc(String(m.displayName || mid).slice(0, 4));
+      const pObj = pList.find(x => x && x.id === m.personaId);
+      const col = esc(m.color || pObj?.color || '#6366f1');
+      const url = resolveAvatarUrl({ avatarUrl: m.avatarUrl, personaId: m.personaId || pObj?.id, persona: pObj, member: m });
+      const short = esc(String(m.displayName || mid).slice(0, 2)).toUpperCase();
+      const clipId = `rtc_${roomKey}_${i}`;
+      let nodeBody;
+      if (url) {
+        defs.push(`<clipPath id="${clipId}"><rect x="${x - 14}" y="${y - 14}" width="28" height="28" rx="9" /></clipPath>`);
+        nodeBody = `<image href="${esc(url)}" x="${x - 14}" y="${y - 14}" width="28" height="28" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />
+          <rect x="${x - 14}" y="${y - 14}" width="28" height="28" rx="9" fill="none" stroke="${col}" stroke-width="1.6" />`;
+      } else {
+        nodeBody = `<rect x="${x - 14}" y="${y - 14}" width="28" height="28" rx="9" fill="${col}" />
+          <text x="${x}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">${short}</text>`;
+      }
       return `
         <g>
           <title>${esc(m.displayName || mid)}</title>
-          ${active ? `<circle cx="${x}" cy="${y}" r="15" fill="none" stroke="var(--cyan)" stroke-width="2" class="pipe-stage-pulse" />` : ''}
-          <circle cx="${x}" cy="${y}" r="11" fill="${col}" stroke="var(--bg)" stroke-width="1.5" />
-          <text x="${x}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${short.slice(0, 2)}</text>
-          ${blindUnrevealed ? `<text x="${(Number(x) + 8).toFixed(1)}" y="${(Number(y) - 6).toFixed(1)}" font-size="8">🔒</text>` : ''}
+          ${active ? `<rect class="cr-rt-ring" x="${x - 18}" y="${y - 18}" width="36" height="36" rx="12" fill="none" stroke="var(--cyan)" stroke-width="2" />` : ''}
+          ${nodeBody}
         </g>`;
     }).join('');
 
+    const blindOverlay = blindUnrevealed ? `
+      <g>
+        <rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="16" fill="var(--glass-hi)" opacity="0.74" />
+        <rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="16" fill="none" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 4" />
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="14">🔒</text>
+        <text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="9.5" fill="var(--warn)">${esc(room?.__isEn ? 'Blind round sealed' : '盲答密封中 · 等待揭牌')}</text>
+      </g>` : '';
+
     return `
-      <svg viewBox="0 0 ${W} ${H}" width="170" height="76" xmlns="http://www.w3.org/2000/svg">
-        <ellipse cx="${cx}" cy="${cy}" rx="${rx - 14}" ry="${ry - 8}" fill="var(--brand-soft)" stroke="var(--border-top)" stroke-dasharray="3 3" />
-        <text x="${cx}" y="${cy + 3}" text-anchor="middle" font-size="9.5" fill="var(--sub)">${members.length} 席圆桌</text>
+      <svg class="cr-rt-svg" viewBox="0 0 ${W} ${H}" width="230" height="113" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mini Roundtable">
+        <defs>${defs.join('')}</defs>
+        <ellipse cx="${cx}" cy="${cy}" rx="66" ry="26" fill="var(--brand-soft)" stroke="var(--border)" stroke-dasharray="4 4" />
+        <text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="9.5" fill="var(--sub)">${members.length} ${esc(room?.__isEn ? 'seats' : '席圆桌')}</text>
         ${nodes}
+        ${blindOverlay}
       </svg>`;
   }
 
   function injectRoundtableAndCards(payload) {
     const { root, room, messages, personas, rightTab, isEn } = payload || {};
     if (!root || !room) return;
+    if (room && typeof room === 'object') room.__isEn = Boolean(isEn);
 
-    // A. Mini Roundtable + Stance Spectrum above #cr-messages
-    const msgBox = root.querySelector('#cr-messages');
-    if (msgBox) {
-      let strip = root.querySelector('#cr-roundtable-strip');
-      if (!strip) {
-        strip = document.createElement('div');
-        strip.id = 'cr-roundtable-strip';
-        strip.className = 'cr-roundtable-strip';
-        msgBox.parentNode.insertBefore(strip, msgBox);
-      }
+    // 清理旧版插入在消息流上方的圆桌条，统一收拢进顶栏下拉抽屉
+    root.querySelectorAll('#cr-roundtable-strip').forEach(el => el.remove());
+
+    // A. Mini Roundtable + Stance Spectrum mounted inside #cr-rt-drawer
+    const rtMount = root.querySelector('#cr-roundtable-mount');
+    if (rtMount) {
+      rtMount.innerHTML = buildRoundtableSvg(room, messages, personas);
+    }
+    const stanceMount = root.querySelector('#cr-stance-mount');
+    if (stanceMount) {
       const st = computeStanceCounts(messages);
       const pPro = Math.round((st.pro / st.total) * 100);
       const pMid = Math.round((st.mid / st.total) * 100);
       const pCon = Math.max(0, 100 - pPro - pMid);
-      strip.innerHTML = `
-        <div class="cr-rt-header">
-          <span>🪑 <b>${isEn ? 'Roundtable & Stance Spectrum' : '迷你圆桌态势 & 立场光谱'}</b></span>
-          <button type="button" class="cr-mini-btn" id="cr-btn-rt-toggle">${rtCollapsed ? (isEn ? 'Expand ▾' : '展开 ▾') : (isEn ? 'Collapse ▴' : '收起 ▴')}</button>
+      const activeCount = (room?.members || []).filter(m => !m.muted).length;
+      stanceMount.innerHTML = `
+        <div class="cr-stance-title">
+          <span>🪑 ${isEn ? 'Live Stance Spectrum (recent 12 replies)' : '实时立场光谱（近期发言）'}</span>
+          <span style="color:var(--indigo)">${activeCount} ${isEn ? 'seats' : '席在线'}</span>
         </div>
-        <div class="cr-rt-body ${rtCollapsed ? 'collapsed' : ''}">
-          ${buildRoundtableSvg(room, messages)}
-          <div class="cr-stance-wrap">
-            <div style="font-size:11px;color:var(--sub)">${isEn ? 'Live Stance Distribution (recent 12 replies)' : '近期发言立场分布（建设性支持 / 中立补充 / 红队质疑）'}</div>
-            <div class="cr-stance-bar">
-              <div class="cr-stance-pro" style="width:${pPro}%"></div>
-              <div class="cr-stance-mid" style="width:${pMid}%"></div>
-              <div class="cr-stance-con" style="width:${pCon}%"></div>
-            </div>
-            <div class="cr-stance-legend">
-              <span style="color:var(--ok)">● ${isEn ? 'Support' : '支持'} ${pPro}%</span>
-              <span style="color:var(--indigo)">● ${isEn ? 'Neutral' : '中立'} ${pMid}%</span>
-              <span style="color:var(--err)">● ${isEn ? 'Challenge' : '红队质疑'} ${pCon}%</span>
-            </div>
-          </div>
+        <div class="cr-stance-bar">
+          <div class="cr-stance-pro" style="width:${pPro}%"></div>
+          <div class="cr-stance-mid" style="width:${pMid}%"></div>
+          <div class="cr-stance-con" style="width:${pCon}%"></div>
+        </div>
+        <div class="cr-stance-legend">
+          <span style="color:var(--ok)">● ${isEn ? 'Support' : '支持'} ${pPro}%</span>
+          <span style="color:var(--indigo)">● ${isEn ? 'Neutral' : '中立补充'} ${pMid}%</span>
+          <span style="color:var(--err)">● ${isEn ? 'Challenge' : '红队质疑'} ${pCon}%</span>
         </div>`;
-      strip.querySelector('#cr-btn-rt-toggle')?.addEventListener('click', () => {
-        rtCollapsed = !rtCollapsed;
-        injectRoundtableAndCards(payload);
-      });
     }
 
     // B. Ctrl+V Image Paste in #cr-input
@@ -175,7 +228,6 @@
 
     // C. SillyTavern Character Card v2/v3 Import & Export in Personas Tab
     if (rightTab === 'personas') {
-      // 挂到页签下方的内容滚动区，避免 prepend 到 .cr-right 后跑到页签栏上面
       const rightPane = root.querySelector('.cr-right .cr-scroll') || root.querySelector('.cr-right-body') || root.querySelector('.cr-side-body') || root.querySelector('.cr-right');
       if (rightPane && !rightPane.querySelector('#cr-card-bar')) {
         const bar = document.createElement('div');

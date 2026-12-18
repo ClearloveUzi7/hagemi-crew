@@ -236,20 +236,26 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
       // GET /api/avatars — 专属头像清单（扫描 branding/<division>/<slug>.<ext>）
       if (path === '/api/avatars') {
         const declared = {};
-        const brandRoot = resolve(spaDir, 'branding');
-        try {
-          if (existsSync(brandRoot)) {
+        // 兼容两种布局：仓库根 branding/ 与打包后 vendor/agy-agency-agents/assets/branding/
+        const brandRoots = [
+          resolve(spaDir, 'branding'),
+          resolve(spaDir, 'vendor', 'agy-agency-agents', 'assets', 'branding'),
+        ];
+        for (const brandRoot of brandRoots) {
+          try {
+            if (!existsSync(brandRoot)) continue;
             for (const div of readdirSync(brandRoot, { withFileTypes: true })) {
               if (!div.isDirectory()) continue;
               for (const f of readdirSync(join(brandRoot, div.name), { withFileTypes: true })) {
                 if (!f.isFile()) continue;
                 const m = f.name.match(/^([a-z0-9][a-z0-9-]*)\.(jpe?g)$/i);
                 if (!m) continue;
+                if (declared[m[1]]) continue;
                 declared[m[1]] = `/branding/${div.name}/${f.name}`;
               }
             }
-          }
-        } catch (e) { /* keep partial list */ }
+          } catch (e) { /* keep partial list */ }
+        }
         { send(200, { ok: true, count: Object.keys(declared).length, avatars: declared }); return true; }
       }
       // POST /api/tool — 真实执行一个 so_ 工具 (router.callTool)
