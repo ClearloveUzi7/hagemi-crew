@@ -1,6 +1,6 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.2): /api/skills/* and /api/projects
-import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 
 export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) {
@@ -519,7 +519,6 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
 
         // 落盘安装 SKILL.md 或 .agent/workflows/<slug>.md
-        const { mkdirSync } = await import('node:fs');
         mkdirSync(baseSkillDir, { recursive: true });
         const targetFile = isWorkflow ? join(baseSkillDir, `${slug}.md`) : join(baseSkillDir, 'SKILL.md');
         const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${repoPart} via HaGemi Crew\n---\n\n# ${slug}\n\nInstalled via \`npx skills add https://github.com/${repoPart} --skill ${slug}\`.\n`;

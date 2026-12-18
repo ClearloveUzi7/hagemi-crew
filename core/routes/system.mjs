@@ -1,6 +1,6 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.4): /api/system/* and Context HUD
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, readdirSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, readdirSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 

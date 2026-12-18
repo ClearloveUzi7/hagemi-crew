@@ -39,7 +39,7 @@ export function createPromptRoutes({ bus, router, spaDir = '', getChatroomBundle
         if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
         if (!router) { send(503, { error: 'router not injected' }); return true; }
         const body = await readBody(req);
-        const rawPrompt = String(body?.prompt || '').trim();
+        const rawPrompt = String(body?.prompt || body?.rawPrompt || '').trim();
         if (!rawPrompt) { send(400, { ok: false, error: 'prompt required' }); return true; }
 
         const templateMode = String(body?.template || 'gemini-agy-agent').trim();

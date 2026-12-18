@@ -43,7 +43,10 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/api/chatrooms/memory/search?q=test",
       "/api/agency/eval-index",
       "/api/roi/summary",
-      "/api/pipelines"
+      "/api/pipelines",
+      "/api/projects",
+      "/api/skills/installed",
+      "/api/system/context-hud"
     ]) {
       const r = await fetch(`${base}${p}`);
       assert.equal(r.status, 200, `Expected 200 for ${p}, got ${r.status}`);
@@ -55,6 +58,69 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
 
     const evalIdx = await (await fetch(`${base}/api/agency/eval-index`)).json();
     assert.equal(typeof evalIdx, "object");
+
+    const ctxHud = await (await fetch(`${base}/api/system/context-hud`)).json();
+    assert.equal(typeof ctxHud, "object");
+    assert.equal(ctxHud.ok, true);
+    assert.equal(typeof ctxHud.available, "boolean");
+  } finally {
+    proxy.stop();
+  }
+});
+
+test("spa-proxy contract: prompt optimize accepts rawPrompt alias and rules accept rule alias", async () => {
+  const addedRules = [];
+  const mockBus = {
+    getRules: () => [],
+    getActiveRules: () => [],
+    getActivePreset: () => null,
+    addRule: (payload) => {
+      addedRules.push(payload);
+      return { ok: true, rule: { id: "rule-test", ...payload } };
+    },
+    healthbar: () => ({ ok: true, state: "healthy" }),
+    getTraceStore: () => new Map(),
+    traceNode: () => {},
+  };
+  const mockRouter = {
+    callTool: async () => ({
+      ok: true,
+      result: { content: [{ text: JSON.stringify({ optimizedPrompt: "<role>test</role>", changelog: ["ok"] }) }] },
+    }),
+  };
+  const proxy = createSpaProxy({
+    spaDir: process.cwd(),
+    port: 0,
+    indexFile: "stitu_console.html",
+    bus: mockBus,
+    router: mockRouter,
+  });
+  const srv = await proxy.start();
+  const base = `http://127.0.0.1:${srv.port}`;
+
+  try {
+    const optRes = await fetch(`${base}/api/prompt/optimize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rawPrompt: "帮我检查代码安全问题", template: "gemini-agy-agent", enableDspy: true, enableEval: true }),
+    });
+    assert.equal(optRes.status, 200);
+    const optData = await optRes.json();
+    assert.equal(optData.ok, true);
+    assert.ok(optData.optimizedPrompt);
+    assert.equal(typeof optData.evaluation?.after?.total, "number");
+
+    const ruleRes = await fetch(`${base}/api/rules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rule: "沉淀的避坑规则", scope: "project", source: "chatroom:test" }),
+    });
+    assert.equal(ruleRes.status, 200);
+    const ruleData = await ruleRes.json();
+    assert.equal(ruleData.ok, true);
+    assert.equal(addedRules.length, 1);
+    assert.equal(addedRules[0].content, "沉淀的避坑规则");
+    assert.deepEqual(addedRules[0].scope, ["*"]);
   } finally {
     proxy.stop();
   }

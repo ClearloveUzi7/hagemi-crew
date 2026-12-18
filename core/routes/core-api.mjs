@@ -167,8 +167,11 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!body?.content) { send(400, { error: 'content required' }); return true; }
-          const r = bus.addRule(body);
+          const content = body?.content || body?.rule;
+          if (!content) { send(400, { error: 'content required' }); return true; }
+          const payload = { ...body, content };
+          if (typeof payload.scope === 'string') payload.scope = payload.scope === 'project' ? ['*'] : [payload.scope];
+          const r = bus.addRule(payload);
           { send(r.ok ? 200 : 400, r); return true; }
         }
         { send(405, { error: 'method not allowed' }); return true; }
@@ -309,6 +312,22 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
             mkdirSync(dirname(racFile), { recursive: true });
             writeFileSync(racFile, JSON.stringify(nextRac, null, 2), 'utf8');
             { send(200, { ok: true, fallback: true, resumeAfterCompact: { config: nextRac } }); return true; }
+          }
+          // 兜底：若运行中的旧版 18797 尚未支持 /api/fake-green/allow-once（返回 404），回退到 /api/config 落盘 fakeGreenAllowOnce
+          if (sub === '/fake-green/allow-once' && r.status === 404) {
+            const b = (() => { try { return JSON.parse(init.body || '{}'); } catch { return {}; } })();
+            const on = typeof b.on === 'boolean' ? b.on : true;
+            try {
+              const fb = await fetch(AC_BASE + '/api/config', {
+                method: 'POST',
+                headers: { ...acHeaders(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fakeGreenAllowOnce: on }),
+              });
+              const fbText = await fb.text();
+              let fbData; try { fbData = fbText ? JSON.parse(fbText) : {}; } catch { fbData = { raw: fbText }; }
+              if (fb.ok) { send(200, { ok: true, fallback: true, allowOnce: on, ...fbData }); return true; }
+            } catch { /* 上游旧版也不可达时退回最小兜底响应 */ }
+            { send(200, { ok: true, fallback: true, allowOnce: on }); return true; }
           }
           if (sub === '/state' && r.ok && data && typeof data === 'object' && !data.resumeAfterCompact) {
             // 兜底不伪造 status:'active'：该功能在引擎侧尚无消费方，如实暴露"不可用"

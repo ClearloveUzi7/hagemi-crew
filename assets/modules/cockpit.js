@@ -615,10 +615,10 @@ document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async
   try {
     var prov = document.getElementById('flow-provider')?.value || 'local-gateway';
     var model = document.getElementById('flow-model')?.value || 'cn/deepseek-v4.1-flash';
-    var r = await API.promptOptimize({ rawPrompt: raw, template: 'gemini-agy-agent', enableDspy: true, enableEval: true, provider: prov, model: model });
+    var r = await API.promptOptimize({ prompt: raw, template: 'gemini-agy-agent', enableDspy: true, enableEval: true, provider: prov, model: model });
     if (r && r.optimizedPrompt) {
       inp.value = r.optimizedPrompt;
-      if (typeof toast === 'function') toast('已完成结构化提示词优化（评分 ' + (r.eval?.score ?? '-') + '），可直接推荐哈基米或开始执行');
+      if (typeof toast === 'function') toast('已完成结构化提示词优化（评分 ' + (r.evaluation?.after?.total ?? r.eval?.score ?? '-') + '），可直接推荐哈基米或开始执行');
     } else {
       if (typeof toast === 'function') toast('未返回优化结果', 'err');
     }

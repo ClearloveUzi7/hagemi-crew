@@ -288,12 +288,10 @@
     } catch (e) {}
     try {
       let s = null;
-      for (const ep of ['/api/autocontinue/state', '/api/state']) {
-        try {
-          const rr = await fetch(ep, { headers: { 'Accept': 'application/json' } });
-          if (rr.ok) { s = await rr.json(); break; }
-        } catch (e) {}
-      }
+      try {
+        const rr = await fetch('/api/autocontinue/state', { headers: { 'Accept': 'application/json' } });
+        if (rr.ok) s = await rr.json();
+      } catch (e) {}
       if (!s) return;
       const cfg = (s && s.config && typeof s.config === 'object') ? s.config : {};
       const fg = (s && (s.fakeGreenGuard || s.fakeGreen)) || {};
@@ -331,33 +329,25 @@
 
   /* ---------- 3) 假绿守卫（Fake-green Guard） ---------- */
   async function acStateFetch() {
-    for (const ep of ['/api/autocontinue/state', '/api/state']) {
-      try {
-        const g = await fetch(ep, { headers: { 'Accept': 'application/json' } });
-        if (g.ok) {
-          const d = await g.json();
-          return (d && d.config && typeof d.config === 'object') ? d.config : (d && typeof d === 'object' ? d : null);
-        }
-      } catch (e) {}
-    }
+    try {
+      const g = await fetch('/api/autocontinue/state', { headers: { 'Accept': 'application/json' } });
+      if (g.ok) {
+        const d = await g.json();
+        return (d && d.config && typeof d.config === 'object') ? d.config : (d && typeof d === 'object' ? d : null);
+      }
+    } catch (e) {}
     return null;
   }
   async function acConfigPatch(patch) {
     const cur = await acStateFetch();
     const body = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? Object.assign({}, cur, patch) : patch;
     const bodyStr = JSON.stringify(body);
-    for (const ep of ['/api/autocontinue/config', '/api/config']) {
-      try {
-        if (typeof API !== 'undefined' && typeof API.j === 'function') {
-          return await API.j(ep, { method: 'POST', body: bodyStr });
-        }
-        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return await r.json();
-      } catch (e) {
-        if (ep === '/api/config') throw e;
-      }
+    if (typeof API !== 'undefined' && typeof API.j === 'function') {
+      return await API.j('/api/autocontinue/config', { method: 'POST', body: bodyStr });
     }
+    const r = await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
   }
   fgT?.addEventListener('change', async () => {
     const val = !!fgT.checked;
@@ -393,11 +383,7 @@
       } catch (e1) {
         // 服务端别名路由未部署时，回退到配置接口落盘放行标记
         const allowBody = JSON.stringify({ fakeGreenAllowOnce: true });
-        try {
-          res = await fgPost('/api/autocontinue/config', allowBody);
-        } catch (e2) {
-          res = await fgPost('/api/config', allowBody);
-        }
+        res = await fgPost('/api/autocontinue/config', allowBody);
       }
       toggleFakeGreenWarn(false, '');
       if (typeof toast === 'function') toast('已单次放行假绿守卫');
