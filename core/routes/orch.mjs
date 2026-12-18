@@ -204,8 +204,10 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(orbitSync.synced ? 200 : 404, { ok: orbitSync.synced, ...orbitSync }); return true; }
           }
           if (sub === '/provider/toggle' && req.method === 'POST') {
-            const p = orchStore.toggleProvider(body.id || body.providerId, body.enabled !== false);
-            { send(200, { ok: true, provider: p ? orchStore.getSanitizedProvider(p) : null }); return true; }
+            const pid = body.id || body.providerId;
+            const p = orchStore.toggleProvider(pid, body.enabled !== false);
+            const orbitSync = p ? await syncProviderToOrbit(p.id || pid) : null;
+            { send(200, { ok: true, provider: p ? orchStore.getSanitizedProvider(p) : null, orbitSync }); return true; }
           }
           if (sub === '/provider/delete' && req.method === 'POST') {
             const pid = body.id || body.providerId;

@@ -95,7 +95,8 @@ function verifyPatches(ledger, upstreamId, sourceRoot) {
 // 版本号单一真源：从根目录 package.json 动态读取，避免发版时多处硬编码漂移（VER-P2-1）
 function readSelfVersion() {
   try {
-    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const raw = readFileSync(join(ROOT, 'package.json'), 'utf8').replace(/^\uFEFF/, '');
+    const pkg = JSON.parse(raw);
     return String(pkg.version || '0.0.0');
   } catch {
     return '0.0.0';
@@ -168,7 +169,7 @@ export async function assemble(options = {}) {
     ledger = readLedger();
     surface = readSurfaceLock();
     integration = readIntegrationSurface();
-    step('READ-LOCK', `upstreams=${lock.upstreams.length} patches=${ledger.patches.length}`);
+    step('READ-LOCK', `upstreams=${Object.keys(lock.upstreams || {}).length} patches=${ledger.patches.length}`);
   } catch (err) {
     step('READ-LOCK-FAIL', err.message, 'fail');
     return { ok: false, error: err.message, steps: results.steps };
@@ -203,9 +204,17 @@ export async function assemble(options = {}) {
   const buildMeta = generateBuildMetadata(lock);
   step('BUILD-META', buildMeta);
 
-  // Step 5: 生成工具 schema 目录（全量 20 工具）
-  const schemasDir = join(ROOT, 'plugin', 'schemas');
+  // Step 5: 清空旧产物并生成工具 schema 目录（全量 20 工具）
+  // 必须先清空再生成 schema，否则 Step 6 的清空会把刚生成的 schema 全部删掉
+  const pluginDir = join(ROOT, 'plugin');
+  const schemasDir = join(pluginDir, 'schemas');
   if (!dryRun) {
+    // 先清空旧产物，避免已剔除的大文件/备份目录残留在 plugin/ 中
+    rmSync(pluginDir, { recursive: true, force: true });
+    mkdirSync(pluginDir, { recursive: true });
+    mkdirSync(schemasDir, { recursive: true });
+    mkdirSync(join(pluginDir, 'adapters'), { recursive: true });
+    mkdirSync(join(pluginDir, 'hooks'), { recursive: true });
     const sg = generateToolSchemas(schemasDir, lock, surface);
     step('SCHEMA-GEN', `generated=${sg.generated} remaining=${sg.remaining} total=${sg.total}`);
   } else {
@@ -213,14 +222,7 @@ export async function assemble(options = {}) {
   }
 
   // Step 6: 生成单插件目录结构 + 复制产物（mcp-server.mjs / spa-sidecar.mjs / core/ / stitu_console.html / hooks.json / sidecar.json / vendor/）
-  const pluginDir = join(ROOT, 'plugin');
   if (!dryRun) {
-    // 先清空旧产物，避免已剔除的大文件/备份目录残留在 plugin/ 中
-    rmSync(pluginDir, { recursive: true, force: true });
-    mkdirSync(pluginDir, { recursive: true });
-    mkdirSync(join(pluginDir, 'schemas'), { recursive: true });
-    mkdirSync(join(pluginDir, 'adapters'), { recursive: true });
-    mkdirSync(join(pluginDir, 'hooks'), { recursive: true });
     // 复制真入口 + 核心模块 + 新版控制台前端 + 配置（产物零硬编码独立可运行）
     const copyList = [
       'mcp-server.mjs',
@@ -242,7 +244,7 @@ export async function assemble(options = {}) {
         step('COPY-FILE', f);
       }
     }
-    const copyFilter = (src) => !/(\.test\.mjs$|\.bak|\.backup|\.tmp$)/i.test(src);
+    const copyFilter = (src) => !/(\.test\.mjs$|\.bak|\.backup|\.tmp$|__pycache__|\.pyc$)/i.test(src);
     // 复制 assets/ 目录（含专属双轨棱晶 Logo assets/logo.svg）
     const assetsSrc = join(ROOT, 'assets');
     if (existsSync(assetsSrc)) {
@@ -255,15 +257,20 @@ export async function assemble(options = {}) {
       cpSync(coreSrc, join(pluginDir, 'core'), { recursive: true, filter: copyFilter });
       step('COPY-DIR', 'core/');
     }
-    // 复制 vendor/ 目录（排除 .git 体积，保留可运行源码与 LICENSE）
+    // 复制 vendor/ 目录（排除 .git 体积、本地备份与 local-git 上游的未过滤副本）
     const vendorSrc = join(ROOT, 'vendor');
     if (existsSync(vendorSrc)) {
+      const localGitIds = new Set(upstreamList.filter(u => u.syncMode === 'local-git').map(u => u.id));
       cpSync(vendorSrc, join(pluginDir, 'vendor'), {
         recursive: true,
         filter: (src) => {
           if (src.includes(`${sep}.git`) || src.endsWith('.git')) return false;
-          // 排除本地备份目录（如 prompt-optimizer.bak-20261215-1845），非运行时依赖
-          if (/\.bak-\d/.test(basename(src))) return false;
+          const rel = relative(vendorSrc, src);
+          const top = rel.split(sep)[0];
+          // local-git 上游统一由下方带裁剪过滤的 COPY-LOCAL-VENDOR 复制，避免整份带入 tests/docs/备份
+          if (localGitIds.has(top)) return false;
+          // 排除本地备份目录/文件（如 prompt-optimizer.bak-20261215-1845、config.json.bak）
+          if (/\.bak|\.backup|\.tmp$|__pycache__/i.test(basename(src))) return false;
           return true;
         },
       });
@@ -274,11 +281,12 @@ export async function assemble(options = {}) {
       if (u.syncMode === 'local-git' && u.sourcePath && existsSync(u.sourcePath)) {
         const destVendor = join(pluginDir, 'vendor', u.id);
         // 仅发布运行时所需：排除历史快照 tmp/、文档 docs/、测试 tests/、备份与 CI 目录（体积 ~150MB，用户端不读取）
-        const SKIP_TOP = new Set(['tmp', 'docs', 'tests', '.avatar-ui-bak', '.github']);
+        const SKIP_TOP = new Set(['tmp', 'docs', 'tests', 'test', '.avatar-ui-bak', '.github', '__pycache__', 'node_modules']);
         cpSync(u.sourcePath, destVendor, {
           recursive: true,
           filter: (src) => {
             if (src.includes(`${sep}.git`) || src.endsWith('.git') || src.includes(`${sep}node_modules`)) return false;
+            if (/\.bak|\.backup|\.tmp$/i.test(basename(src)) || /\.pyc$/i.test(src)) return false;
             const rel = relative(u.sourcePath, src);
             const parts = rel.split(sep);
             const top = parts[0];
@@ -298,8 +306,18 @@ export async function assemble(options = {}) {
             const optScript = join(ROOT, 'core', 'optimize-avatars.py');
             const brandingDir = join(destVendor, 'assets', 'branding');
             if (existsSync(optScript) && existsSync(brandingDir)) {
-              const r = spawnSync('python', [optScript, brandingDir], { encoding: 'utf8', timeout: 180000 });
-              if (r.status === 0 && r.stdout && r.stdout.trim()) step('OPTIMIZE-AVATARS', r.stdout.trim().slice(0, 100));
+              const pyCandidates = process.platform === 'win32'
+                ? [['python', []], ['py', ['-3']]]
+                : [['python3', []], ['python', []]];
+              let optOut = '';
+              for (const [cmd, prefixArgs] of pyCandidates) {
+                const r = spawnSync(cmd, [...prefixArgs, optScript, brandingDir], { encoding: 'utf8', timeout: 180000 });
+                if (r.error || r.status !== 0) continue;
+                const out = String(r.stdout || '').trim();
+                if (out) optOut = out;
+                if (/compressed=/i.test(out)) break;
+              }
+              if (optOut) step('OPTIMIZE-AVATARS', optOut.slice(0, 100));
             }
           } catch {}
         }

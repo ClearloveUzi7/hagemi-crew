@@ -340,6 +340,7 @@
     flex-wrap: wrap;
   }
   .panel-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--txt); letter-spacing: -0.01em; }
+  #orch-live-board-panel.is-collapsed .panel-hdr { margin-bottom: 0; padding-bottom: 0; border-bottom-color: transparent; }
   .muted { color: var(--sub); font-size: 12px; }
   .dim { color: var(--dim); font-size: 11.5px; }
 

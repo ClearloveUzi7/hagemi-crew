@@ -97,6 +97,10 @@ async function dispatchTool(name, args = {}) {
       if (args.name) {
         res.unmounted = store.unmountNativeModel(args.name);
       }
+      const demosRemoved = Number(res.cleanedDemos?.removed || 0);
+      if (res.unmounted || demosRemoved > 0) {
+        try { res.refresh = await store.refreshAntigravityModels(); } catch {}
+      }
       res.nativeModels = store.listNativeModels();
       return res;
     }

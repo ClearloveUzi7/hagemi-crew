@@ -154,7 +154,7 @@
       </div>
 
       <!-- 6 大深度融合协同配方（默认折叠，保住首屏执行流程） -->
-      <details class="panel" id="recipes-details" style="margin-bottom:0">
+      <details class="panel" id="recipes-details">
         <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div class="panel-title"><span data-i18n="recipesTitle">深度融合协同配方</span> <span class="tag violet">6 项高阶工作流</span></div>
           <span class="dim" data-i18n="recipesHint">点击展开：一键装填参数或真机触发跨模块协同</span>
@@ -193,22 +193,25 @@
         </div>
       </details>
 
-      <!-- 垂直三步自由编排流水线 -->
-            <!-- 实时并发看板（轮询 GET /api/orch/live-board） -->
+      <!-- 实时并发看板（轮询 GET /api/orch/live-board） -->
       <div class="panel" id="orch-live-board-panel">
         <div class="panel-hdr">
           <div class="panel-title"><span data-i18n="liveBoardTitle">实时执行看板 · 并发任务轮询</span> <span class="tag ice" id="orch-live-board-meta">LIVE</span></div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <span class="dim" id="orch-live-board-updated">-</span>
-            <button class="btn ghost" id="btn-orch-live-board-refresh" style="padding:4px 10px;font-size:11.5px">↻ 立即刷新</button>
+            <button class="btn ghost" id="btn-orch-live-board-refresh" type="button" style="padding:4px 10px;font-size:11.5px">↻ 立即刷新</button>
+            <button class="btn ghost" id="btn-orch-live-board-toggle" type="button" aria-expanded="true" aria-controls="orch-live-board-body" style="padding:4px 10px;font-size:11.5px">▾ 收起</button>
           </div>
         </div>
-        <div id="orch-live-board-cards" class="grid-3">
-          <div class="dim">正在加载实时看板…</div>
+        <div id="orch-live-board-body">
+          <div id="orch-live-board-cards" class="grid-3">
+            <div class="dim">正在加载实时看板…</div>
+          </div>
         </div>
       </div>
 
-<div class="stepper">
+      <!-- 垂直三步自由编排流水线 -->
+      <div class="stepper">
         <div class="step-node" id="step-node-1">
           <div class="step-pin">01</div>
           <div class="panel">
@@ -1580,6 +1583,7 @@
 </div>
 
 <div class="toast-box" id="toast"></div>
+<button class="btn primary" id="btn-skills-back-top" type="button" title="一键回到页面顶部" style="position:fixed;right:26px;bottom:26px;z-index:1150;display:none;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.35)">↑ 回到顶部</button>
 
 <script src="/assets/modules/app-core.js"></script>
 <script src="/assets/modules/i18n.js"></script>

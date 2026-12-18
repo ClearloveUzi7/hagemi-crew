@@ -1606,33 +1606,35 @@ $('#btn-orch-modal-select-all')?.addEventListener('click', () => {
 $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
   const sel = [...window._ORCH_MODAL_SELECTED];
   if (!sel.length) { toast('请先勾选要挂载的模型', 'err'); return; }
-  const pid = window._ORCH_MODAL_PID || ($('#orch-new-id')?.value || '').trim();
-  if (!pid) { toast('请先填写或保存渠道 ID', 'err'); return; }
+  const savedPid = window._ORCH_MODAL_PID || '';
+  if (!savedPid) { toast('请先点击「保存渠道」保存该渠道，再挂载所选模型', 'err'); return; }
   const btn = $('#btn-orch-modal-mount-selected');
   btn.disabled = true;
   try {
-    const syncPid = window._ORCH_MODAL_PID || pid;
-    if (syncPid) {
-      try { await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: syncPid }) }); } catch {}
-    }
-    const r = await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: sel });
-    let info = {};
-    try { info = JSON.parse(extractText(r.result)); } catch {}
-    const mc = Number(info.mountedCount ?? (info.mounted ? info.mounted.length : NaN));
+    await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: savedPid }) });
+    const r = await API.callTool('so_orbit_mount_models', { providerId: savedPid, modelNames: sel });
+    if (r?.isError || r?.result?.isError) throw new Error(extractText(r?.result || r) || '挂载失败');
+    const txt = extractText(r?.result);
+    let info;
+    try { info = JSON.parse(txt); } catch { throw new Error('挂载返回无法解析：' + String(txt || '').slice(0, 160)); }
+    if (!info || typeof info !== 'object') throw new Error('挂载返回为空');
+    const mc = Number(info.mountedCount ?? (Array.isArray(info.mounted) ? info.mounted.length : NaN));
     const failed = Array.isArray(info.failed) ? info.failed : [];
-    if ((Number.isFinite(mc) && mc < sel.length) || failed.length > 0 || info.partial) {
-      const reason = failed.map(f => `${f.model}: ${f.error}`).join('；') || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
+    const okAll = Number.isFinite(mc) && mc >= sel.length && failed.length === 0 && !info.partial;
+    if (!okAll) {
+      const reason = failed.map(f => `${f.model || f.name || '?'}: ${f.error || f.reason || '未知错误'}`).join('；')
+        || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
       toast(`挂载失败：${reason}`, 'err');
     } else {
-      toast(`已挂载 ${Number.isFinite(mc) ? mc : sel.length} 个模型到反重力客户端左下角菜单`);
+      toast(`已挂载 ${mc} 个模型到反重力客户端左下角菜单`);
     }
-    if (!(Number.isFinite(mc) && mc < sel.length) && failed.length === 0 && !info.partial) {
+    if (Number.isFinite(mc) && mc > 0) {
       try { await API.orbitRefreshMenu(); } catch {}
     }
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
     window.renderOrchModalChips();
   } catch (e) {
-    toast('挂载失败：' + e.message, 'err');
+    toast('挂载失败：' + (e.message || e), 'err');
   } finally {
     btn.disabled = false;
   }
@@ -1644,17 +1646,35 @@ $('#btn-orch-modal-unmount-selected')?.addEventListener('click', async () => {
   const btn = $('#btn-orch-modal-unmount-selected');
   btn.disabled = true;
   try {
+    const done = [];
+    const failed = [];
     for (const m of sel) {
-      const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm => nm?._orbitProviderId === pid && nm?.externalModelName === m);
-      const mid = matched?.name || matched?.model || matched?.modelId || m;
-      await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+      const matched = (window._ORBIT_NATIVE_MODELS || []).find(nm =>
+        nm && String(nm._orbitProviderId || '') === String(pid) && String(nm.externalModelName || '') === String(m)
+      );
+      if (!matched) { failed.push({ model: m, error: '未在已挂载列表中' }); continue; }
+      const mid = matched.name || matched.model || matched.modelId;
+      if (!mid) { failed.push({ model: m, error: '缺少挂载标识' }); continue; }
+      try {
+        const res = await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
+        if (res?.isError || res?.result?.isError) throw new Error(extractText(res?.result || res) || '卸载失败');
+        done.push(m);
+      } catch (e) {
+        failed.push({ model: m, error: e?.message || String(e) });
+      }
     }
-    toast(`已从客户端卸载 ${sel.length} 个模型`);
-    try { await API.orbitRefreshMenu(); } catch {}
-    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
-    window.renderOrchModalChips();
+    if (done.length) {
+      try { await API.orbitRefreshMenu(); } catch {}
+      if (typeof refreshModelsHub === 'function') await refreshModelsHub();
+      window.renderOrchModalChips();
+    }
+    if (failed.length) {
+      toast(`卸载完成 ${done.length}/${sel.length}：${failed.map(f => `${f.model}（${f.error}）`).join('；')}`, 'err');
+    } else {
+      toast(`已从客户端卸载 ${done.length} 个模型`);
+    }
   } catch (e) {
-    toast('卸载失败：' + e.message, 'err');
+    toast('卸载失败：' + (e.message || e), 'err');
   } finally {
     btn.disabled = false;
   }
@@ -1788,6 +1808,8 @@ $('#btn-orch-save-provider')?.addEventListener('click', async () => {
     if ($('#orch-new-id')) $('#orch-new-id').value = savedId;
     if ($('#orch-modal-title')) $('#orch-modal-title').textContent = `编辑渠道 · ${saved?.provider?.name || name || savedId}`;
     if ($('#orch-new-clearkey')) $('#orch-new-clearkey').checked = false;
+    if ($('#orch-new-key')) { $('#orch-new-key').value = ''; $('#orch-new-key').type = 'password'; }
+    if ($('#btn-orch-key-toggle')) $('#btn-orch-key-toggle').textContent = '👁 显示';
     const os = saved?.orbitSync;
     toast(os && os.synced === false ? `已保存渠道 [${savedId}]（同步苍蓝星轨失败：${os.error || '未知'}）` : `已保存渠道 [${savedId}]`, os && os.synced === false ? 'err' : 'ok');
     refreshModelsHub();
@@ -2309,7 +2331,27 @@ $('#btn-test-provider').addEventListener('click', async () => {
       out.innerHTML = html;
     }).catch(function(e){ out.textContent = T("引用校验失败：", "Citation verification failed: ") + e.message; });
   }
+  var LIVE_BOARD_COLLAPSE_KEY = "stitu_live_board_collapsed";
+  function isLiveBoardCollapsed(){ try { return localStorage.getItem(LIVE_BOARD_COLLAPSE_KEY) === "1"; } catch (e) { return false; } }
+  function applyLiveBoardCollapsed(collapsed){
+    var panel = $id("orch-live-board-panel");
+    var body = $id("orch-live-board-body");
+    var btn = $id("btn-orch-live-board-toggle");
+    if (panel) panel.classList.toggle("is-collapsed", !!collapsed);
+    if (body) body.style.display = collapsed ? "none" : "";
+    if (btn) {
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.textContent = collapsed ? T("▸ 展开", "▸ Expand") : T("▾ 收起", "▾ Collapse");
+    }
+  }
   function init(){
+    applyLiveBoardCollapsed(isLiveBoardCollapsed());
+    var tb = $id("btn-orch-live-board-toggle");
+    if (tb) tb.addEventListener("click", function(){
+      var next = !isLiveBoardCollapsed();
+      try { localStorage.setItem(LIVE_BOARD_COLLAPSE_KEY, next ? "1" : "0"); } catch (e) {}
+      applyLiveBoardCollapsed(next);
+    });
     var rb = $id("btn-orch-live-board-refresh"); if (rb) rb.addEventListener("click", function(){ loadLiveBoard(); });
     var hEl = $id("orch-budget-hour-tokens"); if (hEl) hEl.addEventListener("change", saveBudget);
     var cEl = $id("orch-budget-fail-cap"); if (cEl) cEl.addEventListener("change", saveBudget);

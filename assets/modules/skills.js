@@ -677,6 +677,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
   (function initSkillsBackTop() {
     const btn = $('#btn-skills-back-top');
     if (!btn) return;
+    btn.dataset.backTopBound = '1';
     let lastScroller = null;
     const syncVis = (ev) => {
       const inSkills = $('#persp-skills')?.classList.contains('active');
@@ -704,6 +705,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
       try { $('#persp-skills')?.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
       try { if (lastScroller && lastScroller.scrollTo) lastScroller.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
     });
+    syncVis();
   })();
   $('#skill-tier-filter')?.addEventListener('change', () => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });
   $('#skill-sort')?.addEventListener('change', () => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });

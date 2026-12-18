@@ -10,7 +10,7 @@ import sys
 from io import BytesIO
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
 except Exception:
     sys.exit(0)
 
@@ -26,7 +26,7 @@ for f in files:
         size = os.path.getsize(f)
         if size < 8000:
             continue
-        im = Image.open(f).convert("RGB")
+        im = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
         if max(im.size) > 512:
             im.thumbnail((512, 512))
         buf = BytesIO()
