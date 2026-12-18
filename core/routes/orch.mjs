@@ -26,6 +26,35 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           const safeImport = async (relPath) => {
             try { return await import(pathToFileURL(join(orchDir, relPath)).href); } catch { return null; }
           };
+          // 将协奏台渠道镜像到苍蓝星轨 (azure-orbit) 渠道库，确保「挂载所选」能找到新渠道
+          const syncProviderToOrbit = async (providerId) => {
+            try {
+              const full = orchStore.getProviderWithSecret(providerId);
+              if (!full) return { synced: false, error: 'Provider not found: ' + providerId };
+              const cfgOrbitLib = join(homeDir, '.gemini', 'config', 'plugins', 'azure-orbit', 'lib');
+              const orbitLibDir = existsSync(cfgOrbitLib) ? cfgOrbitLib : join(spaDir, 'vendor', 'azure-orbit', 'lib');
+              const orbitMod = await import(pathToFileURL(join(orbitLibDir, 'orbit-store.mjs')).href);
+              const oStore = new orbitMod.OrbitStore();
+              oStore.upsertProvider({
+                id: full.id,
+                name: full.name || full.id,
+                preset: full.preset || 'custom',
+                tag: full.tag || '自定义',
+                protocol: full.protocol === 'anthropic' ? 'anthropic' : 'openai',
+                baseUrl: full.baseUrl,
+                apiKey: full.apiKey || '',
+                clearApiKey: !full.apiKey,
+                enabled: full.enabled !== false,
+                models: Array.isArray(full.models) ? full.models : [],
+                headers: full.headers && typeof full.headers === 'object' && !Array.isArray(full.headers) ? full.headers : {},
+                stabilityTier: full.stabilityTier,
+                complianceTag: full.complianceTag,
+              });
+              return { synced: true };
+            } catch (e) {
+              return { synced: false, error: e?.message || String(e) };
+            }
+          };
           const body = (req.method !== 'GET' && req.method !== 'HEAD') ? await readBody(req).catch(() => ({})) : {};
 
           if (sub === '/state' && req.method === 'GET') {
@@ -165,7 +194,14 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           }
           if (sub === '/provider' && req.method === 'POST') {
             const p = orchStore.upsertProvider(body);
-            { send(200, { ok: true, provider: orchStore.getSanitizedProvider(p) }); return true; }
+            const orbitSync = await syncProviderToOrbit(p.id);
+            { send(200, { ok: true, provider: orchStore.getSanitizedProvider(p), orbitSync }); return true; }
+          }
+          if (sub === '/provider/sync-orbit' && req.method === 'POST') {
+            const pid = String(body.id || body.providerId || '').trim();
+            if (!pid) { send(400, { error: 'provider id required' }); return true; }
+            const orbitSync = await syncProviderToOrbit(pid);
+            { send(orbitSync.synced ? 200 : 404, { ok: orbitSync.synced, ...orbitSync }); return true; }
           }
           if (sub === '/provider/toggle' && req.method === 'POST') {
             const p = orchStore.toggleProvider(body.id || body.providerId, body.enabled !== false);
@@ -201,6 +237,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const models = await llmMod.fetchProviderModels(fullProv);
             if (Array.isArray(models) && models.length) {
               orchStore.upsertProvider({ ...fullProv, models });
+              await syncProviderToOrbit(fullProv.id);
             }
             { send(200, { ok: true, models: models || [] }); return true; }
           }

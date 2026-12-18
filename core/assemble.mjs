@@ -18,6 +18,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, cpSync, rmSync } from 'node:fs';
 import { resolve, join, relative, sep, basename } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 const LOG_TAG = '[stitu-o]';
@@ -291,6 +292,17 @@ export async function assemble(options = {}) {
           },
         });
         step('COPY-LOCAL-VENDOR', u.id);
+        // 可选：重编码专家头像 JPEG 以进一步压缩发行包（无 Python/Pillow 时自动跳过）
+        if (u.id === 'agy-agency-agents') {
+          try {
+            const optScript = join(ROOT, 'core', 'optimize-avatars.py');
+            const brandingDir = join(destVendor, 'assets', 'branding');
+            if (existsSync(optScript) && existsSync(brandingDir)) {
+              const r = spawnSync('python', [optScript, brandingDir], { encoding: 'utf8', timeout: 180000 });
+              if (r.status === 0 && r.stdout && r.stdout.trim()) step('OPTIMIZE-AVATARS', r.stdout.trim().slice(0, 100));
+            }
+          } catch {}
+        }
       }
     }
     // 写 plugin.json（保留 id='stitu-o-workbench' 兼容 publish.mjs，其余元数据与根目录 plugin.json / public-surface.lock.json 对齐）

@@ -457,7 +457,7 @@
               <div><label class="lbl">菜单显示名称</label><input type="text" id="nm-display" /></div>
               <div><label class="lbl">上游模型 ID</label><input type="text" id="nm-ext" /></div>
               <div><label class="lbl">覆盖 API URL（可选）</label><input type="text" id="nm-apiurl" /></div>
-              <div><label class="lbl">覆盖 API Key（留空不改）</label><input type="password" id="nm-apikey" /></div>
+              <div><label class="lbl">覆盖 API Key（留空不改）</label><div style="display:flex;gap:6px;align-items:center"><input type="password" id="nm-apikey" style="flex:1" /><button type="button" class="btn ghost" id="btn-nm-key-toggle" title="显示/隐藏 API Key" style="padding:2px 8px;font-size:11px;white-space:nowrap">👁 显示</button></div></div>
               <div><label class="lbl">上下文窗口</label><input type="number" id="nm-ctx" min="4096" max="4000000" value="200000" /></div>
               <div><label class="lbl">最大输出 Tokens</label><input type="number" id="nm-maxout" min="512" max="500000" value="16384" /></div>
             </div>
@@ -1502,7 +1502,7 @@
         <label class="lbl">API Key</label>
         <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--sub);cursor:pointer"><input type="checkbox" id="orch-new-clearkey" /> 清空旧密钥</label>
       </div>
-      <input type="password" id="orch-new-key" placeholder="填入 API 密钥（本地 Ollama 可留空；编辑时留空不改旧密钥）" />
+      <div style="display:flex;gap:6px;align-items:center"><input type="password" id="orch-new-key" style="flex:1" placeholder="填入 API 密钥（本地 Ollama 可留空；编辑时留空不改旧密钥）" /><button type="button" class="btn ghost" id="btn-orch-key-toggle" title="显示/隐藏 API Key" style="padding:2px 8px;font-size:11px;white-space:nowrap">👁 显示</button></div>
       <div class="dim" style="font-size:11px;margin-top:3px">密钥将安全保存在本地 <code>~/.gemini/external-orchestrator/config.json</code></div>
     </div>
     <div>

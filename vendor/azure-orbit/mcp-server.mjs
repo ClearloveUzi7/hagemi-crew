@@ -78,12 +78,17 @@ async function dispatchTool(name, args = {}) {
         patchStatus: store.getPatchStatus(),
         sidecarLink: "[苍蓝星轨](sidecar://azure-orbit/orbit/)"
       };
-    case "orbit_mount_models":
-      return await store.mountBatchModels({
+    case "orbit_mount_models": {
+      const res = await store.mountBatchModels({
         providerId: args.providerId,
         modelNames: args.modelNames,
         removeDemos: Boolean(args.removeDemos)
       });
+      if (res && res.mountedCount > 0) {
+        try { res.refresh = await store.refreshAntigravityModels(); } catch {}
+      }
+      return res;
+    }
     case "orbit_unmount_model": {
       const res = {};
       if (args.cleanDemos) {

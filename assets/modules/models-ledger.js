@@ -73,6 +73,8 @@ async function refreshModelsHub() {
       $('#nm-ext').value = obj.externalModelName || obj.model || oldName;
       $('#nm-apiurl').value = obj.apiUrl || obj.baseUrl || '';
       $('#nm-apikey').value = '';
+      $('#nm-apikey').type = 'password';
+      if ($('#btn-nm-key-toggle')) $('#btn-nm-key-toggle').textContent = '👁 显示';
       $('#nm-ctx').value = obj.contextWindow || 200000;
       $('#nm-maxout').value = obj.maxOutputTokens || 16384;
       $('#nm-thinking').checked = !!obj.thinking;
@@ -1548,6 +1550,8 @@ window.openOrchProviderModal = (p = null) => {
   $('#orch-new-protocol').value = p?.protocol || 'openai';
   $('#orch-new-url').value = p?.baseUrl || p?.url || '';
   $('#orch-new-key').value = '';
+  if ($('#orch-new-key')) $('#orch-new-key').type = 'password';
+  if ($('#btn-orch-key-toggle')) $('#btn-orch-key-toggle').textContent = '👁 显示';
   $('#orch-new-timeout').value = p?.timeoutMs || 120000;
   if ($('#orch-new-default-effort')) $('#orch-new-default-effort').value = p?.defaultReasoningEffort || '';
   $('#orch-new-headers').value = p?.headers ? JSON.stringify(p.headers) : '';
@@ -1570,6 +1574,18 @@ window.openOrchProviderModal = (p = null) => {
 };
 $('#btn-open-add-provider')?.addEventListener('click', () => window.openOrchProviderModal(null));
 $('#btn-close-provider-modal')?.addEventListener('click', () => $('#orch-provider-modal')?.classList.remove('open'));
+// API Key 显隐切换
+function _bindKeyVisibility(btnId, inputId) {
+  const btn = $('#' + btnId), inp = $('#' + inputId);
+  if (!btn || !inp) return;
+  btn.addEventListener('click', () => {
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? '🙈 隐藏' : '👁 显示';
+  });
+}
+_bindKeyVisibility('btn-orch-key-toggle', 'orch-new-key');
+_bindKeyVisibility('btn-nm-key-toggle', 'nm-apikey');
 $('#btn-cancel-provider-modal')?.addEventListener('click', () => $('#orch-provider-modal')?.classList.remove('open'));
 $('#orch-provider-modal')?.addEventListener('click', (e) => { if (e.target.id === 'orch-provider-modal') e.target.classList.remove('open'); });
 $('#btn-orch-modal-add-model')?.addEventListener('click', () => {
@@ -1595,8 +1611,24 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
   const btn = $('#btn-orch-modal-mount-selected');
   btn.disabled = true;
   try {
-    await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: sel });
-    toast(`已挂载 ${sel.length} 个模型到反重力客户端左下角菜单`);
+    const syncPid = window._ORCH_MODAL_PID || pid;
+    if (syncPid) {
+      try { await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: syncPid }) }); } catch {}
+    }
+    const r = await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: sel });
+    let info = {};
+    try { info = JSON.parse(extractText(r.result)); } catch {}
+    const mc = Number(info.mountedCount ?? (info.mounted ? info.mounted.length : NaN));
+    const failed = Array.isArray(info.failed) ? info.failed : [];
+    if ((Number.isFinite(mc) && mc < sel.length) || failed.length > 0 || info.partial) {
+      const reason = failed.map(f => `${f.model}: ${f.error}`).join('；') || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
+      toast(`挂载失败：${reason}`, 'err');
+    } else {
+      toast(`已挂载 ${Number.isFinite(mc) ? mc : sel.length} 个模型到反重力客户端左下角菜单`);
+    }
+    if (!(Number.isFinite(mc) && mc < sel.length) && failed.length === 0 && !info.partial) {
+      try { await API.orbitRefreshMenu(); } catch {}
+    }
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
     window.renderOrchModalChips();
   } catch (e) {
@@ -1618,6 +1650,7 @@ $('#btn-orch-modal-unmount-selected')?.addEventListener('click', async () => {
       await API.callTool('so_orbit_unmount_model', { name: mid, model: mid, modelId: mid });
     }
     toast(`已从客户端卸载 ${sel.length} 个模型`);
+    try { await API.orbitRefreshMenu(); } catch {}
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
     window.renderOrchModalChips();
   } catch (e) {
@@ -1747,10 +1780,20 @@ $('#btn-orch-save-provider')?.addEventListener('click', async () => {
     if (window._ORCH_MODAL_EFFORTS?.[m]) modelReasoningEffort[m] = window._ORCH_MODAL_EFFORTS[m];
   }
   if (!id || !baseUrl) { toast('请填写渠道 ID 与 Base URL', 'err'); return; }
-  await API.orchProviderSave({ id, name, protocol, baseUrl, timeoutMs, defaultReasoningEffort, modelReasoningEffort, ...(defaultModel ? { defaultModel } : {}), ...(headers ? { headers } : {}), ...(clearApiKey ? { clearApiKey: true } : {}), ...(apiKey ? { apiKey } : {}), ...(models.length ? { models } : {}), enabled: true });
-  $('#orch-provider-modal')?.classList.remove('open');
-  toast(`已保存渠道 [${id}]`);
-  refreshModelsHub();
+  const tag = ($('#orch-new-tag')?.value || '').trim();
+  try {
+    const saved = await API.orchProviderSave({ id, name, protocol, baseUrl, timeoutMs, defaultReasoningEffort, modelReasoningEffort, ...(tag ? { tag } : {}), ...(defaultModel ? { defaultModel } : {}), ...(headers ? { headers } : {}), ...(clearApiKey ? { clearApiKey: true } : {}), ...(apiKey ? { apiKey } : {}), ...(models.length ? { models } : {}), enabled: true });
+    const savedId = saved?.provider?.id || id;
+    window._ORCH_MODAL_PID = savedId;
+    if ($('#orch-new-id')) $('#orch-new-id').value = savedId;
+    if ($('#orch-modal-title')) $('#orch-modal-title').textContent = `编辑渠道 · ${saved?.provider?.name || name || savedId}`;
+    if ($('#orch-new-clearkey')) $('#orch-new-clearkey').checked = false;
+    const os = saved?.orbitSync;
+    toast(os && os.synced === false ? `已保存渠道 [${savedId}]（同步苍蓝星轨失败：${os.error || '未知'}）` : `已保存渠道 [${savedId}]`, os && os.synced === false ? 'err' : 'ok');
+    refreshModelsHub();
+  } catch (e) {
+    toast('保存失败：' + e.message, 'err');
+  }
 });
 function populateRoleModalSelects(preferProv = '', preferModel = '') {
   const pSel = $('#orch-role-provider'), mSel = $('#orch-role-model'), cInp = $('#orch-role-model-custom');
