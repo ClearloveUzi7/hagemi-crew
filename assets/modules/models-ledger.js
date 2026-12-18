@@ -9,8 +9,19 @@ async function refreshModelsHub() {
     try { parsed = JSON.parse(txt); } catch {}
     const models = parsed.nativeModels || parsed.models || parsed.customModels || [];
     window._ORBIT_NATIVE_MODELS = models;
-    $('#native-models-count').textContent = `${models.length} 个已挂载`;
-    $('#mon-models').textContent = `${models.length} 个挂载`;
+    const slotCount = models.length;
+    const baseKey = (m) => {
+      if (typeof m === 'object') return String(m.externalModelName || m.model || m.id || m.name || '');
+      const s = String(m);
+      const parts = s.split('/');
+      return parts.length >= 3 ? parts.slice(2).join('/') : s;
+    };
+    const uniqueBase = new Set(models.map(baseKey).filter(Boolean));
+    const countText = uniqueBase.size && uniqueBase.size !== slotCount
+      ? `${uniqueBase.size} 模型 / ${slotCount} 档位`
+      : `${slotCount} 个已挂载`;
+    $('#native-models-count').textContent = countText;
+    $('#mon-models').textContent = countText;
     $('#native-models-list').innerHTML = models.length
       ? models.map(m => {
           const id = typeof m === 'string' ? m : (m.id || m.name || m.model || JSON.stringify(m));
@@ -977,6 +988,31 @@ $('#btn-orbit-prune-orphans')?.addEventListener('click', async () => {
     toast(msg, 'err');
   } finally { btn.disabled = false; btn.textContent = old; }
 });
+$('#btn-orbit-clear-all')?.addEventListener('click', async () => {
+  const total = (window._ORBIT_NATIVE_MODELS || []).length;
+  if (!total) { toast('当前没有已挂载模型，无需清空'); return; }
+  const ok = await window.stituConfirm({
+    title: '一键清空全部挂载',
+    message: `将移除全部 ${total} 个已挂载模型档位，并自动备份原文件。确认继续？`,
+    okText: '确认清空',
+    danger: true,
+  });
+  if (!ok) return;
+  const btn = $('#btn-orbit-clear-all');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '清空中…';
+  try {
+    const r = await API.orbitClearAll({});
+    const msg = `已清空 ${r.removed ?? total} 个挂载（已备份至 ${r.backupPath || 'custom_models.json.bak'}）`;
+    setOrbitInlineStatus('#orbit-action-status', msg, true);
+    toast(msg);
+    refreshModelsHub();
+  } catch (e) {
+    const msg = '一键清空失败：' + e.message;
+    setOrbitInlineStatus('#orbit-action-status', msg, false);
+    toast(msg, 'err');
+  } finally { btn.disabled = false; btn.textContent = old; }
+});
 $('#btn-orch-pg-run')?.addEventListener('click', async () => {
   const pgMode = $('#orch-pg-mode')?.value || 'direct';
   const target = ($('#orch-pg-provider')?.value || 'local-gateway').trim();
@@ -1164,93 +1200,65 @@ $('#btn-orch-export-ledger')?.addEventListener('click', () => {
   toast('已导出省流账本 CSV');
 });
 $('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
-  const btn = $('#btn-orch-auto-assign-roles');
-  const ost = await API.orchState();
-  const provs = (ost?.config?.providers || []).filter(p => p && p.enabled !== false);
-  const pool = [];
-  for (const p of provs) {
-    const ms = Array.isArray(p.models) && p.models.length ? p.models : (p.defaultModel ? [p.defaultModel] : []);
-    for (const m of ms) {
-      if (!m) continue;
-      const latKey = `${p.id}::${m}`;
-      const lat = window._ORCH_LATENCY_MAP?.[latKey];
-      // 跳过明确测速失败的模型
-      if (lat && lat.ok === false) continue;
-      pool.push({
-        provider: p.id,
-        model: m,
-        ms: lat && typeof lat.ms === 'number' ? lat.ms : (p.defaultModel === m ? 350 : 600),
-        isDefault: p.defaultModel === m,
-      });
-    }
-  }
-  if (!pool.length) {
-    toast('当前没有可用的已启用渠道模型，请先在「模型渠道」添加并启用模型', 'err');
-    return;
-  }
-  const scoreTier = (m) => {
-    const s = String(m).toLowerCase();
-    const isStrong = /(opus|o3|o1|r1|reasoner|thinking|2\.5-pro|gpt-5|gpt-4\.1|sonnet|claude|235b|glm-5|kimi-k2)/.test(s);
-    const isFast = /(flash|mini|haiku|nano|lite|8b|7b|instant|turbo|air)/.test(s);
-    const isBalanced = /(coder|deepseek|qwen|gpt-4o|gemini|glm-4|minimax|sonnet)/.test(s);
-    return { isStrong, isFast, isBalanced };
-  };
-  const pickSorted = (tier) => {
-    return [...pool].sort((a, b) => {
-      const ta = scoreTier(a.model), tb = scoreTier(b.model);
-      const ma = tier === 'strong' ? (ta.isStrong ? 2 : ta.isBalanced ? 1 : 0)
-        : tier === 'fast' ? (ta.isFast ? 2 : ta.isBalanced ? 1 : 0)
-        : (ta.isBalanced ? 2 : ta.isStrong ? 1 : 0);
-      const mb = tier === 'strong' ? (tb.isStrong ? 2 : tb.isBalanced ? 1 : 0)
-        : tier === 'fast' ? (tb.isFast ? 2 : tb.isBalanced ? 1 : 0)
-        : (tb.isBalanced ? 2 : tb.isStrong ? 1 : 0);
-      if (mb !== ma) return mb - ma;
-      if (a.isDefault !== b.isDefault) return b.isDefault ? 1 : -1;
-      return a.ms - b.ms;
-    });
-  };
-  const profiles = ost?.config?.routing?.profiles || {};
-  const roleKeys = Object.keys(profiles);
-  if (!roleKeys.length) {
-    toast('未检测到角色预设列表', 'err');
-    return;
-  }
-  if (btn) { btn.disabled = true; btn.textContent = '分配中…'; }
+  const overlay = $('#orch-auto-assign-overlay');
+  const listBox = $('#orch-aa-provider-list');
+  if (!overlay || !listBox) return;
+  let provs = [];
   try {
-    let updated = 0;
-    for (const rk of roleKeys) {
-      const rv = profiles[rk] || {};
-      const tier = /(reasoner|architect|reviewer|triager|security)/.test(rk) ? 'strong'
-        : /(fast|bulk-scan|doc-write)/.test(rk) ? 'fast'
-        : 'balanced';
-      const ranked = pickSorted(tier);
-      const primary = ranked[0];
-      // 容灾链优先挑选不同渠道的模型，其次同渠道次优模型，最多 2 个
-      const fbs = [];
-      const diffProv = ranked.filter(x => x.provider !== primary.provider);
-      const sameProv = ranked.filter(x => x.provider === primary.provider && x.model !== primary.model);
-      for (const cand of [...diffProv, ...sameProv]) {
-        if (fbs.length >= 2) break;
-        fbs.push({ provider: cand.provider, model: cand.model });
-      }
-      const effort = tier === 'strong' ? 'high'
-        : tier === 'fast' ? 'low'
-        : 'medium';
-      await API.orchSaveRole({
-        ...rv,
-        key: rk,
-        primary: `${primary.provider}:${primary.model}`,
-        provider: primary.provider,
-        model: primary.model,
-        reasoningEffort: effort,
-        fallbacks: fbs.map(x => `${x.provider}:${x.model}`),
-      });
-      updated++;
+    const ost = await API.orchState();
+    provs = (ost?.config?.providers || []).filter(p => p && p.enabled !== false);
+  } catch (e) { toast('读取渠道失败：' + e.message, 'err'); return; }
+  if (!provs.length) { toast('当前没有已启用渠道，请先在「模型渠道」添加并启用', 'err'); return; }
+  listBox.innerHTML = provs.map(p => {
+    const modelCount = Array.isArray(p.models) && p.models.length ? p.models.length : (p.defaultModel ? 1 : 0);
+    const lt = p.lastTest;
+    const summary = lt ? (lt.ok ? `✓ ${lt.latencyMs ?? '-'}ms` : '✕ 上次异常') : '未测速';
+    return `<label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:12.5px">
+      <input type="checkbox" data-orch-aa-pid="${esc(p.id)}" checked />
+      <span style="flex:1;min-width:0"><b>${esc(p.name || p.id)}</b> <span class="dim">(${modelCount} 模型)</span></span>
+      <span class="dim" style="font-size:11px;flex:none">${esc(summary)}</span>
+    </label>`;
+  }).join('');
+  $('#orch-aa-status').style.display = 'none';
+  overlay.style.display = 'flex';
+});
+$('#orch-aa-select-all')?.addEventListener('change', (e) => {
+  $$('#orch-aa-provider-list [data-orch-aa-pid]').forEach(cb => { cb.checked = e.target.checked; });
+});
+$('#btn-orch-aa-cancel')?.addEventListener('click', () => {
+  const overlay = $('#orch-auto-assign-overlay');
+  if (overlay) overlay.style.display = 'none';
+});
+$('#btn-orch-aa-confirm')?.addEventListener('click', async () => {
+  const providerIds = $$('#orch-aa-provider-list [data-orch-aa-pid]:checked').map(cb => cb.dataset.orchAaPid);
+  if (!providerIds.length) { toast('请先勾选至少一个测试渠道', 'err'); return; }
+  const forceProbe = !!$('#orch-aa-force-probe')?.checked;
+  const statusEl = $('#orch-aa-status');
+  const confirmBtn = $('#btn-orch-aa-confirm');
+  const mainBtn = $('#btn-orch-auto-assign-roles');
+  statusEl.style.display = 'block';
+  statusEl.textContent = `正在实测 ${providerIds.length} 个渠道并分配角色…`;
+  confirmBtn.disabled = true; confirmBtn.textContent = '测通并分配中…';
+  if (mainBtn) { mainBtn.disabled = true; mainBtn.textContent = '测通并分配中…'; }
+  try {
+    const r = await API.orchAutoAssign({ providerIds, forceProbe });
+    if (!r || r.ok === false) {
+      const detail = r?.failedModels?.length ? `失败模型：${r.failedModels.slice(0, 5).map(x => x.provider + ':' + x.model).join(', ')}` : (r?.error || '无可用模型');
+      statusEl.textContent = '分配失败：' + detail;
+      toast('智能分配失败：' + detail, 'err');
+      return;
     }
-    toast(`已为 ${updated} 个角色一键智能分配主力与跨渠道容灾模型`);
+    const msg = `已实测 ${r.probedCount ?? '-'} 模型（通过 ${r.passedCount ?? '-'}），为 ${r.updatedRoles ?? '-'} 个角色完成分配`;
+    statusEl.textContent = msg;
+    toast(msg, 'ok');
+    $('#orch-auto-assign-overlay').style.display = 'none';
     await refreshModelsHub();
+  } catch (e) {
+    statusEl.textContent = '分配失败：' + e.message;
+    toast('智能分配失败：' + e.message, 'err');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键智能分配模型'; }
+    confirmBtn.disabled = false; confirmBtn.textContent = '测通并分配';
+    if (mainBtn) { mainBtn.disabled = false; mainBtn.textContent = '⚡ 一键智能分配模型'; }
   }
 });
 $('#btn-orch-save-settings')?.addEventListener('click', async () => {

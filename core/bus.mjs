@@ -535,10 +535,21 @@ export function createBus(options = {}) {
         if (stRes.ok) {
           const st = await stRes.json();
           if (st?.config?.enabled !== false) {
-            await fetch(`${acBase}/api/toggle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-            acPaused = true;
-            traceNode(tid, 'auto-continue', '熔断联动暂停', `已暂停 18797 续跑 (${result.reason})`, tid);
-            log('FUSE-LINK-AC-PAUSE', `paused 18797 reason=${result.reason}`, tid);
+            // 使用幂等 POST /api/config 而非 /toggle，避免并发下反向切换；必须带本机 Origin 头否则 403
+            const toggleRes = await fetch(`${acBase}/api/config`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Origin': acBase },
+              body: JSON.stringify({ enabled: false }),
+            });
+            if (toggleRes.ok) {
+              acPaused = true;
+              traceNode(tid, 'auto-continue', '熔断联动暂停', `已暂停 18797 续跑 (${result.reason})`, tid);
+              log('FUSE-LINK-AC-PAUSE', `paused 18797 reason=${result.reason}`, tid);
+            } else {
+              const errText = await toggleRes.text().catch(() => '');
+              traceNode(tid, 'auto-continue', '熔断联动暂停失败', `HTTP ${toggleRes.status} ${errText.slice(0, 120)}`, tid);
+              log('FUSE-LINK-AC-FAIL', `HTTP ${toggleRes.status} ${errText.slice(0, 120)}`, tid);
+            }
           }
         }
       } catch (e) {

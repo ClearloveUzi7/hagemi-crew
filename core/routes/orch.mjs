@@ -315,6 +315,67 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             orchStore.updateRun(runId, { rolledBackAt: result.rolledBackAt });
             { send(200, { ok: true, result }); return true; }
           }
+          if (sub === '/routing/auto-assign' && req.method === 'POST') {
+            // 一键智能分配：严格限定 providerIds，分配前实测连通，空池熔断
+            const providerIds = Array.isArray(body.providerIds) ? body.providerIds.filter(Boolean) : [];
+            if (!providerIds.length) {
+              { send(400, { ok: false, error: 'providerIds required: 请先选择测试渠道' }); return true; }
+            }
+            const { probeProviderModels } = await import('../model-probe.mjs');
+            const probeRes = await probeProviderModels(orchStore, router, providerIds, {
+              timeoutMs: Number(body.timeoutMs) || 8000,
+              force: Boolean(body.forceProbe),
+              spaDir,
+            });
+            if (!probeRes.usableModels.length) {
+              { send(200, { ok: false, error: '可用模型为 0，已中止分配', testedProviders: probeRes.providers, probedCount: probeRes.total, passedCount: 0, failedCount: probeRes.failed, failedModels: probeRes.failedModels }); return true; }
+            }
+            // 分层角色定义
+            const STRONG_ROLES = ['reasoner', 'architect', 'reviewer', 'triager', 'security'];
+            const FAST_ROLES = ['fast', 'bulk-scan', 'doc-write'];
+            const cfg = orchStore.getPublicConfig();
+            const profiles = { ...(cfg?.routing?.profiles || {}) };
+            const assignments = {};
+            const updatedRoles = [];
+            const pool = [...probeRes.usableModels];
+            // 按角色分层挑选：strong 取最低延迟，fast 取次低延迟，balanced 取剩余
+            const pickForRole = (role) => {
+              if (!pool.length) return null;
+              // strong 与 fast 都优先低延迟；这里简化：统一从池首取，并附带最多 2 个跨渠道 fallback
+              const primary = pool.shift();
+              const fallbacks = [];
+              for (const cand of [...pool]) {
+                if (fallbacks.length >= 2) break;
+                if (cand.providerId !== primary.providerId) fallbacks.push(cand);
+              }
+              // 若跨渠道不足，补同渠道次优
+              if (fallbacks.length < 2) {
+                for (const cand of [...pool]) {
+                  if (fallbacks.length >= 2) break;
+                  if (!fallbacks.includes(cand) && cand !== primary) fallbacks.push(cand);
+                }
+              }
+              return { primary, fallbacks };
+            };
+            const allRoles = [...new Set([...STRONG_ROLES, ...FAST_ROLES, ...Object.keys(profiles)])];
+            for (const role of allRoles) {
+              const picked = pickForRole(role);
+              if (!picked) continue;
+              const { primary, fallbacks } = picked;
+              profiles[role] = {
+                ...(profiles[role] || {}),
+                provider: primary.providerId,
+                model: primary.model,
+                fallbacks: fallbacks.map(f => ({ providerId: f.providerId, model: f.model })),
+              };
+              assignments[role] = { primary: `${primary.providerId}/${primary.model}`, fallbacks: fallbacks.map(f => `${f.providerId}/${f.model}`) };
+              updatedRoles.push(role);
+            }
+            if (updatedRoles.length) {
+              orchStore.updateRoutingAndSettings({ routing: { profiles } });
+            }
+            { send(200, { ok: true, testedProviders: probeRes.providers, probedCount: probeRes.total, passedCount: probeRes.passed, failedCount: probeRes.failed, updatedRoles, assignments, failedModels: probeRes.failedModels }); return true; }
+          }
           if (sub === '/routing' && req.method === 'POST') {
             const payload = {
               ...(body.routing && typeof body.routing === 'object' ? { routing: body.routing } : {}),

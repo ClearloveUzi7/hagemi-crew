@@ -459,6 +459,7 @@
               <button class="btn ghost" id="btn-orbit-prune-orphans" title="移除已从「模型渠道」删除的残留原生模型（如旧渠道遗留）">清理已删渠道残留</button>
               <button class="btn ghost" id="btn-orbit-refresh-menu" title="通知反重力客户端立即重新读取左下角模型列表">↻ 刷新左下角菜单</button>
               <button class="btn ghost" id="btn-orbit-open-file" title="在资源管理器中定位 custom_models.json">打开模型文件</button>
+              <button class="btn ghost" style="color:var(--err,#f87171)" id="btn-orbit-clear-all" title="一键清空全部已挂载模型（自动备份）">🗑 一键清空全部挂载</button>
               <button class="btn ghost" id="btn-check-patch">查看客户端补丁</button>
             </div>
           </div>
@@ -549,6 +550,24 @@
             <button class="btn primary" id="btn-orch-auto-assign-roles" title="根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链">⚡ 一键智能分配模型</button>
             <button class="btn ghost" id="btn-orch-reset-all-breakers">重置全部熔断</button>
             <button class="btn ghost" id="btn-refresh-routing">刷新</button>
+          </div>
+        </div>
+        <div id="orch-auto-assign-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998;align-items:center;justify-content:center">
+          <div style="background:var(--card-bg,#1e2128);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:min(520px,92vw);max-height:84vh;overflow:auto">
+            <div style="font-size:14px;font-weight:600;margin-bottom:4px">⚡ 一键智能分配模型</div>
+            <div class="dim" style="font-size:12px;margin-bottom:10px">只对勾选的已启用渠道实测连通，再按角色分层分配主力与跨渠道容灾链</div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:10px;cursor:pointer">
+              <input type="checkbox" id="orch-aa-select-all" checked /> 全选 / 全不选
+            </label>
+            <div id="orch-aa-provider-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px"></div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:14px;cursor:pointer">
+              <input type="checkbox" id="orch-aa-force-probe" checked /> 分配前强制重新实测（忽略缓存）
+            </label>
+            <div id="orch-aa-status" class="dim" style="display:none;font-size:12px;margin-bottom:10px;padding:7px 10px;border:1px solid var(--border);border-radius:8px"></div>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+              <button class="btn ghost" id="btn-orch-aa-cancel">取消</button>
+              <button class="btn primary" id="btn-orch-aa-confirm">测通并分配</button>
+            </div>
           </div>
         </div>
         <div class="grid-3" id="orch-roles-cards-grid" style="margin-bottom:14px"></div>
@@ -1218,7 +1237,7 @@
             <label><input type="checkbox" data-ack="pauseWhenOffline"> 离线时暂停</label>
           </div>
           <div class="grid-2" style="gap:6px 16px;margin-bottom:8px">
-            <label>循环最大轮次 <input class="inp" type="number" data-ack="loopMaxIterations" min="1"></label>
+            <label>循环最大轮次 <input class="inp" type="number" data-ack="loopMaxIterations" min="0"> <span class="dim">（0 = 不限）</span></label>
             <label>宽限 ms <input class="inp" type="number" data-ack="graceMs" min="0"></label>
             <label>冷却 ms <input class="inp" type="number" data-ack="cooldownMs" min="0"></label>
             <label>最大连续次数 <input class="inp" type="number" data-ack="maxConsecutive" min="1"></label>

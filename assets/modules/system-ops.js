@@ -339,9 +339,8 @@
     return null;
   }
   async function acConfigPatch(patch) {
-    const cur = await acStateFetch();
-    const body = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? Object.assign({}, cur, patch) : patch;
-    const bodyStr = JSON.stringify(body);
+    // 只发增量 patch，避免并发下整包覆盖其他配置
+    const bodyStr = JSON.stringify(patch);
     if (typeof API !== 'undefined' && typeof API.j === 'function') {
       return await API.j('/api/autocontinue/config', { method: 'POST', body: bodyStr });
     }

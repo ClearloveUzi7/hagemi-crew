@@ -346,6 +346,8 @@ const API = {
   orchRunAbort: (runId, reason = '') => API.j('/api/orch/run/abort', { method: 'POST', body: JSON.stringify({ runId, reason }) }),
   orchRunRollback: (runId, force = false) => API.j('/api/orch/run/rollback', { method: 'POST', body: JSON.stringify({ runId, force }) }),
   orchSaveRouting: (payload) => API.j('/api/orch/routing', { method: 'POST', body: JSON.stringify(payload) }),
+  orbitClearAll: (body = {}) => API.j('/api/orbit/native/clear-all', { method: 'POST', body: JSON.stringify(body) }),
+  orchAutoAssign: (body = {}) => API.j('/api/orch/routing/auto-assign', { method: 'POST', body: JSON.stringify(body) }),
   orchSavePricing: (id, pricing) => API.j('/api/orch/provider/pricing', { method: 'POST', body: JSON.stringify({ id, pricing }) }),
   orbitState: () => API.j('/api/orbit/state'),
   orbitUpdateModel: (payload) => API.j('/api/orbit/native/update', { method: 'POST', body: JSON.stringify(payload) }),

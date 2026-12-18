@@ -156,9 +156,13 @@ async function loadAcProjectsWhitelist() {
           }).join('')
         : '<span class="dim">该项目下暂无会话</span>';
       target.querySelectorAll('[data-acsess]').forEach(scb => scb.addEventListener('change', async () => {
-        const next = [...box.querySelectorAll('[data-acsess]:checked')].map(x => x.dataset.acsess);
+        // 基于缓存增量更新，避免覆盖未展开项目的已勾选会话
+        const cur = new Set(AC_STATE_CACHE?.config?.autoConfirmSessions || []);
+        if (scb.checked) cur.add(scb.dataset.acsess); else cur.delete(scb.dataset.acsess);
+        const next = [...cur];
         try {
           await acPostJson('/api/autocontinue/config', { autoConfirmSessions: next });
+          if (AC_STATE_CACHE?.config) AC_STATE_CACHE.config.autoConfirmSessions = next;
           toast('已更新会话自动放行白名单', 'ok');
           await loadAutocontinue();
         } catch (err) {
@@ -474,7 +478,6 @@ async function loadTools() {
     $('#tool-select').innerHTML = Object.entries(byDom).map(([dom, list]) =>
       `<optgroup label="${esc(dom)}">${list.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('')}</optgroup>`
     ).join('');
-    $('#tool-select').addEventListener('change', renderToolArgs);
     renderToolArgs();
   } catch (e) {
     toast('能力列表加载失败: ' + e.message, 'err');
@@ -498,6 +501,7 @@ function renderToolArgs() {
 }
 
 $('#raw-toggle').addEventListener('change', e => { $('#raw-wrap').style.display = e.target.checked ? 'block' : 'none'; });
+$('#tool-select').addEventListener('change', renderToolArgs);
 $('#btn-run').addEventListener('click', async () => {
   const name = $('#tool-select').value;
   let args = {};

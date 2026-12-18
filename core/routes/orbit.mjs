@@ -1,5 +1,5 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.6): /api/orbit*
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, readdirSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function createOrbitRoutes({ spaDir, orbitBase }) {
@@ -128,6 +128,40 @@ export function createOrbitRoutes({ spaDir, orbitBase }) {
             const result = store.cleanDemoModels();
             const refresh = await store.refreshAntigravityModels().catch(() => ({ refreshed: false }));
             { send(200, { ok: true, ...(typeof result === 'object' ? result : {}), result, refresh, state: buildState() }); return true; }
+          }
+          if (sub === '/native/clear-all' && req.method === 'POST') {
+            // 一键清空挂载：默认全量清空（备份后 models 置空）；传 providerId 则只清该渠道
+            const raw = store.readCustomModelsRaw() || { models: [] };
+            const arr = Array.isArray(raw.models) ? raw.models : [];
+            const ts = new Date().toISOString().replace(/[:.]/g, '-');
+            const backupPath = store.customModelsPath + '.bak.' + ts;
+            try { copyFileSync(store.customModelsPath, backupPath); } catch {}
+            // 保留最近 5 份备份
+            try {
+              const dir = join(store.customModelsPath, '..');
+              const base = store.customModelsPath.split(/[\\/]/).pop();
+              const olds = readdirSync(dir).filter(f => f.startsWith(base + '.bak.')).sort().reverse();
+              for (const f of olds.slice(5)) { try { unlinkSync(join(dir, f)); } catch {} }
+            } catch {}
+            let kept, removed;
+            const pidFilter = String(body.providerId || '').trim();
+            if (pidFilter) {
+              const prefix = 'models/' + pidFilter + '/';
+              kept = arr.filter(m => {
+                const mpid = String(m?._orbitProviderId || '').trim();
+                if (mpid && mpid === pidFilter) return false;
+                if (!mpid && String(m?.name || '').startsWith(prefix)) return false;
+                return true;
+              });
+            } else {
+              kept = [];
+            }
+            removed = arr.length - kept.length;
+            const tmpPath = store.customModelsPath + '.tmp.' + process.pid;
+            writeFileSync(tmpPath, JSON.stringify({ ...raw, models: kept }, null, 2), 'utf8');
+            renameSync(tmpPath, store.customModelsPath);
+            const refresh = await store.refreshAntigravityModels().catch(() => ({ refreshed: false }));
+            { send(200, { ok: true, removed, remaining: kept.length, backupPath, refresh, state: buildState() }); return true; }
           }
           if (sub === '/native/refresh' && req.method === 'POST') {
             const refresh = await store.refreshAntigravityModels();

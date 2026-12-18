@@ -23,6 +23,7 @@ import { createPool } from './process-pool.mjs';
 import { createRunner } from './hook-runner.mjs';
 import { createGate } from './safety-gate.mjs';
 import { createDegradation } from './degradation.mjs';
+import { selectReachableCandidate, recordHealth } from './model-probe.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -68,6 +69,27 @@ export function createRouter(options = {}) {
   const runner = createRunner();
   const gate = createGate({ mode: 'write' });
   const degradation = createDegradation(pool);
+
+  // 惰性加载 OrchestratorStore（用于派工前无感预检）
+  let _orchStorePromise = null;
+  async function getOrchStore() {
+    if (!_orchStorePromise) {
+      _orchStorePromise = (async () => {
+        try {
+          const { pathToFileURL } = await import('node:url');
+          const { existsSync } = await import('node:fs');
+          const { join } = await import('node:path');
+          const homeDir = process.env.USERPROFILE || process.env.HOME || '.';
+          const cfgOrchDir = join(homeDir, '.gemini', 'config', 'plugins', 'external-orchestrator', 'lib');
+          const orchDir = existsSync(cfgOrchDir) ? cfgOrchDir : (sourcePaths['external-orchestrator'] ? join(sourcePaths['external-orchestrator'], 'lib') : null);
+          if (!orchDir) return null;
+          const storeMod = await import(pathToFileURL(join(orchDir, 'store.mjs')).href);
+          return new storeMod.OrchestratorStore();
+        } catch { return null; }
+      })();
+    }
+    return _orchStorePromise;
+  }
 
   // 设置源路径
   for (const [id, path] of Object.entries(sourcePaths)) {
@@ -162,6 +184,30 @@ export function createRouter(options = {}) {
           const h = pool.health();
           if (h.modules[route.source]?.status !== 'running') {
             await pool.start(route.source);
+          }
+          // 派工前无感预检：so_worker_execute / so_worker_generate 指定了 provider/model 时先测连通
+          if (route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate')) {
+            const explicitPid = String(args?.provider || args?.providerId || '').trim();
+            const explicitModel = String(args?.model || '').trim();
+            if (explicitPid) {
+              const orchStore = await getOrchStore();
+              if (orchStore) {
+                const preRes = await selectReachableCandidate(orchStore, { callTool }, {
+                  provider: explicitPid,
+                  model: explicitModel || undefined,
+                  profile: args?.profile,
+                });
+                if (!preRes.ok) {
+                  log('PREFLIGHT-FAIL', `${toolName} ${explicitPid}/${explicitModel} ${preRes.error}`, tid);
+                  return { ok: false, error: `派工前预检失败: ${preRes.error}`, tool: toolName, traceId: tid, preflight: preRes };
+                }
+                if (preRes.provider !== explicitPid || (explicitModel && preRes.model !== explicitModel)) {
+                  log('PREFLIGHT-SWITCH', `${toolName} ${explicitPid}/${explicitModel} -> ${preRes.provider}/${preRes.model}`, tid);
+                  if (bus?.traceNode) bus.traceNode(tid, 'router', '无感切换', `${explicitPid}/${explicitModel} → ${preRes.provider}/${preRes.model}`, tid);
+                  args = { ...args, provider: preRes.provider, model: preRes.model };
+                }
+              }
+            }
           }
           result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, 30000);
         } else {
