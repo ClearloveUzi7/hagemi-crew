@@ -168,7 +168,16 @@ export function buildRoiSummary({ orchStore, evalStore } = {}) {
   models.sort((a, b) => (b.roiScore - a.roiScore) || (b.qualityScore - a.qualityScore));
 
   // 4. 生成 13 角色容灾链快照
-  const routing = cfg?.routing || cfg?.roles || {};
+  // getPublicConfig() 的真实结构是 cfg.routing = { defaultProfile, profiles: {...} }，
+  // 必须下钻到 .profiles 才能拿到角色字典（否则会遍历到 defaultProfile/profiles 元字段）。
+  // 同时兼容测试与旧配置里 cfg.routing 直接就是「角色名 -> 路由」的平铺形态：
+  // 判定依据是 routing 是否含 defaultProfile/profiles 这类元字段；含则取 .profiles，否则按平铺直接用。
+  const rawRouting = cfg?.routing || cfg?.roles || {};
+  const hasMetaShape = rawRouting && typeof rawRouting === 'object' &&
+    ('profiles' in rawRouting || 'defaultProfile' in rawRouting);
+  const routing = hasMetaShape
+    ? (rawRouting.profiles || {})
+    : rawRouting;
   const modelMap = new Map(models.map((m) => [m.key, m]));
   const routingChains = Object.entries(routing).map(([roleKey, rv]) => {
     const chain = [];

@@ -92,13 +92,13 @@ function verifyPatches(ledger, upstreamId, sourceRoot) {
 }
 
 // 生成 build metadata（版本号策略三处暴露之一）
-// 格式：stitu-o-studio@2.0.2+<id>.<version>（ADR-013）
+// 格式：stitu-o-studio@2.0.4+<id>.<version>（ADR-013）
 function generateBuildMetadata(lock) {
   const parts = [];
   for (const u of Object.values(lock.upstreams)) {
     parts.push(`${u.id}.${u.version}`);
   }
-  return `stitu-o-studio@2.0.2+${parts.join('.')}`;
+  return `stitu-o-studio@2.0.4+${parts.join('.')}`;
 }
 
 // 生成 20 工具 schema JSON 目录
@@ -268,7 +268,7 @@ export async function assemble(options = {}) {
     const pluginJson = {
       id: 'stitu-o-workbench',
       name: rootPlugin.displayName || rootPlugin.name || '哈基米工程队 (HaGemi Crew)',
-      version: rootPlugin.version || '2.0.2',
+      version: rootPlugin.version || '2.0.4',
       description: rootPlugin.description || '',
       buildMetadata: buildMeta,
       toolPrefix: 'so_',

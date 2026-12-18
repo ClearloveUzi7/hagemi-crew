@@ -56,6 +56,11 @@ export function createPipelineRoutes({ spaDir, getChatroomBundle }) {
       const m = sub.match(/^\/([^/]+)(?:\/([^/]+))?$/);
       if (m) {
         const id = decodeURIComponent(m[1]);
+        // 白名单校验必须放在 decodeURIComponent 之后，防 %2e%2e 编码绕过的目录穿越
+        if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+          send(400, { ok: false, error: 'invalid pipeline id' });
+          return true;
+        }
         const action = m[2] || '';
 
         if (!action && req.method === 'GET') {

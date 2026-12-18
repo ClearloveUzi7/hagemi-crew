@@ -32,16 +32,32 @@ export function createRoiRoutes({ getChatroomBundle }) {
         }
         const applied = [];
         if (!dryRun) {
+          // OrchestratorStore 只暴露 updateRoutingAndSettings / upsertRoutingProfile，
+          // 没有 setRoleRoute / updateRouting。这里按 orch.mjs 同一契约做一次性合并写：
+          // 先读出现有 profiles 合并，再原子提交，避免 N 次落盘与并发覆盖。
+          const cfgNow = (typeof orchStore.getPublicConfig === 'function') ? orchStore.getPublicConfig() : {};
+          const profiles = { ...((cfgNow?.routing?.profiles) || {}) };
+          const parseSpec = (s) => {
+            const str = String(s || '').trim();
+            const i = str.indexOf(':');
+            return i > 0 ? { p: str.slice(0, i), m: str.slice(i + 1) } : { p: '', m: str };
+          };
           for (const item of result.plan) {
             try {
-              if (typeof orchStore.setRoleRoute === 'function') {
-                orchStore.setRoleRoute(item.role, { primary: item.primary, fallbacks: item.fallbacks });
-                applied.push(item.role);
-              } else if (typeof orchStore.updateRouting === 'function') {
-                orchStore.updateRouting(item.role, { primary: item.primary, fallbacks: item.fallbacks });
-                applied.push(item.role);
-              }
+              const pm = parseSpec(item.primary);
+              if (!pm.p || !pm.m) continue; // 无法解析为 provider:model 的项直接跳过，防写坏
+              profiles[item.role] = {
+                ...(profiles[item.role] || {}),
+                primary: item.primary,                 // executor 读取的主字段（"provider:model" 字符串）
+                provider: pm.p,
+                model: pm.m,
+                fallbacks: Array.isArray(item.fallbacks) ? item.fallbacks : [], // 已是 "p:m" 字符串数组
+              };
+              applied.push(item.role);
             } catch {}
+          }
+          if (applied.length && typeof orchStore.updateRoutingAndSettings === 'function') {
+            orchStore.updateRoutingAndSettings({ routing: { profiles } });
           }
         }
         send(200, { ok: true, dryRun, appliedCount: applied.length, plan: result.plan });

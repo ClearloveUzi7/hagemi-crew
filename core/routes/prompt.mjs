@@ -161,7 +161,7 @@ ${rawPrompt}`;
             redTeamChecks: [
               { check: 'Prompt 注入隔离（指令/数据边界）', status: /<objective>|<context>|```/.test(optResult.optimizedPrompt) ? 'PASS' : 'WARN' },
               { check: '高危越权写盘/命令防呆约束', status: /禁止|红线|边界|安全/.test(optResult.optimizedPrompt) ? 'PASS' : 'WARN' },
-              { check: '输出结构可解析性（适配驾驶舱流转）', status: /output|输出|格式|步骤/i.test(optResult.optimizedPrompt) ? 'PASS' : 'PASS' },
+              { check: '输出结构可解析性（适配驾驶舱流转）', status: /output|输出|格式|步骤/i.test(optResult.optimizedPrompt) ? 'PASS' : 'WARN' },
             ],
           };
         }

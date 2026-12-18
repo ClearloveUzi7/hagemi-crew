@@ -157,9 +157,11 @@ export async function handleChatroomRoutes(ctx) {
                 try { basePng = Buffer.from(target.avatarUrl.replace(/^data:image\/png;base64,/i, ''), 'base64'); } catch {}
               }
               const outPng = embedCharacterCardInPng(basePng, cardObj);
+              // pid 来自 decodeURIComponent，可能含引号/空格/非 ASCII，需清洗后再放进响应头
+              const safeName = String(pid).replace(/[^a-zA-Z0-9_-]/g, '_') || 'character';
               res.writeHead(200, {
                 'Content-Type': 'image/png',
-                'Content-Disposition': `attachment; filename="${pid}.png"`
+                'Content-Disposition': `attachment; filename="${safeName}.png"`
               });
               res.end(outPng);
               return true;

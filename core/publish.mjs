@@ -210,7 +210,7 @@ export async function c5RollbackTest(pluginDir) {
   const pluginJsonPath = join(pluginDir, 'plugin.json');
   const origJson = readFileSync(pluginJsonPath, 'utf8');
   const modified = JSON.parse(origJson);
-  modified.version = '2.0.2-test';
+  modified.version = '2.0.4-test';
   writeFileSync(pluginJsonPath, JSON.stringify(modified, null, 2), 'utf8');
 
   // 发布 v2

@@ -1,12 +1,18 @@
-// spa-proxy.mjs 閻?S6 闂佸憡顨嗗ú妯裤亹閸愨晝顩?P3
-// SPA 闂佸憡鐟ョ粔鎶藉船?+ 闂?key 闂傚倸鎳忓濠氣€?+ 闁?1.5 闂佸搫鐗滈崜娆忥耿鐎靛摜鍗氭い鏍ㄨ壘缂嶆捇姊洪弶鎴犳憼婵?
+// spa-proxy.mjs - 本地 SPA 静态资源 + CDP 安全代理（安全等级 P3）
+// SPA 静态文件服务 + 实例 key 校验 + 1.5 层防越权（目录穿越 / 实例伪装）防护
 //
-// 闁荤姳鐒﹀畷姗€顢橀崨濠勭懝婵犻潧娲ょ粊锕傛煥?// - integration-surface cdpSecurity: bind=127.0.0.1, tokenAuth=false, lifecycle=on-demand-short-lived, ownership=instanceId
+// 集成面（integration-surface）：
+// - integration-surface cdpSecurity: bind=127.0.0.1, tokenAuth=false, lifecycle=on-demand-short-lived, ownership=instanceId
 // - integration-surface instanceKey: workspaceId + instanceId + realSelfPrinciple
-// - A-8: 闂?key 闂佹椿浜為崰鏇㈡閳哄倻鈻旂€广儱瀚换鍡椕?闂?婵＄偑鍊楅弫璇差焽娴兼潙绀?nonce 婵炴垶鎸哥粔宕囩礊閺冨牆鑸规い鏍ㄧ懅椤忛亶妫呴澶婁簵闁哥偑鍊濋弫宥呪槈濮橆厼鐒搁柣?pid 婵?OS 闂佸湱鏌夐敓銉╁焵椤戣法顏笵P 婵?DevToolsActivePort 闂佺懓鍢茬亸鍛濠靛洨顩查柕鍫濇噹缁狙囨煛瀹ュ繒绡€闁?
+// - A-8: 实例 key 由工作区 + 实例 ID 派生；页面 nonce 不作为唯一身份，真实 PID 来自 OS，
+//   CDP target 来自 DevToolsActivePort 文件，二者交叉校验
 //
-// 闁?1.5 闂佸搫鐗滈崜娆忥耿鐎靛摜鍗氭い鏍ㄨ壘缂嶆捇姊洪弶鎴犳憼婵炵厧鐗撻弫?// - 闂佸憡鐟禍鐐靛垝閿旈敮鍋?127.0.0.1
-// - 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌￠崼銏犳珢缂佽鲸鐟╁鎹愮疀濮樿京顔掔紓浣割儏椤戝懘骞嗘惔銊ョ?闂佺绻戞繛濠偽涢幘顔芥櫖?// - 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷絽螖閻樿尙鐒烽柣锕€顦甸弫宥夊锤椤棛 + workspaceId 婵炲瓨鍤庨崐鏇烆嚕閸洖鍐€闁跨喓濮峰畷锝夋煥?// - 婵炴垶鎸哥粔瀛樼?token 闂備焦娼欓悺銊ヮ焽閸儲鏅柛顐犲劜濞?127.0.0.1 + 闂佹椿鍙庨崢楣冨极閹捐宸濋柦妯侯槹閸ｎ垶鏌?+ 闁哄鏅滅粙鎾诲煝閼硅埇浜归柟鐑樺灩濞硷綁鏌涜箛鏃傜煀缂併劍濞婇弫?
+// 1.5 层防越权要点：
+// - 仅绑定回环 127.0.0.1
+// - 实例 key 校验（workspaceId + instanceId 派生，防止其他实例冒用本代理）
+// - 目录穿越防护（resolve 后校验前缀 + sep 边界，阻止 /app 被解析到 /app-backup 等）
+// - Windows 下统一 toLowerCase 再比较（NTFS 不区分大小写）
+// - 页面 nonce 仅作一次性令牌，真正身份 = 127.0.0.1 + 实例 key 校验 + CDP target 交叉验证
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
 import { readFileSync, existsSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
@@ -36,7 +42,7 @@ const MIME_TYPES = {
 export function createSpaProxy(options = {}) {
   const {
     spaDir = '.',
-    port = 0, // 0 = 闂傚倸鎳庣换鎴濃攦閳ь剛绱掗弮鎴濈仩鐟?
+    port = 0, // 0 = 随机分配空闲端口
     workspaceId = 'default',
     indexFile = 'index.html',
     bus = null,
@@ -98,14 +104,14 @@ export function createSpaProxy(options = {}) {
     console.error(`${LOG_TAG} spa ${event} ${detail || ''} traceId=${traceId}`);
   }
 
-  // 闂?key 闂佹眹鍨婚崰鎰板垂?
+  // 实例 key 派生（工作区 + 实例 + PID）
   function generateKeys() {
     const wsKey = createHash('sha256').update(workspaceId).digest('hex').slice(0, 12);
     const instKey = createHash('sha256').update(workspaceId + process.pid + instanceId).digest('hex').slice(0, 16);
     return { workspaceId, instanceId, wsKey, instKey, pid: process.pid };
   }
 
-  // 闂佹椿浜為崰鏇㈡閳哄偆娈界€光偓閸愵亝顫?闂?realSelfPrinciple
+  // 实例校验：比对派生 key，附 realSelfPrinciple 说明
   function verifyInstance(wsKey, instKey) {
     const keys = generateKeys();
     return {
@@ -116,7 +122,7 @@ export function createSpaProxy(options = {}) {
     };
   }
 
-  // 闁荤姳璀﹂崹鎵閻愬瓨缍囬柛锔诲幗濞呮洟鏌″蹇曠瘈闁绘稒鐟╅弫宥咁潰閻晣olve 闁荤喐鐟ョ€氼垳鈧灚鐗犲畷?+ 婵犮垹鐖㈤崘顏呯槗闂佸憡鍔栭悷锔芥叏瀹€鍕煑?+ sep 闁哄鐗嗗﹢閬嶅疾椤愶附鏅柛顐犲劜浜?/app 闁荤姴娴傞崹顖氣攽閳?/app-backup闂?  // Windows 婵犮垹鐖㈤崘顏呯槗闂佸憡鍔栭悷锔芥叏瀹€鍕煑闁绘瑥鎳愮粣姊﹐LowerCase
+  // 目录穿越防护：resolve 归一化后做 toLowerCase + 前缀 + sep 边界校验，阻止 /app 被解析到 /app-backup；Windows NTFS 不区分大小写故统一小写比较
   function isWithinDir(target, dir) {
     if (target === undefined || dir === undefined) return false;
     const rt = resolve(target).toLowerCase();
