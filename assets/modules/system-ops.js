@@ -394,10 +394,12 @@
   async function loadAutoMatchState() {
     if (!amt) return;
     try {
-      const r = await fetch('/api/orch/settings', { headers: { 'Accept': 'application/json' } });
+      // 后端只有 POST /api/orch/settings，无 GET 分支；复用已存在的 GET /api/orch/state
+      // 从返回的 config.worker.autoMatchConstraints 读取真实开关态
+      const r = await fetch('/api/orch/state', { headers: { 'Accept': 'application/json' } });
       if (!r.ok) return;
       const d = await r.json();
-      const w = (d && (d.worker || (d.settings && d.settings.worker))) || {};
+      const w = (d && d.config && (d.config.worker || (d.config.settings && d.config.settings.worker))) || {};
       if (typeof w.autoMatchConstraints === 'boolean') amt.checked = w.autoMatchConstraints;
     } catch (e) {}
   }
@@ -500,7 +502,7 @@
       const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
       return [
         '【哈基米工程队 / HaGemi Crew 诊断信息】',
-        '- 版本：v2.0.4',
+        '- 版本：v2.0.5',
         `- 外观与语言：theme=${theme}, lang=${lang}`,
         `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
         `- 平台 UA：${navigator.userAgent}`,
@@ -518,7 +520,7 @@
       }
     });
     document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
-      const subj = encodeURIComponent('[HaGemi Crew v2.0.4] 问题反馈 / 功能建议');
+      const subj = encodeURIComponent('[HaGemi Crew v2.0.5] 问题反馈 / 功能建议');
       const body = encodeURIComponent(buildDiagText());
       openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
     });

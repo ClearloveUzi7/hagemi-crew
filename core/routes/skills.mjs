@@ -643,9 +643,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
         if (!slug) { send(400, { ok: false, error: 'skill slug required' }); return true; }
         const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
-        const targetDir = scope === 'global'
-          ? join(homeDir, '.gemini', 'antigravity', 'skills', slug)
-          : join(targetCwd, '.agy', 'skills', slug);
+        const baseDir = scope === 'global'
+          ? join(homeDir, '.gemini', 'antigravity', 'skills')
+          : join(targetCwd, '.agy', 'skills');
+        const targetDir = join(baseDir, slug);
+        // 纵深防御：rmSync recursive 属高危删除，除 sanitizeSkillSlug 外再校验 targetDir 必须位于 skills 基目录内
+        if (typeof isWithinDir === 'function' && !isWithinDir(targetDir, baseDir)) {
+          send(403, { ok: false, error: '非法 Skill 路径（越出 skills 基目录）' }); return true;
+        }
         if (!existsSync(targetDir)) { send(404, { ok: false, error: '未找到已安装的 Skill 目录: ' + targetDir }); return true; }
         rmSync(targetDir, { recursive: true, force: true });
         { send(200, { ok: true, slug, scope, removedPath: targetDir.replace(/\\/g, '/') }); return true; }

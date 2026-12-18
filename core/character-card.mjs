@@ -120,7 +120,18 @@ export function parseCharacterCardFromPng(buf) {
             const nul3 = data.indexOf(0, nul2 + 1);
             if (nul3 >= 0) {
               const rawText = data.subarray(nul3 + 1);
-              const text = compFlag === 1 ? zlib.inflateSync(rawText).toString('utf8') : rawText.toString('utf8');
+              let text;
+              if (compFlag === 1) {
+                // 畸形/异常压缩的 iTXt 块会让 inflateSync 抛错（原裸奔导致 500），
+                // 这里捕获并限制解压体积（maxOutputLength）防解压炸弹
+                try {
+                  text = zlib.inflateSync(rawText, { maxOutputLength: 4 * 1024 * 1024 }).toString('utf8');
+                } catch (e) {
+                  return { ok: false, error: `PNG 角色卡压缩块损坏: ${e.message}` };
+                }
+              } else {
+                text = rawText.toString('utf8');
+              }
               if (key === 'ccv3') foundCcv3 = text.trim();
               else foundChara = text.trim();
             }

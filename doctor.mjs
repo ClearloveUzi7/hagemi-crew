@@ -92,9 +92,12 @@ if (fs.existsSync(lockPath)) {
   check("lock versionStrategy exposure 3", lock.versionStrategy?.exposure?.length === 3);
   check("lock H1b passed", lock.licenseAudit?.noticeDistributionObligation?.status === "passed");
   // 版本号运行时报告（第三处暴露）
+  // 版本号单一真源：从根目录 package.json 动态读取，避免硬编码漂移（VER-P2-1）
+  let selfVersion = "0.0.0";
+  try { selfVersion = String(JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version || "0.0.0"); } catch {}
   console.log("\n=== Version runtime report (exposure #3) ===");
   for (const [id, u] of Object.entries(lock.upstreams)) {
-    const buildMeta = `stitu-o-studio@2.0.4+${id}.${u.version}`;
+    const buildMeta = `stitu-o-studio@${selfVersion}+${id}.${u.version}`;
     console.log(`  ${id}  v${u.version}  sha256=${u.sha256.slice(0,16)}...  ${buildMeta}`);
   }
   // 运行 fetch-upstreams verify
