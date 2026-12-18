@@ -175,7 +175,8 @@
 
     // C. SillyTavern Character Card v2/v3 Import & Export in Personas Tab
     if (rightTab === 'personas') {
-      const rightPane = root.querySelector('.cr-right-body') || root.querySelector('.cr-side-body') || root.querySelector('.cr-right');
+      // 挂到页签下方的内容滚动区，避免 prepend 到 .cr-right 后跑到页签栏上面
+      const rightPane = root.querySelector('.cr-right .cr-scroll') || root.querySelector('.cr-right-body') || root.querySelector('.cr-side-body') || root.querySelector('.cr-right');
       if (rightPane && !rightPane.querySelector('#cr-card-bar')) {
         const bar = document.createElement('div');
         bar.id = 'cr-card-bar';
