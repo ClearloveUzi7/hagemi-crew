@@ -9,6 +9,7 @@ import os from 'node:os';
 import { writeJsonAtomic, readJsonSafe } from '../vendor/external-orchestrator/lib/fs-atomic.mjs';
 import { callSingleProvider } from '../vendor/external-orchestrator/lib/llm-client.mjs';
 import { recordExternalUsage } from './usage-recorder.mjs';
+import { selectReachableCandidate, recordHealth } from './model-probe.mjs';
 
 const DEFAULT_PIPELINE_DIR = path.join(os.homedir(), '.gemini', 'stitu-o-studio', 'pipelines');
 
@@ -113,22 +114,51 @@ export class AutoPipelineEngine {
     }
   }
 
-  async _invokeModel(binding, messages, { maxTokens = 1200, temperature = 0.4, signal, stage = 'pipeline', summary = '', cwd = '' } = {}) {
+  async _invokeModel(binding, messages, { maxTokens = 1200, temperature = 0.4, signal, stage = 'pipeline', summary = '', cwd = '', _retried } = {}) {
     const t0 = Date.now();
+    // 派工前无感探活：不通静默顺延到下一个已测通模型
+    let bound = binding;
+    if (this.orchStore && bound?.providerId && !this._customCallLlm) {
+      try {
+        const preRes = await selectReachableCandidate(this.orchStore, null, {
+          provider: bound.providerId, model: bound.model, spaDir: this.spaDir,
+        });
+        if (preRes.ok && (preRes.provider !== bound.providerId || preRes.model !== bound.model)) {
+          bound = { ...bound, providerId: preRes.provider, model: preRes.model, key: `${preRes.provider}::${preRes.model}` };
+        }
+      } catch {}
+    }
     let res;
-    if (this._customCallLlm) {
-      res = await this._customCallLlm({ providerId: binding.providerId, model: binding.model, messages, maxTokens, temperature, signal });
-    } else {
-      const provider = this.orchStore?.getProviderWithSecret?.(binding.providerId);
-      if (!provider) throw new Error(`未找到渠道: ${binding.providerId}`);
-      res = await callSingleProvider({ provider, model: binding.model, messages, maxTokens, temperature, signal });
+    try {
+      if (this._customCallLlm) {
+        res = await this._customCallLlm({ providerId: bound.providerId, model: bound.model, messages, maxTokens, temperature, signal });
+      } else {
+        const provider = this.orchStore?.getProviderWithSecret?.(bound.providerId);
+        if (!provider) throw new Error(`未找到渠道: ${bound.providerId}`);
+        res = await callSingleProvider({ provider, model: bound.model, messages, maxTokens, temperature, signal });
+      }
+      try { recordHealth(bound.providerId, bound.model, true, Date.now() - t0); } catch {}
+    } catch (e) {
+      // 连通/限流/5xx 故障：写冷却并静默顺延重试一次
+      const isConnErr = /fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|timeout|timed out|\b401\b|\b429\b|\b5\d\d\b|socket hang up|network/i.test(String(e?.message || ''));
+      try { recordHealth(bound.providerId, bound.model, false, Date.now() - t0, e?.message); } catch {}
+      if (isConnErr && !_retried && this.orchStore) {
+        const reRes = await selectReachableCandidate(this.orchStore, null, {
+          provider: undefined, model: undefined, spaDir: this.spaDir,
+          excludeKeys: [`${bound.providerId}::${bound.model}`],
+        });
+        if (reRes.ok) {
+          return this._invokeModel({ ...bound, providerId: reRes.provider, model: reRes.model, key: `${reRes.provider}::${reRes.model}` }, messages, { maxTokens, temperature, signal, stage, summary, cwd, _retried: true });
+        }
+      }
+      throw e;
     }
     if (this.orchStore && res?.usage) {
       recordExternalUsage(this.orchStore, {
         source: 'auto-pipeline',
         role: 'pipeline',
-        providerId: binding?.providerId || '',
-        model: binding?.model || '',
+        providerId: bound?.providerId || '',
+        model: bound?.model || '',
         usage: res.usage,
         durationMs: Date.now() - t0,
         summary: summary || `auto-pipeline:${stage}`,

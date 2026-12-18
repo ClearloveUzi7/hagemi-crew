@@ -21,7 +21,8 @@ const steps = [
       "core/character-card.test.mjs",
       "core/auto-pipeline.test.mjs",
       "core/usage-recorder.test.mjs",
-      "core/spa-proxy.smoke.test.mjs"
+      "core/spa-proxy.smoke.test.mjs",
+      "core/model-probe.test.mjs"
     ]
   ]
 ];

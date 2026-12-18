@@ -18,5 +18,10 @@
   "pauseWhenOffline": true,
   "offlineCheckMs": 15000,
   "offlineMaxWaitMs": 300000,
-  "hookBudgetMs": 100000
+  "hookBudgetMs": 100000,
+  "autoConfirm": true,
+  "autoConfirmMode": "all",
+  "autoConfirmTools": "manage_task\nsearch_web\nupdate_focus\nupdate_steps\ninvoke_subagent\nsend_message\nschedule",
+  "autoConfirmProjects": [],
+  "autoConfirmSessions": []
 }

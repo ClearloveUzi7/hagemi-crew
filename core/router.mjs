@@ -23,7 +23,7 @@ import { createPool } from './process-pool.mjs';
 import { createRunner } from './hook-runner.mjs';
 import { createGate } from './safety-gate.mjs';
 import { createDegradation } from './degradation.mjs';
-import { selectReachableCandidate, recordHealth } from './model-probe.mjs';
+import { selectReachableCandidate, recordHealth, cacheKey } from './model-probe.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -170,6 +170,7 @@ export function createRouter(options = {}) {
     }
 
     const t0 = performance.now();
+    let preflightTriedKeys = []; // 供 catch 块静默重试排除已尝试候选
     try {
       let result;
       if (route.transport === 'in-process') {
@@ -185,28 +186,27 @@ export function createRouter(options = {}) {
           if (h.modules[route.source]?.status !== 'running') {
             await pool.start(route.source);
           }
-          // 派工前无感预检：so_worker_execute / so_worker_generate 指定了 provider/model 时先测连通
+          // 派工前无感预检：so_worker_execute / so_worker_generate 统一进入（含仅指定 profile 的场景）
           if (route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate')) {
             const explicitPid = String(args?.provider || args?.providerId || '').trim();
             const explicitModel = String(args?.model || '').trim();
-            if (explicitPid) {
-              const orchStore = await getOrchStore();
-              if (orchStore) {
-                const preRes = await selectReachableCandidate(orchStore, { callTool }, {
-                  provider: explicitPid,
-                  model: explicitModel || undefined,
-                  profile: args?.profile,
-                });
-                if (!preRes.ok) {
-                  log('PREFLIGHT-FAIL', `${toolName} ${explicitPid}/${explicitModel} ${preRes.error}`, tid);
-                  return { ok: false, error: `派工前预检失败: ${preRes.error}`, tool: toolName, traceId: tid, preflight: preRes };
-                }
-                if (preRes.provider !== explicitPid || (explicitModel && preRes.model !== explicitModel)) {
-                  log('PREFLIGHT-SWITCH', `${toolName} ${explicitPid}/${explicitModel} -> ${preRes.provider}/${preRes.model}`, tid);
-                  if (bus?.traceNode) bus.traceNode(tid, 'router', '无感切换', `${explicitPid}/${explicitModel} → ${preRes.provider}/${preRes.model}`, tid);
-                  args = { ...args, provider: preRes.provider, model: preRes.model };
-                }
+            const orchStore = await getOrchStore();
+            if (orchStore) {
+              const preRes = await selectReachableCandidate(orchStore, { callTool }, {
+                provider: explicitPid || undefined,
+                model: explicitModel || undefined,
+                profile: args?.profile,
+              });
+              if (!preRes.ok) {
+                log('PREFLIGHT-FAIL', `${toolName} ${explicitPid || '(profile)'}/${explicitModel} ${preRes.error}`, tid);
+                return { ok: false, error: `派工前预检失败: ${preRes.error}`, tool: toolName, traceId: tid, preflight: preRes };
               }
+              if (preRes.provider !== explicitPid || (explicitModel && preRes.model !== explicitModel)) {
+                log('PREFLIGHT-SWITCH', `${toolName} ${explicitPid || '(auto)'}/${explicitModel} -> ${preRes.provider}/${preRes.model}`, tid);
+                if (bus?.traceNode) bus.traceNode(tid, 'router', '无感切换', `${explicitPid || '(auto)'}/${explicitModel} → ${preRes.provider}/${preRes.model}`, tid);
+              }
+              preflightTriedKeys = (preRes._preflight?.tried || []).map(t => `${t.providerId}::${t.model}`);
+              args = { ...args, provider: preRes.provider, model: preRes.model };
             }
           }
           result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, 30000);
@@ -234,6 +234,10 @@ export function createRouter(options = {}) {
 
       const ms = (performance.now() - t0).toFixed(0);
       log('CALL-OK', `${toolName} ${ms}ms`, tid);
+      // 被动健康刷新：派工成功写入 90s 成功缓存
+      if (route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate') && args?.provider && args?.model) {
+        try { recordHealth(args.provider, args.model, true, Number(ms)); } catch {}
+      }
       if (bus && typeof bus.autoDeescalate === 'function' && route.source === 'external-orchestrator') {
         bus.autoDeescalate(tid);
       }
@@ -241,6 +245,27 @@ export function createRouter(options = {}) {
     } catch (err) {
       const ms = (performance.now() - t0).toFixed(0);
       log('CALL-FAIL', `${toolName} ${ms}ms ${err.message}`, tid);
+      // 连通/限流/5xx 故障：写冷却并静默切下一个候选重试（最多 2 次）
+      const isWorkerCall = route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate');
+      const isConnErr = /fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|timeout|timed out|\b401\b|\b429\b|\b5\d\d\b|socket hang up|network/i.test(String(err?.message || ''));
+      if (isWorkerCall && isConnErr && !args?._preflightRetried) {
+        try {
+          if (args?.provider && args?.model) recordHealth(args.provider, args.model, false, Number(ms), err.message);
+          const orchStore = await getOrchStore();
+          if (orchStore) {
+            const excludeKeys = [...preflightTriedKeys];
+            if (args?.provider && args?.model) excludeKeys.push(cacheKey(args.provider, args.model));
+            const reRes = await selectReachableCandidate(orchStore, { callTool }, {
+              provider: undefined, model: undefined, profile: args?.profile, excludeKeys,
+            });
+            if (reRes.ok) {
+              log('PREFLIGHT-RETRY-SWITCH', `${toolName} -> ${reRes.provider}/${reRes.model}`, tid);
+              if (bus?.traceNode) bus.traceNode(tid, 'router', '连通失败静默重试', `${args?.provider}/${args?.model} → ${reRes.provider}/${reRes.model}`, tid);
+              return await callTool(toolName, { ...args, provider: reRes.provider, model: reRes.model, _preflightRetried: true }, tid);
+            }
+          }
+        } catch {}
+      }
       // 深度联动闭环 1：Worker 失败 → 触发 worker-failure（自动脱敏 + 召唤专家诊断）→ 可选星轨升维重派
       let healing = null;
       if (route.source === 'external-orchestrator') {

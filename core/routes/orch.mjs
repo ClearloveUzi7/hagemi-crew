@@ -337,25 +337,48 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const profiles = { ...(cfg?.routing?.profiles || {}) };
             const assignments = {};
             const updatedRoles = [];
-            const pool = [...probeRes.usableModels];
-            // 按角色分层挑选：strong 取最低延迟，fast 取次低延迟，balanced 取剩余
-            const pickForRole = (role) => {
-              if (!pool.length) return null;
-              // strong 与 fast 都优先低延迟；这里简化：统一从池首取，并附带最多 2 个跨渠道 fallback
-              const primary = pool.shift();
-              const fallbacks = [];
-              for (const cand of [...pool]) {
-                if (fallbacks.length >= 2) break;
-                if (cand.providerId !== primary.providerId) fallbacks.push(cand);
+            // 不修改原池：对完整 usableModels 按延迟升序排序，各角色独立分层挑选
+            const sortedPool = [...probeRes.usableModels].sort((a, b) => (a.latencyMs || Infinity) - (b.latencyMs || Infinity));
+            const roleTier = (r) => STRONG_ROLES.includes(r) ? 'strong' : (FAST_ROLES.includes(r) ? 'fast' : 'balanced');
+            // 能力档位加权：strong 优先强推理模型，fast 优先轻量快模型，balanced 取中（不加分也不减分）
+            const STRONG_HINTS = ['opus', 'o3', 'o1', 'r1', '2.5-pro', 'sonnet', 'gpt-5', 'gpt5', 'pro', 'ultra', 'reason', 'deepseek-v3', 'qwen-max', 'qwq'];
+            const FAST_HINTS = ['flash', 'mini', 'haiku', 'lite', 'turbo', '8b', '7b', '4b', '3b', '1.5b', 'small', 'nano', 'air', 'qwen-turbo'];
+            const scoreModel = (model, tier) => {
+              const m = String(model || '').toLowerCase();
+              let s = 0;
+              if (tier === 'strong') {
+                if (STRONG_HINTS.some(h => m.includes(h))) s += 100;
+                if (FAST_HINTS.some(h => m.includes(h))) s -= 50;
+              } else if (tier === 'fast') {
+                if (FAST_HINTS.some(h => m.includes(h))) s += 100;
+                if (STRONG_HINTS.some(h => m.includes(h))) s -= 20; // 强模型给 fast 档略降权但仍可用
               }
-              // 若跨渠道不足，补同渠道次优
+              return s;
+            };
+            // 分层排序：先按档位能力分降序，再按实测延迟升序；每个角色得到独立的排序视图
+            const pickForRole = (role) => {
+              if (!sortedPool.length) return null;
+              const tier = roleTier(role);
+              const view = [...sortedPool].sort((a, b) => {
+                const ds = scoreModel(b.model, tier) - scoreModel(a.model, tier);
+                if (ds !== 0) return ds;
+                return (a.latencyMs || Infinity) - (b.latencyMs || Infinity);
+              });
+              const primary = view[0];
+              // 容灾：优先跨渠道前 2 名，不足补同渠道次优（全程只读 view，不 shift）
+              const fallbacks = [];
+              for (const cand of view) {
+                if (fallbacks.length >= 2) break;
+                if (cand === primary) continue;
+                if (cand.providerId !== primary.providerId && !fallbacks.includes(cand)) fallbacks.push(cand);
+              }
               if (fallbacks.length < 2) {
-                for (const cand of [...pool]) {
+                for (const cand of view) {
                   if (fallbacks.length >= 2) break;
-                  if (!fallbacks.includes(cand) && cand !== primary) fallbacks.push(cand);
+                  if (cand !== primary && !fallbacks.includes(cand)) fallbacks.push(cand);
                 }
               }
-              return { primary, fallbacks };
+              return { primary, fallbacks, tier };
             };
             const allRoles = [...new Set([...STRONG_ROLES, ...FAST_ROLES, ...Object.keys(profiles)])];
             for (const role of allRoles) {
@@ -364,9 +387,10 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               const { primary, fallbacks } = picked;
               profiles[role] = {
                 ...(profiles[role] || {}),
+                primary: `${primary.providerId}:${primary.model}`,
                 provider: primary.providerId,
                 model: primary.model,
-                fallbacks: fallbacks.map(f => ({ providerId: f.providerId, model: f.model })),
+                fallbacks: fallbacks.map(f => `${f.providerId}:${f.model}`),
               };
               assignments[role] = { primary: `${primary.providerId}/${primary.model}`, fallbacks: fallbacks.map(f => `${f.providerId}/${f.model}`) };
               updatedRoles.push(role);

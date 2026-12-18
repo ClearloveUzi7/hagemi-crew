@@ -11,7 +11,26 @@ const SUCCESS_TTL_MS = 10 * 60 * 1000; // 成功缓存 10 分钟
 const FAILURE_TTL_MS = 2 * 60 * 1000; // 失败冷却 2 分钟
 const RECENT_SUCCESS_MS = 90 * 1000; // 90 秒内成功直接放行
 export const FAST_PROBE_TIMEOUT_MS = 2000;
-export const MAX_SILENT_SWITCH = 2;
+export const MAX_SILENT_SWITCH = 4; // 只对真实发起探活且失败的候选计数；冷却 0ms 跳过不计
+
+/**
+ * 统一解析候选规格：兼容 "provider:model" 字符串与 { providerId|provider, model } 对象
+ * @returns {{providerId:string, model:string}|null}
+ */
+export function parseSpec(spec) {
+  if (!spec) return null;
+  if (typeof spec === 'object') {
+    const pid = spec.providerId || spec.provider || '';
+    const m = spec.model || '';
+    return pid ? { providerId: String(pid).trim(), model: String(m).trim() } : null;
+  }
+  const s = String(spec).trim();
+  if (!s) return null;
+  const i = s.indexOf(':');
+  return i > 0
+    ? { providerId: s.slice(0, i).trim(), model: s.slice(i + 1).trim() }
+    : { providerId: s, model: '' };
+}
 
 // 内存缓存（进程内）
 const memCache = new Map();
@@ -104,21 +123,30 @@ export async function probeModel(orchStore, router, providerId, model, { timeout
   if (cached) return { ...cached, fromCache: true };
 
   const t0 = Date.now();
-  let result;
-  try {
+  const doProbe = async () => {
     if (router && typeof router.callTool === 'function') {
       const r = await router.callTool('so_worker_test_provider', { provider: providerId, model });
       const raw = r?.result?.content?.[0]?.text || '';
       let parsed = {};
       try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { raw }; }
       const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
-      result = { ok, latencyMs: Number(parsed?.latencyMs) || (Date.now() - t0), error: ok ? '' : (parsed?.error || parsed?.message || r?.error || raw || '连通失败') };
-    } else {
-      const llmMod = await loadLlmClient(spaDir);
-      const parsed = await llmMod.testProvider(orchStore, providerId, model);
-      const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
-      result = { ok, latencyMs: Number(parsed?.latencyMs) || (Date.now() - t0), error: ok ? '' : (parsed?.error || parsed?.message || '连通失败') };
+      return { ok, latencyMs: Number(parsed?.latencyMs) || (Date.now() - t0), error: ok ? '' : (parsed?.error || parsed?.message || r?.error || raw || '连通失败') };
     }
+    const llmMod = await loadLlmClient(spaDir);
+    const parsed = await llmMod.testProvider(orchStore, providerId, model);
+    const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
+    return { ok, latencyMs: Number(parsed?.latencyMs) || (Date.now() - t0), error: ok ? '' : (parsed?.error || parsed?.message || '连通失败') };
+  };
+
+  let result;
+  try {
+    let timer = null;
+    const timeoutPromise = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ ok: false, latencyMs: timeoutMs, error: 'probe timeout' }), timeoutMs);
+      timer.unref?.();
+    });
+    result = await Promise.race([doProbe(), timeoutPromise]);
+    clearTimeout(timer);
   } catch (e) {
     result = { ok: false, latencyMs: Date.now() - t0, error: e?.message || String(e) };
   }
@@ -193,19 +221,21 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
   if (provider && model) candidates.push({ providerId: provider, model, source: 'explicit' });
   else if (provider) candidates.push({ providerId: provider, model: null, source: 'explicit-provider' });
 
-  // 2. profile primary + fallbacks
+  // 2. profile primary + fallbacks（统一 parseSpec，兼容 "provider:model" 字符串与对象）
   const cfg = typeof orchStore.getPublicConfig === 'function' ? orchStore.getPublicConfig() : {};
   const prof = cfg?.routing?.profiles?.[String(profile || '').trim()];
   if (prof) {
-    if (prof.provider && prof.provider !== 'auto' && prof.model && prof.model !== 'default') {
+    const prim = parseSpec(prof.primary);
+    if (prim && prim.providerId && prim.providerId !== 'auto') {
+      candidates.push({ providerId: prim.providerId, model: prim.model || null, source: 'profile-primary' });
+    } else if (prof.provider && prof.provider !== 'auto' && prof.model && prof.model !== 'default') {
       candidates.push({ providerId: prof.provider, model: prof.model, source: 'profile-primary' });
     }
     const fallbacks = Array.isArray(prof.fallbacks) ? prof.fallbacks : [];
     for (const fb of fallbacks) {
-      const fbPid = typeof fb === 'string' ? fb : (fb.providerId || fb.provider);
-      const fbModel = typeof fb === 'object' && fb !== null ? (fb.model || '') : '';
-      if (fbPid && fbPid !== 'auto') {
-        candidates.push({ providerId: fbPid, model: fbModel || null, source: 'profile-fallback' });
+      const c = parseSpec(fb);
+      if (c && c.providerId && c.providerId !== 'auto') {
+        candidates.push({ providerId: c.providerId, model: c.model || null, source: 'profile-fallback' });
       }
     }
   }
@@ -275,8 +305,7 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
     }
     if (cached && !cached.ok && (Date.now() - cached.checkedAt) < FAILURE_TTL_MS) {
       tried.push({ providerId: pid, model: finalModel, status: 'cooldown', reason: cached.error });
-      switched++; // 冷却也算一次切换，否则会被自己的冷却挡住永远无法尝试下一个候选
-      continue;
+      continue; // 冷却属 0ms 快速跳过，不计入实时探活切换额度
     }
 
     const r = await probeModel(orchStore, router, pid, finalModel, { timeoutMs: FAST_PROBE_TIMEOUT_MS, spaDir });

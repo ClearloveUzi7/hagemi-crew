@@ -988,7 +988,7 @@ $('#btn-orbit-prune-orphans')?.addEventListener('click', async () => {
     toast(msg, 'err');
   } finally { btn.disabled = false; btn.textContent = old; }
 });
-$('#btn-orbit-clear-all')?.addEventListener('click', async () => {
+async function orbitClearAllAction(triggerBtn) {
   const total = (window._ORBIT_NATIVE_MODELS || []).length;
   if (!total) { toast('当前没有已挂载模型，无需清空'); return; }
   const ok = await window.stituConfirm({
@@ -998,9 +998,9 @@ $('#btn-orbit-clear-all')?.addEventListener('click', async () => {
     danger: true,
   });
   if (!ok) return;
-  const btn = $('#btn-orbit-clear-all');
-  const old = btn.textContent;
-  btn.disabled = true; btn.textContent = '清空中…';
+  const btn = triggerBtn || $('#btn-orbit-clear-all');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '清空中…'; }
   try {
     const r = await API.orbitClearAll({});
     const msg = `已清空 ${r.removed ?? total} 个挂载（已备份至 ${r.backupPath || 'custom_models.json.bak'}）`;
@@ -1011,8 +1011,10 @@ $('#btn-orbit-clear-all')?.addEventListener('click', async () => {
     const msg = '一键清空失败：' + e.message;
     setOrbitInlineStatus('#orbit-action-status', msg, false);
     toast(msg, 'err');
-  } finally { btn.disabled = false; btn.textContent = old; }
-});
+  } finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+}
+$('#btn-orbit-clear-all')?.addEventListener('click', () => orbitClearAllAction($('#btn-orbit-clear-all')));
+$('#btn-orch-clear-all-mounts')?.addEventListener('click', () => orbitClearAllAction($('#btn-orch-clear-all-mounts')));
 $('#btn-orch-pg-run')?.addEventListener('click', async () => {
   const pgMode = $('#orch-pg-mode')?.value || 'direct';
   const target = ($('#orch-pg-provider')?.value || 'local-gateway').trim();
@@ -1243,12 +1245,13 @@ $('#btn-orch-aa-confirm')?.addEventListener('click', async () => {
   try {
     const r = await API.orchAutoAssign({ providerIds, forceProbe });
     if (!r || r.ok === false) {
-      const detail = r?.failedModels?.length ? `失败模型：${r.failedModels.slice(0, 5).map(x => x.provider + ':' + x.model).join(', ')}` : (r?.error || '无可用模型');
+      const detail = r?.failedModels?.length ? `失败模型：${r.failedModels.slice(0, 5).map(x => (x.providerId || x.provider || '?') + ':' + x.model).join(', ')}` : (r?.error || '无可用模型');
       statusEl.textContent = '分配失败：' + detail;
       toast('智能分配失败：' + detail, 'err');
       return;
     }
-    const msg = `已实测 ${r.probedCount ?? '-'} 模型（通过 ${r.passedCount ?? '-'}），为 ${r.updatedRoles ?? '-'} 个角色完成分配`;
+    const roleCount = Array.isArray(r.updatedRoles) ? r.updatedRoles.length : (Number(r.updatedRoles) || 0);
+    const msg = `已实测 ${r.probedCount ?? '-'} 模型（通过 ${r.passedCount ?? '-'}），为 ${roleCount} 个角色完成分配`;
     statusEl.textContent = msg;
     toast(msg, 'ok');
     $('#orch-auto-assign-overlay').style.display = 'none';
