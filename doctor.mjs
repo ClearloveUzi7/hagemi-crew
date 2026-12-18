@@ -94,7 +94,7 @@ if (fs.existsSync(lockPath)) {
   // 版本号运行时报告（第三处暴露）
   console.log("\n=== Version runtime report (exposure #3) ===");
   for (const [id, u] of Object.entries(lock.upstreams)) {
-    const buildMeta = `stitu-o-studio@2.0.0+${id}.${u.version}`;
+    const buildMeta = `stitu-o-studio@2.0.1+${id}.${u.version}`;
     console.log(`  ${id}  v${u.version}  sha256=${u.sha256.slice(0,16)}...  ${buildMeta}`);
   }
   // 运行 fetch-upstreams verify
