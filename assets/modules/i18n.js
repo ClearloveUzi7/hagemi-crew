@@ -1,7 +1,15 @@
 // Extracted from stitu_console.html (Wave 3): I18N, WORD_MAP, PHRASE_EN_MAP & applyLang
 
 /* ===== 全站中英双语字典 (ZH / EN · 覆盖所有导航、KPI、配方、按钮、提示与教程) ===== */
-let CUR_LANG = localStorage.getItem('stitu_lang') || 'zh';
+// First run follows the host: only a Chinese host starts in Chinese, everything else
+// starts in English (assets/modules/lang-detect.js). An explicit pick always wins.
+const HOST_LOCALES =
+  Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : [navigator.language || ''];
+let CUR_LANG = window.HagemiLang
+  ? window.HagemiLang.pickLang(localStorage.getItem('stitu_lang'), HOST_LOCALES)
+  : (localStorage.getItem('stitu_lang') || 'zh');
 const I18N = {
   zh: {
     brandTitle: '哈基米工程队',

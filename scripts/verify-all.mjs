@@ -22,7 +22,8 @@ const steps = [
       "core/auto-pipeline.test.mjs",
       "core/usage-recorder.test.mjs",
       "core/spa-proxy.smoke.test.mjs",
-      "core/model-probe.test.mjs"
+      "core/model-probe.test.mjs",
+      "core/lang-detect.test.mjs"
     ]
   ]
 ];
