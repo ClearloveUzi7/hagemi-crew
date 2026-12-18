@@ -320,7 +320,7 @@ async function refreshHealth() {
   try {
     const st = await API.acState();
     const en = st?.config?.enabled !== false;
-    const todayCount = Number(st?.stats?.todayCount ?? ((Number(st?.stats?.errorRetries || 0) + Number(st?.stats?.givenUp || 0)) || st?.stats?.total || 0));
+    const todayCount = Number(st?.stats?.todayCount ?? ((Number(st?.stats?.errorRetries || 0) + Number(st?.stats?.maxTokenRetries || 0) + Number(st?.stats?.loopTurns || 0) + Number(st?.stats?.givenUp || 0)) || Number(st?.stats?.total || 0)));
     if ($('#hud-ac')) $('#hud-ac').textContent = en ? 'ON' : 'OFF';
     if ($('#mon-ac')) $('#mon-ac').textContent = (en ? '运行中 · ' : '已暂停 · ') + todayCount + ' 次';
     const acBtnTxt = $('#btn-ac-toggle')?.textContent || '';

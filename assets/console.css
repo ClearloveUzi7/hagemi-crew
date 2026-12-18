@@ -683,6 +683,7 @@
     border: 1px solid var(--border); font-size: 12.5px; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
   }
   .toast-msg.ok { border-left: 3px solid var(--ok); }
+  .toast-msg.warn { border-left: 3px solid var(--warn); }
   .toast-msg.err { border-left: 3px solid var(--err); }
 
 /* ui-tip-style */

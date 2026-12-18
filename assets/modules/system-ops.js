@@ -287,19 +287,30 @@
       }
     } catch (e) {}
     try {
-      const rr = await fetch('/api/state', { headers: { 'Accept': 'application/json' } });
-      if (!rr.ok) return;
-      const s = await rr.json();
+      let s = null;
+      for (const ep of ['/api/autocontinue/state', '/api/state']) {
+        try {
+          const rr = await fetch(ep, { headers: { 'Accept': 'application/json' } });
+          if (rr.ok) { s = await rr.json(); break; }
+        } catch (e) {}
+      }
+      if (!s) return;
       const cfg = (s && s.config && typeof s.config === 'object') ? s.config : {};
-      const fg = (s && (s.fakeGreen || s.fakeGreenGuard)) || {};
-      const hit = !!(fg.hit || fg.blocked);
-      toggleFakeGreenWarn(hit, fg.reason || '');
+      const fg = (s && (s.fakeGreenGuard || s.fakeGreen)) || {};
+      const lastRec = fg.last || (Array.isArray(fg.blocks) ? fg.blocks[0] : null);
+      const hit = !!(fg.hit || fg.blocked || (lastRec && lastRec.blocked === true && !lastRec.allowed));
+      const reason = fg.reason || (lastRec && lastRec.reason) || '';
+      toggleFakeGreenWarn(hit, reason);
+      const fgDisabled = cfg.fakeGreenGuard === false || fg.enabled === false;
       const badge = q('#ac-fake-green-badge');
       if (badge) {
-        badge.textContent = hit ? '已命中' : (cfg.fakeGreenGuard === false ? '未启用' : '待命中');
-        badge.className = 'tag ' + (hit ? 'err' : (cfg.fakeGreenGuard === false ? '' : 'warn'));
+        badge.textContent = hit ? '已命中' : (fgDisabled ? '未启用' : '待命中');
+        badge.className = 'tag ' + (hit ? 'err' : (fgDisabled ? '' : 'warn'));
       }
-      if (fgT && typeof cfg.fakeGreenGuard === 'boolean') fgT.checked = cfg.fakeGreenGuard;
+      if (fgT) {
+        if (typeof fg.enabled === 'boolean') fgT.checked = fg.enabled;
+        else if (typeof cfg.fakeGreenGuard === 'boolean') fgT.checked = cfg.fakeGreenGuard;
+      }
     } catch (e) {}
   }
   refreshContextHud();
@@ -320,7 +331,7 @@
 
   /* ---------- 3) 假绿守卫（Fake-green Guard） ---------- */
   async function acStateFetch() {
-    for (const ep of ['/api/state', '/api/autocontinue/state']) {
+    for (const ep of ['/api/autocontinue/state', '/api/state']) {
       try {
         const g = await fetch(ep, { headers: { 'Accept': 'application/json' } });
         if (g.ok) {
@@ -334,23 +345,30 @@
   async function acConfigPatch(patch) {
     const cur = await acStateFetch();
     const body = (cur && typeof cur === 'object' && !Array.isArray(cur)) ? Object.assign({}, cur, patch) : patch;
-    if (typeof API !== 'undefined' && typeof API.j === 'function') {
+    const bodyStr = JSON.stringify(body);
+    for (const ep of ['/api/autocontinue/config', '/api/config']) {
       try {
-        return await API.j('/api/config', { method: 'POST', body: JSON.stringify(body) });
+        if (typeof API !== 'undefined' && typeof API.j === 'function') {
+          return await API.j(ep, { method: 'POST', body: bodyStr });
+        }
+        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
       } catch (e) {
-        return API.j('/api/autocontinue/config', { method: 'POST', body: JSON.stringify(body) });
+        if (ep === '/api/config') throw e;
       }
     }
-    const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
   }
   fgT?.addEventListener('change', async () => {
     const val = !!fgT.checked;
     try {
       await acConfigPatch({ fakeGreenGuard: val });
       if (typeof toast === 'function') toast(val ? '假绿守卫已开启' : '假绿守卫已关闭');
-    } catch (e) { if (typeof toast === 'function') toast('保存失败：' + e.message); }
+      await refreshContextHud();
+    } catch (e) {
+      fgT.checked = !val;
+      if (typeof toast === 'function') toast('保存失败：' + e.message);
+    }
   });
   async function loadFakeGreenCfg() {
     try {
@@ -364,26 +382,27 @@
   q('#btn-fg-allow-once')?.addEventListener('click', async () => {
     try {
       let res = null;
-      const fgPost = async (ep) => {
-        if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j(ep, { method: 'POST', body: JSON.stringify({}) });
-        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const fgPost = async (ep, bodyStr = '{}') => {
+        if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j(ep, { method: 'POST', body: bodyStr });
+        const r = await fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       };
       try {
         res = await fgPost('/api/autocontinue/fake-green/allow-once');
       } catch (e1) {
-        // 服务端别名路由未部署时，回退到已存在的 /api/config 落盘放行标记（仍返回 200 ok）
-        res = await fgPost('/api/config').catch(() => null) || await (async () => {
-          if (typeof API !== 'undefined' && typeof API.j === 'function') return API.j('/api/config', { method: 'POST', body: JSON.stringify({ fakeGreenAllowOnce: true }) });
-          const r2 = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fakeGreenAllowOnce: true }) });
-          if (!r2.ok) throw new Error('HTTP ' + r2.status);
-          return r2.json();
-        })();
+        // 服务端别名路由未部署时，回退到配置接口落盘放行标记
+        const allowBody = JSON.stringify({ fakeGreenAllowOnce: true });
+        try {
+          res = await fgPost('/api/autocontinue/config', allowBody);
+        } catch (e2) {
+          res = await fgPost('/api/config', allowBody);
+        }
       }
       toggleFakeGreenWarn(false, '');
       if (typeof toast === 'function') toast('已单次放行假绿守卫');
       if (res && res.hit === true) toggleFakeGreenWarn(true, res.reason || '');
+      await refreshContextHud();
     } catch (e) { if (typeof toast === 'function') toast('放行失败：' + e.message); }
   });
 

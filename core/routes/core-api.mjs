@@ -277,6 +277,7 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
           '/mode': '/api/mode',
           '/session/reset': '/api/session/reset',
           '/config/reset': '/api/config/reset',
+          '/fake-green/allow-once': '/api/fake-green/allow-once',
         };
         const targetPath = acMap[sub];
         if (!targetPath) { send(404, { error: `unknown autocontinue endpoint: ${sub}` }); return true; }

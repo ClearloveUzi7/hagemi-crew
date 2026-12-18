@@ -920,7 +920,28 @@ const PHRASE_EN_MAP = {
   ["界面缩放：","UI Zoom: "],
   ["续跑保障: 检测中…","Resume Guard: Checking…"],
   ["续跑保障: 离线","Resume Guard: Offline"],
-  ["压缩后续跑: —","Compact Resume: —"]
+  ["压缩后续跑: —","Compact Resume: —"],
+  ["暂无匹配会话","No matching sessions"],
+  ["会话列表渲染失败: ","Session list render failed: "],
+  ["引擎离线：","Engine Offline: "],
+  ["引擎离线","Engine Offline"],
+  ["续跑保障已开启","Resume Guard enabled"],
+  ["续跑保障已暂停","Resume Guard paused"],
+  ["压缩后续跑已开启","Compact Resume enabled"],
+  ["压缩后续跑已关闭","Compact Resume disabled"],
+  ["切换续跑保障失败：","Failed to toggle Resume Guard: "],
+  ["切换压缩后续跑失败：","Failed to toggle Compact Resume: "],
+  ["切换会话模式失败：","Failed to switch session mode: "],
+  ["已切换会话模式为","Session mode set to"],
+  ["已清零会话续跑计数","Session resume counters reset"],
+  ["清零会话续跑计数失败：","Failed to reset session resume counters: "],
+  ["加载失败: ","Load failed: "],
+  ["今日自动续跑触发总次数","Total auto-resume triggers today"],
+  ["数据日期: ","Data date: "],
+  ["已命中","Hit"],
+  ["未启用","Disabled"],
+  ["单次放行","Allow Once"],
+  ["已单次放行假绿守卫","Fake-green guard allowed once"]
 ];
 
   // 【修复 2026-12-14】原文件只在 translateTextValue / applyFullDomI18n 内引用这三个标识符，

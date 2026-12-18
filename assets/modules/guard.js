@@ -6,16 +6,27 @@ let AC_STATE_CACHE = null;
 
 function renderAcSessions(sessions) {
   const q = ($('#ac-sess-search')?.value || '').trim().toLowerCase();
-  const list = (sessions || []).filter(s => !q || String(s.title || s.id || s.conversationId || '').toLowerCase().includes(q)).slice(0, 30);
-  $('#ac-session-list').innerHTML = list.length
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  const list = (sessions || []).filter(s => {
+    if (!q) return true;
+    const hay = [s.title, s.preview, s.projectName, s.id, s.conversationId].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(q);
+  }).slice(0, 30);
+  const box = $('#ac-session-list');
+  if (!box) return;
+  box.innerHTML = list.length
     ? list.map(s => {
-        const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
         const sid = s.id || s.conversationId || '';
         const mode = s.mode || 'default';
+        const label = s.title || s.preview || s.projectName || (sid ? sid.slice(0, 8) : (isEn ? 'Session' : '会话'));
+        const metaParts = [];
+        if (s.projectName && s.projectName !== label) metaParts.push(s.projectName);
+        if (sid && !String(label).includes(sid.slice(0, 8))) metaParts.push(sid.slice(0, 8));
+        metaParts.push(isEn ? `Resume ${s.count || 0} · Loop ${s.loopCount || 0}` : `续跑 ${s.count || 0} 次 · 循环 ${s.loopCount || 0} 次`);
         return `<div style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div style="min-width:0;flex:1">
-            <b>${esc(s.title || sid || (isEn ? 'Session' : '会话'))}</b>
-            <div class="dim">${isEn ? `Resume ${s.count || 0} · Loop ${s.loopCount || 0}` : `续跑 ${s.count || 0} 次 · 循环 ${s.loopCount || 0} 次`}</div>
+            <b>${esc(label)}</b>
+            <div class="dim">${esc(metaParts.join(' · '))}</div>
           </div>
           <div style="display:flex;gap:5px;align-items:center">
             <select class="inp" style="width:auto;padding:2px 6px;font-size:11px" data-sess-mode="${esc(sid)}">
@@ -30,20 +41,30 @@ function renderAcSessions(sessions) {
     : '<div class="muted">暂无匹配会话</div>';
 
   $$('[data-sess-mode]').forEach(sel => sel.addEventListener('change', async () => {
-    await fetch('/api/autocontinue/mode', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: sel.dataset.sessMode, mode: sel.value }),
-    }).catch(() => {});
-    toast(`已切换会话模式为 ${sel.value}`);
-    loadAutocontinue();
+    try {
+      const r = await fetch('/api/autocontinue/mode', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: sel.dataset.sessMode, mode: sel.value }),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      toast(`已切换会话模式为 ${sel.value}`, 'ok');
+      await loadAutocontinue();
+    } catch (e) {
+      toast('切换会话模式失败：' + (e?.message || e), 'err');
+    }
   }));
   $$('[data-sess-reset]').forEach(btn => btn.addEventListener('click', async () => {
-    await fetch('/api/autocontinue/session/reset', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: btn.dataset.sessReset }),
-    }).catch(() => {});
-    toast('已清零会话续跑计数');
-    loadAutocontinue();
+    try {
+      const r = await fetch('/api/autocontinue/session/reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: btn.dataset.sessReset }),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      toast('已清零会话续跑计数', 'ok');
+      await loadAutocontinue();
+    } catch (e) {
+      toast('清零会话续跑计数失败：' + (e?.message || e), 'err');
+    }
   }));
 }
 
@@ -113,74 +134,12 @@ async function loadAcProjectsWhitelist() {
 }
 
 async function loadAutocontinue() {
+  let st;
   try {
-    const st = await API.acState();
-    AC_STATE_CACHE = st;
-    const cfg = st?.config || {};
-    const stats = st?.stats || {};
-    const en = cfg.enabled !== false;
-    const rac = st?.resumeAfterCompact || {};
-    const racCfg = rac.config || {};
-    AC_RAC_CUR = !!racCfg.enabled;
-    const acEnabledEl = $('#ac-enabled');
-    if (acEnabledEl) {
-      acEnabledEl.className = 'tag ' + (en ? 'ok' : 'err');
-      acEnabledEl.textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
-    }
-    const acToggleBtn = $('#btn-ac-toggle');
-    if (acToggleBtn) {
-      acToggleBtn.className = 'btn ' + (en ? 'ok' : 'err');
-      acToggleBtn.textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
-    }
-    const acTodayEl = $('#ac-today');
-    if (acTodayEl) acTodayEl.textContent = '今日续跑: ' + (stats.day ?? stats.total ?? 0);
-    const acRacEl = $('#ac-rac');
-    if (acRacEl) {
-      acRacEl.className = 'tag ' + (AC_RAC_CUR ? 'ok' : '');
-      acRacEl.textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
-    }
-    const acRacBtn = $('#btn-ac-rac-toggle');
-    if (acRacBtn) {
-      acRacBtn.className = 'btn ' + (AC_RAC_CUR ? 'ok' : 'ghost');
-      acRacBtn.textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
-    }
-
-    $$('[data-acstat]').forEach(el => {
-      const k = el.dataset.acstat;
-      el.textContent = stats[k] ?? 0;
-    });
-    const wlEl = $('#ac-whitelist-text');
-    if (wlEl && document.activeElement !== wlEl && cfg.autoConfirmTools !== undefined) {
-      wlEl.value = Array.isArray(cfg.autoConfirmTools) ? cfg.autoConfirmTools.join('\n') : String(cfg.autoConfirmTools || '');
-    }
-    const confEn = $('#ac-conf-enabled');
-    if (confEn) confEn.checked = !!cfg.autoConfirm;
-    $$('input[name="ac-conf-mode"]').forEach(r => { r.checked = (cfg.autoConfirmMode || 'selected') === r.value; });
-    $$('[data-ack]').forEach(inp => {
-      const k = inp.dataset.ack;
-      if (document.activeElement === inp) return;
-      if (inp.type === 'checkbox') inp.checked = !!cfg[k];
-      else if (cfg[k] !== undefined) inp.value = cfg[k];
-    });
-    if (!window._acRacDirty) {
-      if ($('#ac-rac-dryrun')) $('#ac-rac-dryrun').checked = !!racCfg.dryRun;
-      if ($('#ac-rac-mode') && racCfg.mode) $('#ac-rac-mode').value = racCfg.mode;
-      if ($('#ac-rac-scope') && racCfg.scope) $('#ac-rac-scope').value = racCfg.scope;
-    }
-    const logPre = $('#ac-log-pre');
-    if (logPre) {
-      const logs = Array.isArray(st.logs) ? st.logs.slice(-20).join('\n') : (st.log || '');
-      const racSummary = JSON.stringify({
-        status: rac.status || (AC_RAC_CUR ? 'active' : 'idle'),
-        config: racCfg,
-        recentRecords: (rac.records || []).slice(0, 8),
-      }, null, 2);
-      logPre.textContent = racSummary + (logs ? '\n\n--- Engine Logs ---\n' + logs.split(/\r?\n/).slice(-20).join('\n') : '');
-    }
-
-    if ($('#ac-stats')) $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
-    renderAcSessions(st.sessions || []);
+    st = await API.acState();
   } catch (e) {
+    const msg = e?.message || String(e || '未知错误');
+    AC_STATE_CACHE = null;
     const acEnabledEl = $('#ac-enabled');
     if (acEnabledEl) {
       acEnabledEl.className = 'tag err';
@@ -190,6 +149,7 @@ async function loadAutocontinue() {
     if (acToggleBtn) {
       acToggleBtn.className = 'btn err';
       acToggleBtn.textContent = '续跑保障: 离线';
+      acToggleBtn.setAttribute('aria-pressed', 'false');
     }
     const acRacEl = $('#ac-rac');
     if (acRacEl) {
@@ -200,10 +160,119 @@ async function loadAutocontinue() {
     if (acRacBtn) {
       acRacBtn.className = 'btn ghost';
       acRacBtn.textContent = '压缩后续跑: —';
+      acRacBtn.setAttribute('aria-pressed', 'false');
     }
-    if ($('#ac-stats')) $('#ac-stats').textContent = '// ' + e.message;
+    if ($('#ac-stats')) $('#ac-stats').textContent = '// 引擎离线：' + msg;
+    const sessList = $('#ac-session-list');
+    if (sessList) sessList.innerHTML = `<div class="muted">引擎离线：${esc(msg)}</div>`;
+    const logPre = $('#ac-log-pre');
+    if (logPre) logPre.textContent = '// 引擎离线：' + msg;
+    return;
+  }
+
+  AC_STATE_CACHE = st || {};
+  const cfg = st?.config || {};
+  const stats = st?.stats || {};
+  const en = cfg.enabled !== false;
+  const rac = st?.resumeAfterCompact || {};
+  const racCfg = rac.config || {};
+  AC_RAC_CUR = !!racCfg.enabled;
+
+  const acEnabledEl = $('#ac-enabled');
+  if (acEnabledEl) {
+    acEnabledEl.className = 'tag ' + (en ? 'ok' : 'warn');
+    acEnabledEl.textContent = en ? '续跑保障: 开启' : '续跑保障: 暂停';
+  }
+  const acToggleBtn = $('#btn-ac-toggle');
+  if (acToggleBtn) {
+    acToggleBtn.className = 'btn ' + (en ? 'ok' : 'warn');
+    acToggleBtn.textContent = (en ? '● ' : '○ ') + (en ? '续跑保障: 开启' : '续跑保障: 暂停');
+    acToggleBtn.setAttribute('aria-pressed', en ? 'true' : 'false');
+  }
+
+  const n = v => Number(v) || 0;
+  const todayCount = Number.isFinite(Number(stats.todayCount))
+    ? Number(stats.todayCount)
+    : (n(stats.errorRetries) + n(stats.maxTokenRetries) + n(stats.loopTurns) + n(stats.givenUp)) || n(stats.total);
+  const acTodayEl = $('#ac-today');
+  if (acTodayEl) {
+    acTodayEl.textContent = '今日续跑: ' + todayCount;
+    if (stats.day) acTodayEl.title = '今日自动续跑触发总次数 · 数据日期: ' + stats.day;
+  }
+  const acRacEl = $('#ac-rac');
+  if (acRacEl) {
+    acRacEl.className = 'tag ' + (AC_RAC_CUR ? 'ok' : 'warn');
+    acRacEl.textContent = '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+  }
+  const acRacBtn = $('#btn-ac-rac-toggle');
+  if (acRacBtn) {
+    acRacBtn.className = 'btn ' + (AC_RAC_CUR ? 'ok' : 'warn');
+    acRacBtn.textContent = (AC_RAC_CUR ? '● ' : '○ ') + '压缩后续跑: ' + (AC_RAC_CUR ? '开' : '关');
+    acRacBtn.setAttribute('aria-pressed', AC_RAC_CUR ? 'true' : 'false');
+  }
+
+  $$('[data-acstat]').forEach(el => {
+    const k = el.dataset.acstat;
+    el.textContent = stats[k] ?? 0;
+  });
+  const wlEl = $('#ac-whitelist-text');
+  if (wlEl && document.activeElement !== wlEl && cfg.autoConfirmTools !== undefined) {
+    wlEl.value = Array.isArray(cfg.autoConfirmTools) ? cfg.autoConfirmTools.join('\n') : String(cfg.autoConfirmTools || '');
+  }
+  const confEn = $('#ac-conf-enabled');
+  if (confEn) confEn.checked = !!cfg.autoConfirm;
+  $$('input[name="ac-conf-mode"]').forEach(r => { r.checked = (cfg.autoConfirmMode || 'selected') === r.value; });
+  $$('[data-ack]').forEach(inp => {
+    const k = inp.dataset.ack;
+    if (document.activeElement === inp) return;
+    if (inp.type === 'checkbox') inp.checked = !!cfg[k];
+    else if (cfg[k] !== undefined) inp.value = cfg[k];
+  });
+  if (!window._acRacDirty) {
+    if ($('#ac-rac-dryrun')) $('#ac-rac-dryrun').checked = !!racCfg.dryRun;
+    if ($('#ac-rac-mode') && racCfg.mode) $('#ac-rac-mode').value = racCfg.mode;
+    if ($('#ac-rac-scope') && racCfg.scope) $('#ac-rac-scope').value = racCfg.scope;
+  }
+
+  try {
+    const logPre = $('#ac-log-pre');
+    if (logPre) {
+      const racSummary = JSON.stringify({
+        status: rac.status || (AC_RAC_CUR ? 'active' : 'idle'),
+        config: racCfg,
+        recentRecords: (rac.records || []).slice(0, 8),
+      }, null, 2);
+      let logLines = [];
+      if (Array.isArray(st.log)) {
+        // /api/state 返回的 log 已是新→旧顺序
+        logLines = st.log.slice(0, 20).map(x => String(x ?? ''));
+      } else if (Array.isArray(st.logs)) {
+        logLines = st.logs.slice(-20).map(x => String(x ?? ''));
+      } else if (typeof st.log === 'string' && st.log) {
+        logLines = st.log.split(/\r?\n/).slice(-20);
+      } else if (typeof st.logs === 'string' && st.logs) {
+        logLines = st.logs.split(/\r?\n/).slice(-20);
+      }
+      const logText = logLines.length
+        ? '\n\n--- Engine Logs (newest first) ---\n' + logLines.join('\n')
+        : '';
+      logPre.textContent = racSummary + logText;
+    }
+  } catch (logErr) {
+    const logPre = $('#ac-log-pre');
+    if (logPre) logPre.textContent = '// 日志渲染失败: ' + (logErr?.message || logErr);
+  }
+
+  if ($('#ac-stats')) $('#ac-stats').textContent = JSON.stringify({ stats, config: cfg }, null, 2);
+  try {
+    renderAcSessions(Array.isArray(st.sessions) ? st.sessions : []);
+  } catch (sessErr) {
+    const sessList = $('#ac-session-list');
+    if (sessList) sessList.innerHTML = `<div class="tag err">会话列表渲染失败: ${esc(sessErr?.message || sessErr)}</div>`;
   }
 }
+window.loadAutocontinue = loadAutocontinue;
+window.renderAcSessions = renderAcSessions;
 
 $$('#ac-subtabs .ac-subtab').forEach(btn => btn.addEventListener('click', () => {
   const target = btn.dataset.acpane;
@@ -287,19 +356,36 @@ $('#btn-ac-reset-stats')?.addEventListener('click', async () => {
 });
 $('#btn-ac-refresh').addEventListener('click', loadAutocontinue);
 $('#btn-ac-toggle').addEventListener('click', async () => {
-  await API.acToggle();
-  toast('已切换续跑保障状态');
-  await loadAutocontinue();
-  await refreshHealth();
+  const btn = $('#btn-ac-toggle');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await API.acToggle();
+    if (res && res.ok === false) throw new Error(res.error || '切换失败');
+    const next = res?.state?.config?.enabled;
+    const nowEn = typeof next === 'boolean' ? next : !(AC_STATE_CACHE?.config?.enabled !== false);
+    toast(nowEn ? '续跑保障已开启' : '续跑保障已暂停', nowEn ? 'ok' : 'warn');
+    await loadAutocontinue();
+    if (typeof refreshHealth === 'function') await refreshHealth();
+  } catch (e) {
+    toast('切换续跑保障失败：' + (e?.message || e), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 $('#btn-ac-rac-toggle').addEventListener('click', async () => {
+  const btn = $('#btn-ac-rac-toggle');
+  if (btn) btn.disabled = true;
   try {
     const res = await API.acRacToggle(!AC_RAC_CUR);
     if (res && res.ok === false) throw new Error(res.error || '切换失败');
-    toast('已切换压缩后续跑策略', 'ok');
+    const next = res?.resumeAfterCompact?.config?.enabled ?? res?.state?.resumeAfterCompact?.config?.enabled;
+    const nowEn = typeof next === 'boolean' ? next : !AC_RAC_CUR;
+    toast(nowEn ? '压缩后续跑已开启' : '压缩后续跑已关闭', nowEn ? 'ok' : 'warn');
     await loadAutocontinue();
   } catch (e) {
-    toast('切换压缩后续跑失败：' + (e.message || e), 'err');
+    toast('切换压缩后续跑失败：' + (e?.message || e), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
