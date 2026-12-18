@@ -18,9 +18,6 @@
     'btn-recipe-2-gate': { t: '查看安全检查', d: '预览哪些操作会停下来等你确认（写文件 / 执行命令等）。' },
     'btn-recipe-3-check': { t: '检查防死循环', d: '读取当前健康度，确认防死循环与省额度保护是否正常。' },
     'btn-recipe-4': { t: '去保存避坑规则', d: '跳到规则区，把这次的排错经验存成避坑规则。' },
-    'btn-recipe-5-audit': { t: '只读审计模式', d: '切换为「安全审计」场景：只分析、不改文件。' },
-    'btn-recipe-5-refactor': { t: '大型重构模式', d: '切换为「大型重构」场景：允许改动多个文件。' },
-    'btn-recipe-6-sync': { t: '同步模型到 IDE 菜单', d: '把后台执行用的模型挂到 IDE 左下角的原生模型菜单。' },
     'btn-recipe-6-trace': { t: '查看执行记录', d: '打开执行链，按步骤回看每一步做了什么。' },
 
     'btn-recommend': { t: '推荐哈基米', d: '根据任务描述，从 442 位哈基米里推荐最合适的。' },
@@ -30,7 +27,6 @@
     'btn-flow-clear-handoff': { t: '清除', d: '清除已带入的哈基米方案。' },
     'btn-flow-dispatch': { t: '开始执行', d: '用当前参数真正执行任务。默认只读；edit / 全量模式会改文件或跑命令。', k: '高风险：edit / 全量模式会改动文件' },
 
-    'btn-sync-all-models': { t: '同步所有模型到反重力菜单', d: '把已启用模型渠道里的全部模型一次性挂载到反重力客户端左下角菜单。' },
     'btn-refresh-models-hub': { t: '刷新', d: '重新拉取模型与渠道状态。' },
     'btn-check-patch': { t: '查看补丁状态', d: '只读检查反重力客户端运行时底层补丁是否已生效。' },
     'btn-mount-model': { t: '挂载到反重力客户端', d: '把当前输入的模型挂载到反重力客户端左下角模型列表。' },
@@ -410,13 +406,10 @@
 (function(){
   async function checkSystemUpdate(autoApply, opts = {}) {
     const silent = !!(opts && opts.silent);
-    const badge = document.getElementById('sys-update-badge');
     const topBadge = document.getElementById('topbar-update-badge');
-    const desc = document.getElementById('sys-update-desc');
     const topApply = document.getElementById('btn-topbar-apply-update');
     const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
     const setBadges = (txt, cls) => {
-      if (badge) { badge.textContent = txt; badge.className = cls; }
       if (topBadge) { topBadge.textContent = txt; topBadge.className = cls; }
     };
     setBadges(isEn ? 'Checking…' : '检测中…', 'tag ice');
@@ -425,14 +418,12 @@
       window._sysUpdateCheckedOnce = true;
       if (!r.ok) {
         setBadges(isEn ? 'Not Linked' : '未就绪', 'tag warn');
-        if (desc) desc.textContent = r.error || (isEn ? 'Git repository not configured yet' : '尚未关联 Git 仓库');
         if (topApply) topApply.style.display = 'none';
         if (!silent && typeof toast === 'function') toast(r.error || '检查更新失败', 'err');
         return;
       }
       if (r.hasUpdate) {
         setBadges((isEn ? 'Update +' : '可更新 +') + r.behindCount, 'tag warn');
-        if (desc) desc.textContent = (isEn ? 'Current ' : '当前 ') + r.currentCommit + ' → ' + r.remoteCommit + ' (' + (r.latestSubject || '') + ')';
         if (topApply) { topApply.style.display = 'inline-flex'; topApply.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; }
         if (autoApply) {
           await applySystemUpdate();
@@ -442,7 +433,6 @@
       } else {
         const verStr = r.currentVersion ? 'v' + r.currentVersion : (r.currentCommit || '');
         setBadges((isEn ? 'Up to Date ' : '已是最新 ') + verStr, 'tag ok');
-        if (desc) desc.textContent = (isEn ? 'Up to date with GitHub ' : '已与 GitHub 同步 · ') + (r.branch || 'main') + ' @ ' + (r.currentCommit || '') + (r.currentVersion ? ' (v' + r.currentVersion + ')' : '');
         if (topApply) topApply.style.display = 'none';
         if (!silent && typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '已是最新版本：') + verStr + ' (' + (r.currentCommit || '') + ')', 'ok');
       }
@@ -452,10 +442,9 @@
     }
   }
   async function applySystemUpdate() {
-    const btn = document.getElementById('btn-apply-update');
     const topApply = document.getElementById('btn-topbar-apply-update');
     const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
-    [btn, topApply].forEach(b => { if (b) { b.disabled = true; b.textContent = isEn ? 'Updating…' : '更新中…'; } });
+    [topApply].forEach(b => { if (b) { b.disabled = true; b.textContent = isEn ? 'Updating…' : '更新中…'; } });
     try {
       const r = await fetch('/api/system/update/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json());
       if (!r.ok) {
@@ -471,7 +460,7 @@
     } catch (e) {
       if (typeof toast === 'function') toast('更新异常: ' + e.message, 'err');
     } finally {
-      [btn, topApply].forEach(b => { if (b) { b.disabled = false; b.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; } });
+      [topApply].forEach(b => { if (b) { b.disabled = false; b.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; } });
     }
   }
   window.checkSystemUpdate = checkSystemUpdate;
@@ -479,12 +468,8 @@
   document.addEventListener('DOMContentLoaded', () => {
     const tb = document.getElementById('btn-topbar-update');
     const ta = document.getElementById('btn-topbar-apply-update');
-    const cb = document.getElementById('btn-check-update');
-    const ab = document.getElementById('btn-apply-update');
     if (tb) tb.addEventListener('click', (e) => { e.stopPropagation(); checkSystemUpdate(false, { silent: false }); });
     if (ta) ta.addEventListener('click', (e) => { e.stopPropagation(); applySystemUpdate(); });
-    if (cb) cb.addEventListener('click', () => checkSystemUpdate(false, { silent: false }));
-    if (ab) ab.addEventListener('click', () => applySystemUpdate());
 
     async function openExternalUrl(u) {
       try {
@@ -560,8 +545,8 @@
     }
     const exp = document.getElementById('btn-hud-export-cfg');
     const imp = document.getElementById('btn-hud-import-cfg');
-    if (exp) exp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-export-config')?.click(); });
-    if (imp) imp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; document.getElementById('btn-import-config')?.click(); });
+    if (exp) exp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; if (typeof window.stituExportConfig === 'function') window.stituExportConfig(); });
+    if (imp) imp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; if (typeof window.stituImportConfig === 'function') window.stituImportConfig(); });
 
     const backBtn = document.getElementById('btn-skills-back-top');
     const ps = document.getElementById('persp-skills');

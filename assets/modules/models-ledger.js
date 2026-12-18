@@ -1931,21 +1931,7 @@ async function refreshWorkerHistory() {
 
 $('#btn-refresh-models-hub')?.addEventListener('click', refreshModelsHub);
 $('#btn-refresh-history').addEventListener('click', refreshWorkerHistory);
-$('#btn-sync-all-models').addEventListener('click', async () => {
-  const ok = await window.stituConfirm({
-    title: '确认全量同步到反重力菜单？',
-    message: '此操作会把所有已启用渠道里的全部模型一次性挂载到 Antigravity 左下角菜单（可能瞬间挂载上百个模型）。\n\n如果只想挑几个常用模型挂载，请点「取消」并到「模型渠道 → 编辑/管模型」中勾选「挂载所选」。',
-    okText: '确认全量挂载',
-    cancelText: '取消'
-  });
-  if (!ok) return;
-  toast('正在对齐执行渠道模型至 IDE 原生菜单…');
-  const r = await API.callTool('so_orbit_sync_from_orchestrator', {});
-  recordTrace({ tool: 'so_orbit_sync_from_orchestrator', ok: !!r.ok, ms: r.durationMs, traceId: r.traceId, detail: '对齐原生模型菜单', chain: r.causalChain, payload: r });
-  toast(r.ok ? '模型池已对齐同步' : (r.error || '同步完成'), r.ok ? 'ok' : 'err');
-  refreshModelsHub();
-});
-$('#btn-export-config')?.addEventListener('click', async () => {
+window.stituExportConfig = async function () {
   const includeKeys = await window.stituConfirm({
     title: '导出全插件配置',
     message: '将导出哈基米工程队全量配置（模型渠道、路由预设、熔断设置、避坑规则库、断点续跑设置、Skills 收藏与界面偏好）。\n\n是否包含各渠道的 API Key？\n• 选「包含 API Key 导出」：适合本人换新电脑一键恢复即用（请妥善保管文件）。\n• 选「脱敏导出」：清空 apiKey，适合分享或跨环境迁移，导入后需手动补填 Key。\n\n⚠ 提示：若渠道使用 127.0.0.1 本地代理地址，新电脑也需启动对应本地网关或修改 Base URL。',
@@ -2000,9 +1986,21 @@ $('#btn-export-config')?.addEventListener('click', async () => {
   } catch (e) {
     toast('导出配置失败：' + e.message, 'err');
   }
-});
-$('#btn-import-config')?.addEventListener('click', () => $('#inp-import-config-file')?.click());
-$('#inp-import-config-file')?.addEventListener('change', async (e) => {
+};
+window.stituImportConfig = function () {
+  let fi = document.getElementById('inp-import-config-file');
+  if (!fi) {
+    fi = document.createElement('input');
+    fi.type = 'file';
+    fi.id = 'inp-import-config-file';
+    fi.accept = '.json,application/json';
+    fi.style.display = 'none';
+    document.body.appendChild(fi);
+    fi.addEventListener('change', window.__stituImportConfigChange);
+  }
+  fi.click();
+};
+window.__stituImportConfigChange = async function (e) {
   const file = e.target.files?.[0];
   e.target.value = '';
   if (!file) return;
@@ -2082,7 +2080,7 @@ $('#inp-import-config-file')?.addEventListener('change', async (e) => {
   } catch (err) {
     toast('导入失败：' + err.message, 'err');
   }
-});
+};
 $('#btn-check-patch')?.addEventListener('click', async () => {
   const btn = $('#btn-check-patch');
   const old = btn.textContent;

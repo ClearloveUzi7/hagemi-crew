@@ -589,7 +589,7 @@ function renderCmdkItems(q) {
     { label: '背景动效：开启 / 关闭星空与雪花粒子', tag: 'FX', fn: () => $('#btn-toggle-fx')?.click() },
     { label: '语言切换：简体中文 / English 双语切换', tag: 'I18N', fn: () => applyLang(CUR_LANG === 'zh' ? 'en' : 'zh') },
     { label: '快捷操作：紧急熔断并暂停断点续跑', tag: 'GUARD', fn: () => $('#btn-emergency-fuse')?.click() },
-    { label: '快捷操作：一键对齐同步执行渠道模型到原生菜单', tag: 'SYNC', fn: () => $('#btn-sync-all-models')?.click() },
+    { label: '快捷操作：一键对齐同步执行渠道模型到原生菜单', tag: 'SYNC', fn: () => $('#btn-orbit-sync-from-orch')?.click() },
     ...PRESET_DEFS.map(p => ({ label: `工作流模式：${p.label}（${p.desc.slice(0, 18)}…）`, tag: 'MODE', fn: () => applyPreset(p.id) })),
     ...ALL_EXPERTS_CACHE.slice(0, 60).map(e => ({
       label: `召唤哈基米：${e.name || e.slug}（${e.slug}）`,

@@ -49,13 +49,10 @@
       <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       <span data-i18n="navGuard">保障与回放</span>
     </button>
-    <button class="view-tab" data-perspective="guide">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      <span data-i18n="navGuide">新手教程</span>
-    </button>
   </nav>
 
   <div class="hud-metrics">
+  <button class="hud-chip" id="btn-guide-drawer" type="button" title="新手教程 / 帮助" style="cursor:pointer;font-weight:700;font-size:14px;line-height:1">?</button>
     <div class="hud-chip" title="场景工作流模式">
       <span class="pulse-dot" id="hud-dot"></span>
       <select class="hud-select" id="hud-preset-select" aria-label="场景预设">
@@ -156,13 +153,13 @@
         </div>
       </div>
 
-      <!-- 6 大深度融合协同配方 -->
-      <div class="panel">
-        <div class="panel-hdr">
+      <!-- 6 大深度融合协同配方（默认折叠，保住首屏执行流程） -->
+      <details class="panel" id="recipes-details" style="margin-bottom:0">
+        <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div class="panel-title"><span data-i18n="recipesTitle">深度融合协同配方</span> <span class="tag violet">6 项高阶工作流</span></div>
-          <span class="dim" data-i18n="recipesHint">一键装填参数或直接真机触发跨模块协同</span>
-        </div>
-        <div class="grid-3">
+          <span class="dim" data-i18n="recipesHint">点击展开：一键装填参数或真机触发跨模块协同</span>
+        </summary>
+        <div class="grid-3" style="margin-top:12px">
           <div class="recipe-tile">
             <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">① 失败自动换模型重试 + 哈基米会诊</b><span class="tag ice">自愈</span></div>
             <div class="muted">执行遇阻自动脱敏上下文、唤醒领域哈基米诊断根因，并同步挂载强推理模型重派。</div>
@@ -193,24 +190,8 @@
               <button class="btn ghost" id="btn-recipe-4">去保存避坑规则</button>
             </div>
           </div>
-          <div class="recipe-tile">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">⑤ 场景工作流一键双裁剪模式</b><span class="tag">裁剪</span></div>
-            <div class="muted">一键切换前端精修 / 大型重构 / 安全审计，同步裁剪可用能力白名单与常驻规则。</div>
-            <div style="display:flex;gap:7px;margin-top:auto;padding-top:4px">
-              <button class="btn ghost" id="btn-recipe-5-audit">只读审计模式</button>
-              <button class="btn ghost" id="btn-recipe-5-refactor">大型重构模式</button>
-            </div>
-          </div>
-          <div class="recipe-tile">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">⑥ 渠道模型一键对齐 & 因果回放</b><span class="tag">回放</span></div>
-            <div class="muted">一键将后台执行渠道模型同步挂载至 IDE 原生菜单，并在回放台逐步追踪执行链路。</div>
-            <div style="display:flex;gap:7px;margin-top:auto;padding-top:4px">
-              <button class="btn ghost" id="btn-recipe-6-sync">同步模型到 IDE 菜单</button>
-              <button class="btn ghost" id="btn-recipe-6-trace">查看执行记录</button>
-            </div>
-          </div>
         </div>
-      </div>
+      </details>
 
       <!-- 垂直三步自由编排流水线 -->
             <!-- 实时并发看板（轮询 GET /api/orch/live-board） -->
@@ -322,7 +303,9 @@
               </div>
             </div>
 
-            <div class="grid-4">
+            <details style="margin-top:10px">
+              <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--sub)">⚙ 高级参数（模型渠道 / 备用模型 / 写域白名单 / 思考档位，默认沿用当前配置）</summary>
+            <div class="grid-4" style="margin-top:10px">
               <div>
                 <label class="lbl">模型渠道 API (provider)</label>
                 <select class="inp" id="flow-provider">
@@ -358,6 +341,7 @@
                 </select>
               </div>
             </div>
+            </details>
 
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:13px;flex-wrap:wrap;gap:10px">
               <div style="display:flex;align-items:center;gap:12px">
@@ -400,9 +384,8 @@
             <option value="invincible" title="4 · 无敌约束：禁止主脑包办重活——先由哈基米定方案，全量派工执行，主会话仅做调度与验收">⚡ 4 · 无敌约束</option>
             <option value="supreme" title="5 · 极核零耗：极致省流铁律——禁止主脑直接改文件与通读多文件，全部外派并由异构初审，主脑仅负责统筹拍板">🔥 5 · 极核零耗</option>
           </select>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--border);background:var(--brand-soft, rgba(129,140,248,0.12));cursor:pointer;white-space:nowrap" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束（原位于：路由与容灾 → 执行手沙箱与步数默认配置）"><input type="checkbox" id="orch-auto-match-toggle" style="margin:0;accent-color:var(--indigo,#818cf8)" /> 派单自动装配哈基米与 Skill 约束</label>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--border);background:var(--brand-soft, rgba(129,140,248,0.12));cursor:pointer;white-space:nowrap" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束"><input type="checkbox" id="orch-auto-match-toggle" style="margin:0;accent-color:var(--indigo,#818cf8)" /> 派单自动装配哈基米与 Skill 约束</label>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
-          <button class="btn primary" id="btn-sync-all-models" title="把外接渠道里的全部模型同步挂载到反重力客户端左下角模型列表">同步到反重力模型列表</button>
         </div>
       </div>
 
@@ -414,11 +397,8 @@
         <div class="metric-box" style="padding:10px 12px"><div class="dim">已归档任务</div><div style="font-size:17px;font-weight:700" id="orch-stat-archived">-</div></div>
       </div>
       <!-- 预算硬熔断策略（保存至 /api/orch/settings 的 worker 字段） -->
-      <div class="panel" id="orch-budget-panel">
-        <div class="panel-hdr">
-          <div class="panel-title"><span data-i18n="orchBudgetTitle">预算硬熔断策略</span> <span class="tag warn">GUARD</span></div>
-          <span class="dim" data-i18n="orchBudgetHint">按小时 Token 硬上限与连续失败熔断阈值，超限自动停机</span>
-        </div>
+<details class="panel" id="orch-budget-panel" style="margin-bottom:10px">
+<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;padding:2px 0"><span style="font-size:12px">▸</span><div class="panel-title"><span data-i18n="orchBudgetTitle">预算硬熔断策略</span> <span class="tag warn">GUARD</span></div> <span class="dim" data-i18n="orchBudgetHint">按小时 Token 硬上限与连续失败熔断阈值，超限自动停机</span></summary>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <label class="dim" for="orch-budget-hour-tokens" data-i18n="orchBudgetHours">每小时 Token 硬上限</label>
           <input class="inp" type="number" min="0" step="1000" id="orch-budget-hour-tokens" placeholder="如 800000" style="width:150px" />
@@ -427,12 +407,11 @@
           <button class="btn primary" id="btn-orch-budget-reset" data-i18n="orchBudgetReset">重置预算熔断</button>
           <span class="dim" id="orch-budget-status">-</span>
         </div>
-      </div>
+</details>
 
 
 
       <!-- 模型挂载 + 调度引擎 全功能子标签导航 -->
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12.5px;font-weight:600;color:var(--accent,#a5b4fc)"><span>🧭 核心功能导航</span><span class="dim" style="font-weight:400">点击下方大页签切换：原生模型列表 · 模型渠道 · 路由与容灾 · 省流账本 · 在线试跑 · 执行监控</span></div>
       <div class="view-tabs" id="models-subtabs" style="margin-bottom:14px;flex-wrap:wrap">
         <button class="view-tab active" data-msub="native">反重力原生模型列表</button>
         <button class="view-tab" data-msub="providers">模型渠道</button>
@@ -443,13 +422,6 @@
       </div>
 
       <div id="msub-native">
-      <div class="panel">
-        <div class="panel-hdr">
-          <div class="panel-title">场景工作流模式（自动联动模型档位、能力白名单与规则裁剪）</div>
-          <span class="tag ice" id="preset-status">当前：全量默认</span>
-        </div>
-        <div class="grid-4" id="preset-grid"></div>
-      </div>
 
       <div class="panel">
         <div class="panel-hdr">
@@ -572,7 +544,7 @@
           </div>
         </div>
         <div class="grid-3" id="orch-roles-cards-grid" style="margin-bottom:14px"></div>
-        <div class="grid-2" style="margin-bottom:12px">
+        <div style="margin-bottom:12px">
           <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg)">
             <b style="font-size:13px;display:block;margin-bottom:8px">执行手沙箱与步数默认配置</b>
             <div class="grid-2" style="gap:8px">
@@ -595,7 +567,9 @@
               </div>
             </div>
           </div>
-          <div id="routing-roles-grid" class="grid-2"><div class="muted">加载中…</div></div>
+
+          <!-- 实时断路器状态（合并自原 routing-roles-grid，角色矩阵见上方卡片） -->
+          <div id="routing-roles-grid" style="margin-top:2px"><div class="muted">加载中…</div></div>
         </div>
       </div>
       </div>
@@ -684,19 +658,6 @@
       <div class="panel">
         <div class="panel-hdr">
           <div class="panel-title">执行监控（实时工作状态 · 点击任务展开完整工具调用轨迹）</div>
-      <!-- 引用真实性校验（POST /api/orch/verify-citations） -->
-      <div class="panel" id="orch-verify-panel">
-        <div class="panel-hdr">
-          <div class="panel-title"><span data-i18n="orchVerifyTitle">引用真实性校验</span> <span class="tag violet">CITE</span></div>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-            <select class="inp" id="orch-verify-run-select" style="width:auto;min-width:190px;font-size:12px"><option value="">最近一次运行</option></select>
-            <button class="btn primary" id="btn-orch-verify-citations" data-i18n="orchVerifyBtn">一键引用校验</button>
-          </div>
-        </div>
-        <div id="orch-verify-out" class="dim" style="font-size:12px;word-break:break-all">尚未校验</div>
-      </div>
-
-
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn ghost" id="btn-orch-only-running" data-active="0">仅看运行中</button>
             <button class="btn ghost" id="btn-orch-batch-toggle">批量选择</button>
@@ -718,6 +679,17 @@
         <pre class="term" id="orch-run-detail-out" style="display:none;max-height:280px"></pre>
         <pre class="term" id="worker-history-out" style="margin-top:0;max-height:140px;display:none">// 加载中…</pre>
       </div>
+      <!-- 引用真实性校验（POST /api/orch/verify-citations）：独立卡片，默认折叠 -->
+      <details class="panel" id="orch-verify-panel">
+        <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <span class="panel-title" style="margin:0"><span data-i18n="orchVerifyTitle">引用真实性校验</span> <span class="tag violet">CITE</span></span>
+          <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <select class="inp" id="orch-verify-run-select" style="width:auto;min-width:190px;font-size:12px"><option value="">最近一次运行</option></select>
+            <button class="btn primary" id="btn-orch-verify-citations" data-i18n="orchVerifyBtn">一键引用校验</button>
+          </span>
+        </summary>
+        <div id="orch-verify-out" class="dim" style="font-size:12px;word-break:break-all;margin-top:8px">尚未校验</div>
+      </details>
       <div class="panel">
         <div class="panel-hdr">
           <div class="panel-title">归档箱（已归档记录可还原或彻底删除）</div>
@@ -823,20 +795,19 @@
             </div>
             <div class="grid-2" style="margin-bottom:10px">
               <div>
-                <label class="lbl">默认执行渠道 / Provider</label>
-                <input type="text" id="matrix-provider-id" placeholder="例如：local-gateway 或 openai" />
+                <label class="lbl">默认执行渠道（引用「模型渠道」已配置渠道）</label>
+                <select class="inp" id="matrix-provider-id"><option value="">（不指定 · 用原生 subagent）</option></select>
               </div>
-              <div>
-                <label class="lbl">API Key / 鉴权凭据</label>
-                <input type="password" id="matrix-api-key" placeholder="输入渠道 API Key（仅存本地配置）" />
+              <div style="display:flex;flex-direction:column;justify-content:flex-end">
+                <button class="btn ghost" id="btn-goto-providers" style="font-size:12px" title="跳到「模型与协作 → 模型渠道」管理 API Key 与渠道">⚙ 去配置渠道 / API Key</button>
               </div>
             </div>
-            <div style="margin-bottom:10px"><button class="btn primary" id="btn-save-matrix-provider">保存渠道与凭据</button></div>
+            <div style="margin-bottom:10px"><button class="btn primary" id="btn-save-matrix-provider">保存默认渠道</button></div>
             <div class="division-pills" id="matrix-22-toggles" style="gap:5px"></div>
           </div>
           <div class="grid-2">
             <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:14px">
-              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米（so_agency_manage）</div>
+              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米</div>
               <label class="lbl">哈基米标识 slug（英文短横线）</label>
               <input type="text" id="new-exp-slug" placeholder="例如：my-rust-auditor" />
               <label class="lbl">哈基米名称</label>
@@ -848,7 +819,7 @@
               <div style="margin-top:10px"><button class="btn primary" id="btn-create-expert">保存自定义哈基米</button></div>
             </div>
             <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:14px">
-              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米大队（so_agency_manage）</div>
+              <div style="font-weight:600;font-size:13.5px;margin-bottom:6px">新建自定义哈基米大队</div>
               <label class="lbl">哈基米大队 ID</label>
               <input type="text" id="new-team-id" placeholder="例如：launch-review-squad" />
               <label class="lbl">哈基米大队名称</label>
@@ -1344,176 +1315,6 @@
   <!-- =========================================================
        域 6：使用指南（新手教程：教各功能怎么用 | 进阶教程：教六维生态互相赋能与创意玩法）
        ========================================================= -->
-  <section class="perspective" id="persp-guide">
-    <div class="container">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
-        <div>
-          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">哈基米工程队 · 新手教程与进阶玩法</div>
-          <div class="muted">六大核心模块（执行底座 · 模型路由 · 哈基米与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能</div>
-        </div>
-        <div class="view-tabs" id="guide-subtabs">
-          <button class="view-tab active" data-gsub="beginner">新手教程 · 各功能上手</button>
-          <button class="view-tab" data-gsub="advanced">进阶教程 · 六维创意玩法</button>
-        </div>
-      </div>
-
-      <!-- 版本检查与一键更新 + 全插件配置备份与跨电脑迁移 -->
-      <div class="panel" style="margin-bottom:14px">
-        <div class="panel-hdr" style="margin-bottom:10px">
-          <div>
-            <div class="panel-title">版本检查与一键更新 <span class="tag ice" id="sys-update-badge">未检查</span></div>
-            <div class="dim" style="font-size:12px" id="sys-update-desc">连接 GitHub 仓库检查最新版本，支持一键拉取更新与插件配置同步</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn ghost" id="btn-check-update" title="向 GitHub 远程仓库查询是否有新提交">🔍 检查更新</button>
-            <button class="btn primary" id="btn-apply-update" title="一键拉取远端最新代码并更新本地工作台">⬇ 一键更新</button>
-          </div>
-        </div>
-        <div class="panel-hdr" style="margin-bottom:0;padding-top:10px;border-top:1px solid var(--border)">
-          <div>
-            <div class="panel-title">全插件配置备份与跨电脑迁移</div>
-            <div class="dim" style="font-size:12px">一键导出或恢复哈基米工程队全部配置（模型渠道、路由预设、规则库、续跑设置、Skills 收藏与界面偏好）</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn ghost" id="btn-export-config" title="一键导出全插件配置（可选是否包含 API Key）">💾 导出全部配置</button>
-            <button class="btn primary" id="btn-import-config" title="从备份 JSON 文件一键恢复全部配置">📥 导入恢复配置</button>
-            <input type="file" id="inp-import-config-file" accept=".json,application/json" style="display:none" />
-          </div>
-        </div>
-        <div class="panel-hdr" style="margin-bottom:0;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
-          <div>
-            <div class="panel-title">问题反馈与建议通道</div>
-            <div class="dim" style="font-size:12px">遇到 Bug 或有功能建议？支持自动附带脱敏环境信息一键提交 GitHub Issues，或发送邮件至 <code>adversity_e@proton.me</code></div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn ghost" id="btn-feedback-copy" title="复制脱敏诊断信息（版本、环境、挂载数与状态）到剪贴板">📋 复制诊断信息</button>
-            <button class="btn ghost" id="btn-feedback-email" title="唤起本机邮箱向 adversity_e@proton.me 发送反馈">📧 邮件反馈</button>
-            <button class="btn primary" id="btn-feedback-github" title="在 GitHub 仓库一键新建反馈 Issue">🐛 GitHub 反馈</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 子视图 1：新手教程（逐一教每个功能怎么用） -->
-      <div id="gsub-beginner">
-        <div class="grid-3" style="margin-bottom:16px">
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">01</span><b style="font-size:13.5px">模型与协作：两处分工，测速选用</b></div>
-            <div class="muted">在「模型渠道」填 API、点「管理模型」全模型测速、移除不通模型、选为主力，或勾选批量挂载到客户端左下角；「原生列表」专注管已挂载模型。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('models')">打开模型与协作 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">02</span><b style="font-size:13.5px">哈基米与规则：442 位智囊与项目规则</b></div>
-            <div class="muted">支持 442 位哈基米与 7 大哈基米大队检索、一键复制召唤指令、挂载到「当前项目规则库」自动注入，也可自建专属哈基米或避坑规则。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('experts')">打开哈基米与规则 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">03</span><b style="font-size:13.5px">Skills 市场：四生态缓存与本地扫描</b></div>
-            <div class="muted">支持 Skills / MCP / Workflows / Tools 缓存切换、S/A/B 评级排序、弹窗选模型精译、红心收藏、GitHub 自定义导入与项目/全局一键装卸。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('skills')">打开 Skills 市场 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">04</span><b style="font-size:13.5px">提示词优化：Gemini 特调与对比试跑</b></div>
-            <div class="muted">内置交互式提示词优化器与 Gemini / 反重力专属模板，支持双栏对比试跑，并可一键装载到执行控制台或沉淀为避坑规则。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('prompt')">打开提示词优化 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">05</span><b style="font-size:13.5px">执行控制台：会诊、派工与自动自愈</b></div>
-            <div class="muted">先匹配哈基米只读拆解，再交给外接渠道沙箱执行。开启 autoHeal 后，失败自动唤醒哈基米诊断并切换备用模型重派。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('cockpit')">打开执行控制台 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">06</span><b style="font-size:13.5px">保障与回放：续跑、自动确认与溯源</b></div>
-            <div class="muted">内置断点续跑、压缩后续跑与安全工具「自动确认」拦截；支持按 traceId 回放执行链路，顶部可随时切场景模式或按红色「熔断」急停。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('guard')">打开保障与回放 →</button></div>
-          </div>
-
-          <div class="guide-card" style="grid-column: 1 / -1;">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">六档协作强度：从智能按需到极核零耗</b></div>
-            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）→ <b>5 · 极核零耗</b>（禁止主脑直接改文件与通读多文件，先外派异构初审再由主脑统筹拍板）。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('models')">前往切换协作强度 →</button></div>
-          </div>
-
-          <div class="guide-card" style="grid-column: 1 / -1;">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">08</span><b style="font-size:13.5px">哈基米聊天室：多模型群聊、盲答互评与长期记忆</b></div>
-            <div class="muted">内置 6 套一键开房模板（含「🛋️ 深夜谈天说地」纯聊房与 13 张双语人格卡，含 Gemini 猫娘）及 442 位哈基米自由召唤：支持首轮盲答防附和、自动互评与互 @ 追麦、🔥 自己聊 3 轮、回复字数 3 档控制、附件发文件、成员在线检测、房间置顶与未读红点、8,000 字长人设定制、L2/L3 房间记忆与跨房间角色记忆，并随「全插件配置迁移」一键备份恢复。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('chatroom')">打开哈基米聊天室 →</button></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 子视图 2：进阶教程（六大高阶组合玩法） -->
-      <div id="gsub-advanced" style="display:none">
-        <div class="grid-2" style="margin-bottom:16px">
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ①：渠道全模型测速筛优 × 精准勾选挂载</b><span class="tag ice">模型渠道 × 原生列表</span></div>
-            <div class="muted">在「模型渠道 → 编辑/管模型」点「⚡ 测速全部模型」，用绿色延迟挑出最稳模型点「选用」为主力，再点「🗑 移除不通模型」清理列表；需要加到客户端左下角的模型直接勾选「挂载所选」，想全恢复点「↻ 从接口拉取模型」。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('models')">前往模型与协作 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ②：提示词编译 → 哈基米大队评审 → 沙箱自愈落地</b><span class="tag violet">提示词 × 哈基米 × 执行台</span></div>
-            <div class="muted">先在「提示词优化」把口语需求编译为结构化指令，直通「执行控制台」生成只读哈基米会诊方案，再以 edit/full 沙箱派工执行；若遇复杂报错，autoHeal 自动切备用模型并带入诊断继续推进。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('prompt')">从提示词优化起手 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ③：Skills 四生态组合 × GitHub 自定义导入</b><span class="tag ok">Skills × MCP × 规则库</span></div>
-            <div class="muted">在「Skills 市场」切换 Skills / MCP Servers / Workflows / Tools 挑 S/A 级技能（支持弹窗选指定模型精译），点「送入提示词优化」定制成团队规范，或用「自定义导入」接入私有 GitHub 技能仓库并一键装入当前项目。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('skills')">前往 Skills 市场 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ④：场景双裁剪 × 安全自动确认 × 夜间长链续跑</b><span class="tag warn">场景模式 × 自动确认 × 续跑</span></div>
-            <div class="muted">右上角切到「安全审计」自动锁死只读并裁剪无关规则；切到「大型重构」配合「保障与回放 → 自动确认」放行安全查询工具、开启「断点续跑 + 压缩后续跑」，长任务无人值守也能稳定推进。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('guard')">前往保障与回放 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑤：并发多模型协作 × 故障自愈 × 省流监控</b><span class="tag ice">多渠道 × 路由容灾 × 账本</span></div>
-            <div class="muted">在「模型渠道」配好多个网关（如本地 8788 与聚合渠道），在「路由与容灾」为不同角色指定主力与备用容灾链，可在「在线试跑」单轮直连验证，并在「省流账本」实时查看各模型缓存命中与 Token 节省。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('models')">配置路由与容灾 →</button></div>
-          </div>
-
-          <div class="guide-card">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑥：因果回放沉淀避坑规则 × 全插件配置迁移</b><span class="tag violet">回放沉淀 × 一键备份</span></div>
-            <div class="muted">在「保障与回放 → 全链路因果追踪」选中异常 trace，点「保存规则」把排错教训一键写入项目避坑库；换电脑时在本页顶部点「💾 导出全部配置」（含模型渠道、规则、聊天室房间、自定义人设与跨房长期记忆），新电脑点「📥 导入恢复配置」一键还原。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('guard')">查看因果追踪 →</button></div>
-          </div>
-
-          <div class="guide-card" style="grid-column: 1 / -1;">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑦：多模型聊天室盲答互评 × 5 槽智能排座 × 主会话 MCP 联动</b><span class="tag ok">聊天室 × 长期记忆 × MCP</span></div>
-            <div class="muted">在「哈基米聊天室」选模板一键开房，点「🎯 5槽智能排座」按三层正交评测（独立性/增量/互动）自动分配异构模型；讨论完点「📋 一键总结」自动沉淀 L2/L3 长期记忆，还能一键送入「执行控制台」落地编码，或在主会话直接调 <code>so_room_discuss</code> 让聊天室替主脑开会省流（仅回传 ≤1500 字精炼纪要）。</div>
-            <div><button class="btn ghost" onclick="switchPerspective('chatroom')">进入哈基米聊天室 →</button></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-hdr">
-          <div class="panel-title">高频快捷键与安全红线说明</div>
-        </div>
-        <div class="grid-3">
-          <div>
-            <b style="font-size:12.5px">⌘K / Ctrl+K 全局命令面板</b>
-            <div class="muted" style="margin-top:4px">在任何页面按下 <code>Ctrl+K</code>，可模糊搜索全部功能域、协同配方、442 位哈基米、Skills 技能包、外观开关与 20 项底层能力。</div>
-          </div>
-          <div>
-            <b style="font-size:12.5px">沙箱权限三档隔离</b>
-            <div class="muted" style="margin-top:4px"><code>readonly</code>（纯分析零改动）、<code>edit</code>（仅允许修改白名单文件）、<code>full</code>（允许执行终端自检命令，触发前强制人工确认）。</div>
-          </div>
-          <div>
-            <b style="font-size:12.5px">越用越懂你的避坑规则库</b>
-            <div class="muted" style="margin-top:4px">每次排错成功后，在「保障与回放」底部点击 <b>「一键沉淀规则」</b>，即可把本次踩坑经验固化为项目长期规则。</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
 </div>
 
 <!-- ===== 右侧哈基米滑出详情抽屉（工具边界 · 行为纪律测评 · 专属模型绑定 · 独立协作会话） ===== -->
@@ -1793,5 +1594,159 @@
 <script src="/assets/modules/chatroom-visuals.js"></script>
 
 <script src="/assets/chatroom.js"></script>
+<div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
+<aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--panel,#10151f);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">
+    <div style="font-size:15px;font-weight:700">新手教程 · 帮助</div>
+    <button class="btn ghost" id="btn-guide-drawer-close" type="button" style="padding:2px 10px">✕</button>
+  </div>
+    <div class="container">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
+        <div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">哈基米工程队 · 新手教程与进阶玩法</div>
+          <div class="muted">六大核心模块（执行底座 · 模型路由 · 哈基米与团队 · Skills 市场 · 提示词优化 · 保障回放）从上手到互相赋能</div>
+        </div>
+        <div class="view-tabs" id="guide-subtabs">
+          <button class="view-tab active" data-gsub="beginner">新手教程 · 各功能上手</button>
+          <button class="view-tab" data-gsub="advanced">进阶教程 · 六维创意玩法</button>
+        </div>
+      </div>
+
+      <!-- 问题反馈（版本更新与配置导入导出已统一收口至顶栏 ⚙ 设置） -->
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-hdr" style="margin-bottom:0">
+          <div>
+            <div class="panel-title">问题反馈与建议通道</div>
+            <div class="dim" style="font-size:12px">遇到 Bug 或有功能建议？支持自动附带脱敏环境信息一键提交 GitHub Issues，或发送邮件至 <code>adversity_e@proton.me</code></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost" id="btn-feedback-copy" title="复制脱敏诊断信息（版本、环境、挂载数与状态）到剪贴板">📋 复制诊断信息</button>
+            <button class="btn ghost" id="btn-feedback-email" title="唤起本机邮箱向 adversity_e@proton.me 发送反馈">📧 邮件反馈</button>
+            <button class="btn primary" id="btn-feedback-github" title="在 GitHub 仓库一键新建反馈 Issue">🐛 GitHub 反馈</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 子视图 1：新手教程（逐一教每个功能怎么用） -->
+      <div id="gsub-beginner">
+        <div class="grid-3" style="margin-bottom:16px">
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">01</span><b style="font-size:13.5px">模型与协作：两处分工，测速选用</b></div>
+            <div class="muted">在「模型渠道」填 API、点「管理模型」全模型测速、移除不通模型、选为主力，或勾选批量挂载到客户端左下角；「原生列表」专注管已挂载模型。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('models')">打开模型与协作 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">02</span><b style="font-size:13.5px">哈基米与规则：442 位智囊与项目规则</b></div>
+            <div class="muted">支持 442 位哈基米与 7 大哈基米大队检索、一键复制召唤指令、挂载到「当前项目规则库」自动注入，也可自建专属哈基米或避坑规则。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('experts')">打开哈基米与规则 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">03</span><b style="font-size:13.5px">Skills 市场：四生态缓存与本地扫描</b></div>
+            <div class="muted">支持 Skills / MCP / Workflows / Tools 缓存切换、S/A/B 评级排序、弹窗选模型精译、红心收藏、GitHub 自定义导入与项目/全局一键装卸。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('skills')">打开 Skills 市场 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">04</span><b style="font-size:13.5px">提示词优化：Gemini 特调与对比试跑</b></div>
+            <div class="muted">内置交互式提示词优化器与 Gemini / 反重力专属模板，支持双栏对比试跑，并可一键装载到执行控制台或沉淀为避坑规则。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('prompt')">打开提示词优化 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">05</span><b style="font-size:13.5px">执行控制台：会诊、派工与自动自愈</b></div>
+            <div class="muted">先匹配哈基米只读拆解，再交给外接渠道沙箱执行。开启 autoHeal 后，失败自动唤醒哈基米诊断并切换备用模型重派。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('cockpit')">打开执行控制台 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">06</span><b style="font-size:13.5px">保障与回放：续跑、自动确认与溯源</b></div>
+            <div class="muted">内置断点续跑、压缩后续跑与安全工具「自动确认」拦截；支持按 traceId 回放执行链路，顶部可随时切场景模式或按红色「熔断」急停。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('guard')">打开保障与回放 →</button></div>
+          </div>
+
+          <div class="guide-card" style="grid-column: 1 / -1;">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">六档协作强度：从智能按需到极核零耗</b></div>
+            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）→ <b>5 · 极核零耗</b>（禁止主脑直接改文件与通读多文件，先外派异构初审再由主脑统筹拍板）。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('models')">前往切换协作强度 →</button></div>
+          </div>
+
+          <div class="guide-card" style="grid-column: 1 / -1;">
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">08</span><b style="font-size:13.5px">哈基米聊天室：多模型群聊、盲答互评与长期记忆</b></div>
+            <div class="muted">内置 6 套一键开房模板（含「🛋️ 深夜谈天说地」纯聊房与 13 张双语人格卡，含 Gemini 猫娘）及 442 位哈基米自由召唤：支持首轮盲答防附和、自动互评与互 @ 追麦、🔥 自己聊 3 轮、回复字数 3 档控制、附件发文件、成员在线检测、房间置顶与未读红点、8,000 字长人设定制、L2/L3 房间记忆与跨房间角色记忆，并随「全插件配置迁移」一键备份恢复。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('chatroom')">打开哈基米聊天室 →</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 子视图 2：进阶教程（六大高阶组合玩法） -->
+      <div id="gsub-advanced" style="display:none">
+        <div class="grid-2" style="margin-bottom:16px">
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ①：渠道全模型测速筛优 × 精准勾选挂载</b><span class="tag ice">模型渠道 × 原生列表</span></div>
+            <div class="muted">在「模型渠道 → 编辑/管模型」点「⚡ 测速全部模型」，用绿色延迟挑出最稳模型点「选用」为主力，再点「🗑 移除不通模型」清理列表；需要加到客户端左下角的模型直接勾选「挂载所选」，想全恢复点「↻ 从接口拉取模型」。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('models')">前往模型与协作 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ②：提示词编译 → 哈基米大队评审 → 沙箱自愈落地</b><span class="tag violet">提示词 × 哈基米 × 执行台</span></div>
+            <div class="muted">先在「提示词优化」把口语需求编译为结构化指令，直通「执行控制台」生成只读哈基米会诊方案，再以 edit/full 沙箱派工执行；若遇复杂报错，autoHeal 自动切备用模型并带入诊断继续推进。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('prompt')">从提示词优化起手 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ③：Skills 四生态组合 × GitHub 自定义导入</b><span class="tag ok">Skills × MCP × 规则库</span></div>
+            <div class="muted">在「Skills 市场」切换 Skills / MCP Servers / Workflows / Tools 挑 S/A 级技能（支持弹窗选指定模型精译），点「送入提示词优化」定制成团队规范，或用「自定义导入」接入私有 GitHub 技能仓库并一键装入当前项目。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('skills')">前往 Skills 市场 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ④：场景双裁剪 × 安全自动确认 × 夜间长链续跑</b><span class="tag warn">场景模式 × 自动确认 × 续跑</span></div>
+            <div class="muted">右上角切到「安全审计」自动锁死只读并裁剪无关规则；切到「大型重构」配合「保障与回放 → 自动确认」放行安全查询工具、开启「断点续跑 + 压缩后续跑」，长任务无人值守也能稳定推进。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('guard')">前往保障与回放 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑤：并发多模型协作 × 故障自愈 × 省流监控</b><span class="tag ice">多渠道 × 路由容灾 × 账本</span></div>
+            <div class="muted">在「模型渠道」配好多个网关（如本地 8788 与聚合渠道），在「路由与容灾」为不同角色指定主力与备用容灾链，可在「在线试跑」单轮直连验证，并在「省流账本」实时查看各模型缓存命中与 Token 节省。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('models')">配置路由与容灾 →</button></div>
+          </div>
+
+          <div class="guide-card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑥：因果回放沉淀避坑规则 × 全插件配置迁移</b><span class="tag violet">回放沉淀 × 一键备份</span></div>
+            <div class="muted">在「保障与回放 → 全链路因果追踪」选中异常 trace，点「保存规则」把排错教训一键写入项目避坑库；换电脑时在本页顶部点「💾 导出全部配置」（含模型渠道、规则、聊天室房间、自定义人设与跨房长期记忆），新电脑点「📥 导入恢复配置」一键还原。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('guard')">查看因果追踪 →</button></div>
+          </div>
+
+          <div class="guide-card" style="grid-column: 1 / -1;">
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">玩法 ⑦：多模型聊天室盲答互评 × 5 槽智能排座 × 主会话 MCP 联动</b><span class="tag ok">聊天室 × 长期记忆 × MCP</span></div>
+            <div class="muted">在「哈基米聊天室」选模板一键开房，点「🎯 5槽智能排座」按三层正交评测（独立性/增量/互动）自动分配异构模型；讨论完点「📋 一键总结」自动沉淀 L2/L3 长期记忆，还能一键送入「执行控制台」落地编码，或在主会话直接调 <code>so_room_discuss</code> 让聊天室替主脑开会省流（仅回传 ≤1500 字精炼纪要）。</div>
+            <div><button class="btn ghost" onclick="switchPerspective('chatroom')">进入哈基米聊天室 →</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-hdr">
+          <div class="panel-title">高频快捷键与安全红线说明</div>
+        </div>
+        <div class="grid-3">
+          <div>
+            <b style="font-size:12.5px">⌘K / Ctrl+K 全局命令面板</b>
+            <div class="muted" style="margin-top:4px">在任何页面按下 <code>Ctrl+K</code>，可模糊搜索全部功能域、协同配方、442 位哈基米、Skills 技能包、外观开关与 20 项底层能力。</div>
+          </div>
+          <div>
+            <b style="font-size:12.5px">沙箱权限三档隔离</b>
+            <div class="muted" style="margin-top:4px"><code>readonly</code>（纯分析零改动）、<code>edit</code>（仅允许修改白名单文件）、<code>full</code>（允许执行终端自检命令，触发前强制人工确认）。</div>
+          </div>
+          <div>
+            <b style="font-size:12.5px">越用越懂你的避坑规则库</b>
+            <div class="muted" style="margin-top:4px">每次排错成功后，在「保障与回放」底部点击 <b>「一键沉淀规则」</b>，即可把本次踩坑经验固化为项目长期规则。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+</aside>
 </body>
 </html>

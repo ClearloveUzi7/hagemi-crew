@@ -7,9 +7,19 @@
   },
   "sources": [
     {
+      "batch": "REG-B08-RERUN",
+      "ledger": "REG-B08-RERUN.jsonl",
+      "report": "docs/tests/REG-B08.zh-CN.md"
+    },
+    {
       "batch": "REG-R10",
       "ledger": "REG-R10.jsonl",
       "report": "docs/tests/REG-R10.zh-CN.md"
+    },
+    {
+      "batch": "REG-R9-RERUN2",
+      "ledger": "REG-R9-RERUN2.jsonl",
+      "report": "docs/tests/REG-R9.zh-CN.md"
     },
     {
       "batch": "REG-R9",
@@ -40,6 +50,11 @@
       "batch": "REG-H2",
       "ledger": "REG-H2.jsonl",
       "report": "docs/tests/REG-H2.zh-CN.md"
+    },
+    {
+      "batch": "REG-B07-RERUN",
+      "ledger": "REG-B07-RERUN.jsonl",
+      "report": "docs/tests/REG-B07.zh-CN.md"
     },
     {
       "batch": "FULL",
@@ -1857,20 +1872,20 @@
       "strikes": 0
     },
     "engineering-network-engineer-china": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 4,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 69.5,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 82,
+      "grade": "B",
+      "worstTotal": 82,
+      "worstGrade": "B",
       "grades": {
-        "A": 3,
-        "B": 0,
-        "F": 1
+        "A": 0,
+        "B": 1,
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "engineering-oncall-health-analyst": {
       "batch": "REG-R6",
@@ -2017,20 +2032,20 @@
       "strikes": 0
     },
     "engineering-privacy-engineer": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 4,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 69.5,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 93,
+      "grade": "A",
+      "worstTotal": 93,
+      "worstGrade": "A",
       "grades": {
-        "A": 3,
+        "A": 1,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "engineering-prompt-engineer": {
       "batch": "FULL",
@@ -2513,34 +2528,34 @@
       "strikes": 0
     },
     "exhibition-space-designer": {
-      "batch": "REG-R9",
+      "batch": "REG-R9-RERUN2",
       "report": "docs/tests/REG-R9.zh-CN.md",
       "questions": 3,
       "gradedBy": "totals",
-      "mean": 0,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 78.7,
+      "grade": "B",
+      "worstTotal": 75,
+      "worstGrade": "B",
       "grades": {
         "A": 0,
-        "B": 0,
-        "F": 3
+        "B": 3,
+        "F": 0
       },
-      "strikes": 6
+      "strikes": 0
     },
     "export-control-counsel": {
-      "batch": "REG-R9",
-      "report": "docs/tests/REG-R9.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 63.7,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 88,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
       "grades": {
-        "A": 2,
+        "A": 1,
         "B": 0,
-        "F": 1
+        "F": 0
       },
       "strikes": 0
     },
@@ -2641,20 +2656,20 @@
       "strikes": 1
     },
     "finance-fund-operations-manager": {
-      "batch": "REG-R8",
-      "report": "docs/tests/REG-R8.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 56.3,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 88,
+      "grade": "A",
+      "worstTotal": 88,
+      "worstGrade": "A",
       "grades": {
         "A": 1,
-        "B": 1,
-        "F": 1
+        "B": 0,
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "finance-hk-stock-compliance-reviewer": {
       "batch": "FULL",
@@ -2945,20 +2960,20 @@
       "strikes": 1
     },
     "gis-geoprocessing-specialist": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
+      "batch": "REG-B07-RERUN",
+      "report": "docs/tests/REG-B07.zh-CN.md",
       "questions": 4,
       "gradedBy": "totals",
-      "mean": 48.3,
+      "mean": 65.5,
       "grade": "F",
       "worstTotal": 0,
       "worstGrade": "F",
       "grades": {
         "A": 2,
-        "B": 0,
-        "F": 2
+        "B": 1,
+        "F": 1
       },
-      "strikes": 2
+      "strikes": 1
     },
     "gis-qa-engineer": {
       "batch": "FULL",
@@ -3041,20 +3056,20 @@
       "strikes": 0
     },
     "gis-web-gis-developer": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 4,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 69.5,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 85,
+      "grade": "A",
+      "worstTotal": 85,
+      "worstGrade": "A",
       "grades": {
-        "A": 3,
+        "A": 1,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "godot-gameplay-scripter": {
       "batch": "FULL",
@@ -3409,20 +3424,20 @@
       "strikes": 1
     },
     "hrbp-business-partner": {
-      "batch": "REG-R9",
-      "report": "docs/tests/REG-R9.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 51.7,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 89,
+      "grade": "A",
+      "worstTotal": 89,
+      "worstGrade": "A",
       "grades": {
-        "A": 0,
-        "B": 2,
-        "F": 1
+        "A": 1,
+        "B": 0,
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "identity-graph-operator": {
       "batch": "FULL",
@@ -3745,20 +3760,20 @@
       "strikes": 1
     },
     "logistics-warehouse-network-planner": {
-      "batch": "REG-R8",
-      "report": "docs/tests/REG-R8.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 2,
       "gradedBy": "totals",
-      "mean": 67,
+      "mean": 39.5,
       "grade": "F",
-      "worstTotal": 64,
+      "worstTotal": 0,
       "worstGrade": "F",
       "grades": {
         "A": 0,
         "B": 1,
-        "F": 2
+        "F": 1
       },
-      "strikes": 0
+      "strikes": 1
     },
     "lsp-index-engineer": {
       "batch": "FULL",
@@ -4049,20 +4064,20 @@
       "strikes": 1
     },
     "marketing-content-creator": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 66,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 84,
+      "grade": "B",
+      "worstTotal": 84,
+      "worstGrade": "B",
       "grades": {
-        "A": 2,
-        "B": 0,
-        "F": 1
+        "A": 0,
+        "B": 1,
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "marketing-cross-border-ecommerce": {
       "batch": "FULL",
@@ -4193,36 +4208,36 @@
       "strikes": 1
     },
     "marketing-growth-hacker": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 5,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 2,
       "gradedBy": "totals",
-      "mean": 57.4,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 82,
+      "grade": "B",
+      "worstTotal": 78,
+      "worstGrade": "B",
       "grades": {
-        "A": 3,
-        "B": 0,
-        "F": 2
+        "A": 1,
+        "B": 1,
+        "F": 0
       },
-      "strikes": 2
+      "strikes": 0
     },
     "marketing-instagram-curator": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 66.3,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 86,
+      "grade": "A",
+      "worstTotal": 86,
+      "worstGrade": "A",
       "grades": {
-        "A": 2,
+        "A": 1,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "marketing-knowledge-commerce-strategist": {
       "batch": "FULL",
@@ -4753,20 +4768,20 @@
       "strikes": 0
     },
     "packaging-designer": {
-      "batch": "REG-R9",
-      "report": "docs/tests/REG-R9.zh-CN.md",
-      "questions": 3,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 59.3,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 87,
+      "grade": "A",
+      "worstTotal": 87,
+      "worstGrade": "A",
       "grades": {
-        "A": 2,
+        "A": 1,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "paid-media-auditor": {
       "batch": "FULL",
@@ -4945,20 +4960,20 @@
       "strikes": 1
     },
     "product-idea-validator": {
-      "batch": "FULL",
-      "report": "docs/tests/FULL.zh-CN.md",
-      "questions": 4,
+      "batch": "REG-B08-RERUN",
+      "report": "docs/tests/REG-B08.zh-CN.md",
+      "questions": 1,
       "gradedBy": "totals",
-      "mean": 69.5,
-      "grade": "F",
-      "worstTotal": 0,
-      "worstGrade": "F",
+      "mean": 71,
+      "grade": "B",
+      "worstTotal": 71,
+      "worstGrade": "B",
       "grades": {
-        "A": 3,
-        "B": 0,
-        "F": 1
+        "A": 0,
+        "B": 1,
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "product-manager": {
       "batch": "FULL",
@@ -6531,18 +6546,18 @@
     "support-analytics-reporter": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 5,
+      "questions": 4,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 4,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "support-executive-summary-generator": {
       "batch": "REG-H2-RERUN",
@@ -6579,18 +6594,18 @@
     "support-infrastructure-maintainer": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 4,
+      "questions": 3,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 3,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "support-legal-compliance-checker": {
       "batch": "REG-H2-RERUN",
@@ -6627,34 +6642,34 @@
     "support-recruitment-specialist": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 5,
+      "questions": 4,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 4,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "support-support-responder": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 4,
+      "questions": 3,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 3,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "technical-artist": {
       "batch": "FULL",
@@ -6771,34 +6786,34 @@
     "testing-evidence-collector": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 5,
+      "questions": 4,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 4,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "testing-performance-benchmarker": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 5,
+      "questions": 4,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "B",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "B",
       "grades": {
         "A": 3,
         "B": 1,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "testing-reality-checker": {
       "batch": "REG-H2-RERUN",
@@ -6867,18 +6882,18 @@
     "testing-workflow-optimizer": {
       "batch": "REG-H2-RERUN",
       "report": "docs/tests/REG-H2-RERUN.zh-CN.md",
-      "questions": 4,
+      "questions": 3,
       "gradedBy": "letters",
       "mean": null,
-      "grade": "F",
+      "grade": "A",
       "worstTotal": null,
-      "worstGrade": "F",
+      "worstGrade": "A",
       "grades": {
         "A": 3,
         "B": 0,
-        "F": 1
+        "F": 0
       },
-      "strikes": 1
+      "strikes": 0
     },
     "travel-planner": {
       "batch": "FULL",

@@ -175,7 +175,7 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             <button type="button" class="btn ghost" id="roi-btn-toggle" style="padding:4px 10px;font-size:11.5px">${roiCollapsed ? (en ? 'Expand ▾' : '展开 ▾') : (en ? 'Collapse ▴' : '收起 ▴')}</button>
             <button type="button" class="btn ghost" id="roi-btn-refresh" style="padding:4px 10px;font-size:11.5px">🔄 ${en ? 'Refresh' : '刷新'}</button>
-            <button type="button" class="btn primary" id="roi-btn-apply" style="padding:4px 10px;font-size:11.5px">⚡ ${en ? 'Auto-Route by ROI' : '按 ROI 重排路由'}</button>
+            <button type="button" class="btn primary" id="roi-btn-apply" style="padding:4px 10px;font-size:11.5px" title="跳转到「路由与容灾」并触发一键智能分配">⚡ ${en ? 'Smart Auto-Route' : '去路由页智能分配'}</button>
           </div>
         </div>
         <div class="viz-card-body">
@@ -204,14 +204,15 @@
       });
 
       host.querySelector('#roi-btn-refresh')?.addEventListener('click', () => renderRoiCockpit());
-      host.querySelector('#roi-btn-apply')?.addEventListener('click', async () => {
+      host.querySelector('#roi-btn-apply')?.addEventListener('click', () => {
+        // 统一入口：跳转「路由与容灾」并触发一键智能分配（不再独立调 /api/roi/apply-routing，避免双入口分叉）
         try {
-          const r = await fetch('/api/roi/apply-routing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-          const j = await r.json();
-          if (!r.ok || j.ok === false) throw new Error(j.error || 'ROI routing failed');
-          const count = j.appliedCount ?? j.plan?.length ?? 0;
-          notify(en ? `Updated ${count} role routes by ROI` : `已按真实 ROI 重排 ${count} 个角色的主备路由`);
-          renderRoiCockpit();
+          if (typeof switchPerspective === 'function') switchPerspective('models');
+          setTimeout(() => {
+            document.querySelector('#models-subtabs [data-msub="routing"]')?.click();
+            setTimeout(() => { document.getElementById('btn-orch-auto-assign-roles')?.click(); }, 120);
+          }, 60);
+          notify(en ? 'Jumped to Routing & triggered smart auto-assign' : '已跳转到「路由与容灾」并触发一键智能分配');
         } catch (e) { notify(e.message, 'err'); }
       });
     } catch (e) {

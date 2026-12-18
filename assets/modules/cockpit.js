@@ -295,9 +295,12 @@ const PRESET_DEFS = [
 ];
 
 let ACTIVE_PRESET_ID = '';
+// 预设瓦片渲染（保留空实现以兼容调用方；UI 已移除独立瓦片区，预设统一走顶栏 #hud-preset-select）
 function renderPresetTiles(activeId) {
   ACTIVE_PRESET_ID = activeId || '';
-  $('#preset-grid').innerHTML = PRESET_DEFS.map(p => `
+  const grid = document.getElementById('preset-grid');
+  if (!grid) return; // 面板已删，顶栏下拉是唯一预设入口
+  grid.innerHTML = PRESET_DEFS.map(p => `
     <div class="preset-tile ${ACTIVE_PRESET_ID === p.id ? 'active' : ''}" data-preset-id="${p.id}">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
         <b style="font-size:13px">${p.label}</b>
@@ -367,14 +370,6 @@ $('#btn-recipe-3-check')?.addEventListener('click', async () => {
   await refreshHealth();
 });
 $('#btn-recipe-4')?.addEventListener('click', () => switchPerspective('guard'));
-$('#btn-recipe-5-audit')?.addEventListener('click', () => applyPreset('security-audit'));
-$('#btn-recipe-5-refactor')?.addEventListener('click', () => applyPreset('large-refactor'));
-$('#btn-recipe-6-sync')?.addEventListener('click', async () => {
-  toast('正在对齐执行渠道模型至 IDE 原生菜单…');
-  const r = await API.callTool('so_orbit_sync_from_orchestrator', {});
-  recordTrace({ tool: 'so_orbit_sync_from_orchestrator', ok: !!r.ok, ms: r.durationMs, traceId: r.traceId, detail: '对齐原生模型菜单', chain: r.causalChain, payload: r });
-  toast(r.ok ? '模型池已对齐同步' : ('同步返回: ' + (r.error || '完成')), r.ok ? 'ok' : 'err');
-});
 $('#btn-recipe-6-trace')?.addEventListener('click', () => switchPerspective('guard'));
 
 /* ===== 域 4.5：Gemini & 反重力提示词优化交互逻辑（含自定义检查规则 + 对比试跑 + 快照回退） ===== */

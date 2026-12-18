@@ -515,6 +515,7 @@ function switchExpertSubtab(sub) {
     if (el) el.style.display = k === sub ? 'block' : 'none';
   });
   if (sub === 'teams' && !ALL_TEAMS_CACHE.length) loadTeamsCatalog();
+  if (sub === 'create' && typeof populateMatrixProviderSelect === 'function') { AGENCY_PROVIDERS = []; populateMatrixProviderSelect(); }
 }
 $$('#expert-subtabs .view-tab').forEach(b => b.addEventListener('click', () => switchExpertSubtab(b.dataset.esub)));
 
@@ -727,9 +728,7 @@ const MATRIX_22_LABELS = {
   'supply-chain': '供应链', support: '客户支持'
 };
 const MATRIX_22_DIVISIONS = Object.keys(MATRIX_22_LABELS);
-// 初始化回填默认渠道与 API Key
-if ($('#matrix-provider-id') && STITU_STORE.defaultProvider) $('#matrix-provider-id').value = STITU_STORE.defaultProvider;
-if ($('#matrix-api-key') && STITU_STORE.defaultApiKey) $('#matrix-api-key').value = STITU_STORE.defaultApiKey;
+// 默认执行渠道改为「下拉引用已配置渠道」，API Key 统一在「模型渠道」管理，此处不再保存 Key
 
 function renderMatrix22Toggles() {
   const box = $('#matrix-22-toggles');
@@ -779,27 +778,29 @@ $('#btn-batch-disable-22')?.addEventListener('click', async () => {
 });
 $('#btn-save-matrix-provider')?.addEventListener('click', async () => {
   const providerId = ($('#matrix-provider-id')?.value || '').trim();
-  const apiKey = ($('#matrix-api-key')?.value || '').trim();
-  dispatchAction('SET_DEFAULT_PROVIDER', { providerId, apiKey });
-  if (providerId) {
-    try {
-      await API.providerSave({
-        id: providerId,
-        name: providerId,
-        protocol: 'openai',
-        baseUrl: providerId === 'local-gateway' ? 'http://127.0.0.1:8788/v1' : '',
-        ...(apiKey ? { apiKey } : {}),
-        enabled: true,
-      });
-      if (typeof loadAgencyProviders === 'function') loadAgencyProviders();
-      toast('已保存默认执行渠道与凭据（已同步后端）');
-    } catch (e) {
-      toast(`已保存到本地状态，后端渠道同步提示：${e.message}`, 'err');
-    }
-  } else {
-    toast('已清除默认执行渠道');
-  }
+  dispatchAction('SET_DEFAULT_PROVIDER', { providerId });
+  toast(providerId ? `已保存默认执行渠道：${providerId}（API Key 请在「模型渠道」统一管理）` : '已清除默认执行渠道（将用原生 subagent）');
 });
+// 跳转「模型与协作 → 模型渠道」子页签管理 API Key 与渠道
+$('#btn-goto-providers')?.addEventListener('click', () => {
+  if (typeof switchPerspective === 'function') switchPerspective('models');
+  setTimeout(() => { document.querySelector('#models-subtabs [data-msub="providers"]')?.click(); }, 60);
+});
+// 填充「默认执行渠道」下拉（数据源 = agency 已配置渠道），并回填当前默认
+async function populateMatrixProviderSelect() {
+  const sel = $('#matrix-provider-id');
+  if (!sel) return;
+  try { await loadAgencyProviders(); } catch {}
+  const cur = STITU_STORE.defaultProvider || '';
+  const opts = ['<option value="">（不指定 · 用原生 subagent）</option>']
+    .concat(AGENCY_PROVIDERS.map(p => `<option value="${esc(p.id)}"${p.id === cur ? ' selected' : ''}>${esc(p.name || p.id)} (${esc(p.protocol || 'openai')})</option>`));
+  sel.innerHTML = opts.join('');
+  if (cur && !AGENCY_PROVIDERS.some(p => p.id === cur)) {
+    // 当前默认渠道已不在 agency 列表，保留显示避免误清空
+    sel.innerHTML += `<option value="${esc(cur)}" selected>${esc(cur)}（已失效·请重选）</option>`;
+  }
+}
+populateMatrixProviderSelect();
 
 // 新建自定义哈基米与哈基米大队（so_agency_manage）
 $('#btn-create-expert')?.addEventListener('click', async () => {

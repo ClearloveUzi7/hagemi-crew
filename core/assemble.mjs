@@ -265,9 +265,16 @@ export async function assemble(options = {}) {
     for (const u of upstreamList) {
       if (u.syncMode === 'local-git' && u.sourcePath && existsSync(u.sourcePath)) {
         const destVendor = join(pluginDir, 'vendor', u.id);
+        // 仅发布运行时所需：排除历史快照 tmp/、文档 docs/、测试 tests/、备份与 CI 目录（体积 ~150MB，用户端不读取）
+        const SKIP_TOP = new Set(['tmp', 'docs', 'tests', '.avatar-ui-bak', '.github']);
         cpSync(u.sourcePath, destVendor, {
           recursive: true,
-          filter: (src) => !src.includes(`${sep}.git`) && !src.endsWith('.git') && !src.includes(`${sep}node_modules`),
+          filter: (src) => {
+            if (src.includes(`${sep}.git`) || src.endsWith('.git') || src.includes(`${sep}node_modules`)) return false;
+            const rel = relative(u.sourcePath, src);
+            const top = rel.split(sep)[0];
+            return !SKIP_TOP.has(top);
+          },
         });
         step('COPY-LOCAL-VENDOR', u.id);
       }

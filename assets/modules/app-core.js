@@ -395,6 +395,20 @@ function switchPerspective(name) {
 }
 $$('.view-tab[data-perspective]').forEach(b => b.addEventListener('click', () => switchPerspective(b.dataset.perspective)));
 
+// 新手教程抽屉：? 按钮 / 关闭按钮 / 背板点击 切换显隐（抽屉为 position:fixed 独立层，不占顶栏）
+(() => {
+  const drawer = document.getElementById('guide-drawer');
+  const backdrop = document.getElementById('guide-drawer-backdrop');
+  const open = () => { if (drawer) drawer.style.display = 'block'; if (backdrop) backdrop.style.display = 'block'; };
+  const close = () => { if (drawer) drawer.style.display = 'none'; if (backdrop) backdrop.style.display = 'none'; };
+  document.getElementById('btn-guide-drawer')?.addEventListener('click', () => {
+    const visible = drawer && drawer.style.display === 'block';
+    if (visible) close(); else { open(); if (typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) window.checkSystemUpdate(false, { silent: true }); }
+  });
+  document.getElementById('btn-guide-drawer-close')?.addEventListener('click', close);
+  backdrop?.addEventListener('click', close);
+})();
+
 async function refreshHealth() {
   try {
     const h = await API.health();
