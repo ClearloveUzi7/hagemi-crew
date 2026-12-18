@@ -16,8 +16,8 @@
 // - D1 B-1: patches/ledger.json 补丁必须 apply 到新 pin
 // - D7: 发布形态 junction vs 目录
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs';
-import { resolve, join, relative, sep } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, cpSync, rmSync } from 'node:fs';
+import { resolve, join, relative, sep, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const LOG_TAG = '[stitu-o]';
@@ -214,6 +214,8 @@ export async function assemble(options = {}) {
   // Step 6: 生成单插件目录结构 + 复制产物（mcp-server.mjs / spa-sidecar.mjs / core/ / stitu_console.html / hooks.json / sidecar.json / vendor/）
   const pluginDir = join(ROOT, 'plugin');
   if (!dryRun) {
+    // 先清空旧产物，避免已剔除的大文件/备份目录残留在 plugin/ 中
+    rmSync(pluginDir, { recursive: true, force: true });
     mkdirSync(pluginDir, { recursive: true });
     mkdirSync(join(pluginDir, 'schemas'), { recursive: true });
     mkdirSync(join(pluginDir, 'adapters'), { recursive: true });
@@ -257,7 +259,12 @@ export async function assemble(options = {}) {
     if (existsSync(vendorSrc)) {
       cpSync(vendorSrc, join(pluginDir, 'vendor'), {
         recursive: true,
-        filter: (src) => !src.includes(`${sep}.git`) && !src.endsWith('.git'),
+        filter: (src) => {
+          if (src.includes(`${sep}.git`) || src.endsWith('.git')) return false;
+          // 排除本地备份目录（如 prompt-optimizer.bak-20261215-1845），非运行时依赖
+          if (/\.bak-\d/.test(basename(src))) return false;
+          return true;
+        },
       });
       step('COPY-DIR', 'vendor/');
     }
@@ -272,8 +279,15 @@ export async function assemble(options = {}) {
           filter: (src) => {
             if (src.includes(`${sep}.git`) || src.endsWith('.git') || src.includes(`${sep}node_modules`)) return false;
             const rel = relative(u.sourcePath, src);
-            const top = rel.split(sep)[0];
-            return !SKIP_TOP.has(top);
+            const parts = rel.split(sep);
+            const top = parts[0];
+            if (SKIP_TOP.has(top)) return false;
+            // agy-agency-agents 的 branding：运行时只用专家头像（442 位专家均有小体积 .jpg，约 16KB/张）。
+            // 所有 .png（重复大头像、contact-sheet 拼图、变体图）均不被运行时选中（.jpg 优先且拼图/变体不对应专家 slug），全部剔除。
+            if (u.id === 'agy-agency-agents' && parts[0] === 'assets' && parts[1] === 'branding' && /\.png$/i.test(src)) {
+              return false;
+            }
+            return true;
           },
         });
         step('COPY-LOCAL-VENDOR', u.id);
