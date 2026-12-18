@@ -517,14 +517,19 @@ async function refreshModelsHub() {
       window._LAST_LEDGER_ANALYTICS = an;
       const fmtTok = (n) => Number(n || 0).toLocaleString();
       const renderLedgerByRange = () => {
+        const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
         const range = window._LEDGER_RANGE || '7d';
         const todayMode = window._LEDGER_TODAY_MODE === 'today0' ? 'today0' : '24h';
         const now = Date.now();
         const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
         const btn24 = $('#btn-ledger-range-24h') || document.querySelector('#orch-ledger-range-tabs [data-lrange="24h"]');
         if (btn24) {
-          btn24.textContent = todayMode === 'today0' ? '今天 (0点)' : '今天 (24H)';
-          btn24.title = todayMode === 'today0' ? '当前：从本地 0 点起算，点击切换回最近 24 小时' : '当前：最近 24 小时，点击切换为从本地 0 点起算';
+          btn24.textContent = enLang
+            ? (todayMode === 'today0' ? 'Today (00:00)' : 'Today (24h)')
+            : (todayMode === 'today0' ? '今天 (0点)' : '今天 (24H)');
+          btn24.title = enLang
+            ? (todayMode === 'today0' ? 'Now: since local midnight · click to switch to last 24h' : 'Now: last 24h · click to switch to since local midnight')
+            : (todayMode === 'today0' ? '当前：从本地 0 点起算，点击切换回最近 24 小时' : '当前：最近 24 小时，点击切换为从本地 0 点起算');
         }
         const sd = $('#orch-ledger-start')?.value ? new Date($('#orch-ledger-start').value + 'T00:00:00').getTime() : 0;
         const ed = $('#orch-ledger-end')?.value ? new Date($('#orch-ledger-end').value + 'T23:59:59').getTime() : 0;
@@ -581,20 +586,28 @@ async function refreshModelsHub() {
         const msSummary = $('#orch-ledger-main-session-summary');
         if (msSummary) {
           if (!mainEnabled) {
-            msSummary.textContent = '主会话外接模型统计：已关闭（仅统计主会话外接模型流量；Gemini 自带模型永不记入）';
+            msSummary.textContent = enLang
+              ? 'Main-session external usage: OFF (tracks external-model tokens only; Gemini native models never counted)'
+              : '主会话外接模型统计：已关闭（仅统计主会话外接模型流量；Gemini 自带模型永不记入）';
           } else {
             const msr = ms.summary || {};
             const allCount = Number(msr.count ?? mainAll.length);
             const allTot = Number(msr.totalTokens ?? mainAll.reduce((s, x) => s + (x.totalTokens || 0), 0));
             const allCached = Number(msr.cachedTokens ?? mainAll.reduce((s, x) => s + (x.cachedTokens || 0), 0));
             msSummary.textContent = allCount > 0
-              ? `主会话外接模型统计：已开启 · 当前时段 ${mainTl.length} 次 / ${fmtTok(mainTot)} tok · 历史累计 ${allCount} 次 / ${fmtTok(allTot)} tok（缓存 ${fmtTok(allCached)} tok）· 仅统计外接模型，不含 Gemini 自带模型`
-              : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）';
+              ? (enLang
+                ? `Main-session external usage: ON · current range ${mainTl.length} / ${fmtTok(mainTot)} tok · all-time ${allCount} / ${fmtTok(allTot)} tok (cached ${fmtTok(allCached)} tok) · external models only, Gemini native excluded`
+                : `主会话外接模型统计：已开启 · 当前时段 ${mainTl.length} 次 / ${fmtTok(mainTot)} tok · 历史累计 ${allCount} 次 / ${fmtTok(allTot)} tok（缓存 ${fmtTok(allCached)} tok）· 仅统计外接模型，不含 Gemini 自带模型`)
+              : (enLang
+                ? 'Main-session external usage: ON · no main-session external traffic yet (external models only; Gemini native models excluded)'
+                : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）');
           }
         }
 
         if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
-        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = `外接分流 ${fmtTok(sumTot)} tok · 派单 ${sumRuns} 次` + (mainTl.length ? ` · 主会话 ${mainTl.length} 次` : '');
+        if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = enLang
+          ? `External ${fmtTok(sumTot)} tok · ${sumRuns} runs` + (mainTl.length ? ` · main session ${mainTl.length}` : '')
+          : `外接分流 ${fmtTok(sumTot)} tok · 派单 ${sumRuns} 次` + (mainTl.length ? ` · 主会话 ${mainTl.length} 次` : '');
         if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
         if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
         if ($('#kpi-run-rate')) {
@@ -1236,13 +1249,16 @@ $('#orch-ledger-proj-filter')?.addEventListener('change', () => {
 });
 $('#orch-ledger-include-main-session')?.addEventListener('change', async (e) => {
   const enabled = !!e.target.checked;
+  const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
   try {
     await API.j('/api/orch/main-session-usage/settings', { method: 'POST', body: JSON.stringify({ enabled }) });
-    toast(enabled ? '已开启：主会话外接模型流量将记入省流账本（不含 Gemini 自带模型）' : '已关闭：主会话外接模型流量不再记入省流账本', 'ok');
+    toast(enabled
+      ? (enLang ? 'Enabled: main-session external-model traffic will be counted in the ledger (Gemini native models excluded)' : '已开启：主会话外接模型流量将记入省流账本（不含 Gemini 自带模型）')
+      : (enLang ? 'Disabled: main-session external-model traffic is no longer counted in the ledger' : '已关闭：主会话外接模型流量不再记入省流账本'), 'ok');
     if (typeof refreshModelsHub === 'function') await refreshModelsHub();
   } catch (err) {
     e.target.checked = !enabled;
-    toast('保存主会话统计开关失败：' + (err?.message || err), 'err');
+    toast((enLang ? 'Failed to save main-session setting: ' : '保存主会话统计开关失败：') + (err?.message || err), 'err');
   }
 });
 $('#btn-orch-export-ledger')?.addEventListener('click', () => {
@@ -1669,13 +1685,16 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
   const btn = $('#btn-orch-modal-mount-selected');
   btn.disabled = true;
   try {
+    const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
     let syncNotice = '';
+    let syncNoticeEn = '';
     try {
       await API.j('/api/orch/provider/sync-orbit', { method: 'POST', body: JSON.stringify({ id: savedPid }) });
     } catch (syncErr) {
       const sm = String(syncErr?.message || syncErr || '');
       if (/unknown orch endpoint/i.test(sm)) {
         syncNotice = '控制台服务仍为旧版本（/provider/sync-orbit 未加载），已尝试直接挂载；如失败请重启控制台服务';
+        syncNoticeEn = 'Console service is still an older version (/provider/sync-orbit not loaded); tried mounting directly — restart the console service if it fails';
       } else {
         throw syncErr;
       }
@@ -1692,9 +1711,9 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
     if (!okAll) {
       const reason = failed.map(f => `${f.model || f.name || '?'}: ${f.error || f.reason || '未知错误'}`).join('；')
         || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
-      toast(`挂载失败：${reason}` + (syncNotice ? `（${syncNotice}）` : ''), 'err');
+      toast(`挂载失败：${reason}` + (syncNoticeEn && enLang ? `（${syncNoticeEn}）` : (syncNotice ? `（${syncNotice}）` : '')), 'err');
     } else {
-      toast(`已挂载 ${mc} 个模型到反重力客户端左下角菜单` + (syncNotice ? `（提示：${syncNotice}）` : ''));
+      toast((enLang ? `Mounted ${mc} models to the Antigravity client menu` : `已挂载 ${mc} 个模型到反重力客户端左下角菜单`) + (syncNoticeEn && enLang ? `（Note: ${syncNoticeEn}）` : (syncNotice ? `（提示：${syncNotice}）` : '')));
     }
     if (Number.isFinite(mc) && mc > 0) {
       try { await API.orbitRefreshMenu(); } catch {}
