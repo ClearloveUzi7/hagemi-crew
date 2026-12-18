@@ -4,6 +4,39 @@
 let AC_RAC_CUR = false;
 let AC_STATE_CACHE = null;
 
+async function acPostJson(url, payload) {
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  let j = {};
+  try { j = await r.json(); } catch { /* non-json */ }
+  if (!r.ok || (j && j.ok === false)) throw new Error((j && j.error) || ('HTTP ' + r.status));
+  return j;
+}
+
+function renderAcResponderStatus(st) {
+  const el = $('#ac-responder-status');
+  if (!el) return;
+  const sup = (st && (st.responder || st.supervisor)) || {};
+  const resp = sup.responder || (st && st.responder && st.responder.responder) || null;
+  const connected = !!sup.connected;
+  const ok = !!sup.lastOk && !!resp && resp.ok === true;
+  const ver = resp && resp.v ? resp.v : '';
+  const approved = resp && resp.stats ? Number(resp.stats.approved) || 0 : 0;
+  if (ok) {
+    el.className = 'tag ok';
+    el.textContent = '自动确认引擎: 在线' + (ver ? ' (' + ver + ')' : '') + ' · 已自动放行 ' + approved + ' 次';
+  } else if (connected) {
+    el.className = 'tag warn';
+    el.textContent = '自动确认引擎: 已连 CDP，等待页面响应器就绪' + (sup.lastError ? '（' + sup.lastError + '）' : '');
+  } else {
+    el.className = 'tag err';
+    el.textContent = '自动确认引擎: 离线' + (sup.lastError ? '（' + sup.lastError + '）' : '（CDP 未连接）');
+  }
+  if (sup.lastSyncAt) el.title = '最近同步: ' + new Date(sup.lastSyncAt).toLocaleTimeString();
+}
+
 function renderAcSessions(sessions) {
   const q = ($('#ac-sess-search')?.value || '').trim().toLowerCase();
   const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
@@ -98,11 +131,14 @@ async function loadAcProjectsWhitelist() {
     }).join('');
     box.querySelectorAll('[data-acproj]').forEach(cb => cb.addEventListener('change', async () => {
       const next = [...box.querySelectorAll('[data-acproj]:checked')].map(x => x.dataset.acproj);
-      await fetch('/api/autocontinue/config', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ autoConfirmProjects: next }),
-      }).catch(() => {});
-      toast('已更新项目自动放行白名单');
+      try {
+        await acPostJson('/api/autocontinue/config', { autoConfirmProjects: next });
+        toast('已更新项目自动放行白名单', 'ok');
+        await loadAutocontinue();
+      } catch (err) {
+        cb.checked = !cb.checked;
+        toast('更新项目白名单失败：' + (err?.message || err), 'err');
+      }
     }));
     box.querySelectorAll('[data-acproj-exp]').forEach(btn => btn.addEventListener('click', async () => {
       const pid = btn.dataset.acprojExp;
@@ -121,11 +157,14 @@ async function loadAcProjectsWhitelist() {
         : '<span class="dim">该项目下暂无会话</span>';
       target.querySelectorAll('[data-acsess]').forEach(scb => scb.addEventListener('change', async () => {
         const next = [...box.querySelectorAll('[data-acsess]:checked')].map(x => x.dataset.acsess);
-        await fetch('/api/autocontinue/config', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ autoConfirmSessions: next }),
-        }).catch(() => {});
-        toast('已更新会话自动放行白名单');
+        try {
+          await acPostJson('/api/autocontinue/config', { autoConfirmSessions: next });
+          toast('已更新会话自动放行白名单', 'ok');
+          await loadAutocontinue();
+        } catch (err) {
+          scb.checked = !scb.checked;
+          toast('更新会话白名单失败：' + (err?.message || err), 'err');
+        }
       }));
     }));
   } catch (e) {
@@ -163,6 +202,8 @@ async function loadAutocontinue() {
       acRacBtn.setAttribute('aria-pressed', 'false');
     }
     if ($('#ac-stats')) $('#ac-stats').textContent = '// 引擎离线：' + msg;
+    const respEl = $('#ac-responder-status');
+    if (respEl) { respEl.className = 'tag err'; respEl.textContent = '自动确认引擎: 离线（控制台不可达）'; }
     const sessList = $('#ac-session-list');
     if (sessList) sessList.innerHTML = `<div class="muted">引擎离线：${esc(msg)}</div>`;
     const logPre = $('#ac-log-pre');
@@ -222,6 +263,7 @@ async function loadAutocontinue() {
   const confEn = $('#ac-conf-enabled');
   if (confEn) confEn.checked = !!cfg.autoConfirm;
   $$('input[name="ac-conf-mode"]').forEach(r => { r.checked = (cfg.autoConfirmMode || 'selected') === r.value; });
+  renderAcResponderStatus(st);
   $$('[data-ack]').forEach(inp => {
     const k = inp.dataset.ack;
     if (document.activeElement === inp) return;
@@ -284,13 +326,26 @@ $('#ac-sess-search')?.addEventListener('input', () => {
   if (AC_STATE_CACHE?.sessions) renderAcSessions(AC_STATE_CACHE.sessions);
 });
 $('#ac-conf-enabled')?.addEventListener('change', async (e) => {
-  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoConfirm: e.target.checked }) }).catch(() => {});
-  toast(e.target.checked ? '已开启自动确认' : '已关闭自动确认');
+  const desired = !!e.target.checked;
+  try {
+    await acPostJson('/api/autocontinue/config', { autoConfirm: desired });
+    toast(desired ? '已开启自动确认' : '已关闭自动确认', 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    e.target.checked = !desired;
+    toast('切换自动确认失败：' + (err?.message || err), 'err');
+  }
 });
 $$('input[name="ac-conf-mode"]').forEach(r => r.addEventListener('change', async () => {
   if (!r.checked) return;
-  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autoConfirmMode: r.value }) }).catch(() => {});
-  toast(`自动确认模式已设为 ${r.value}`);
+  try {
+    await acPostJson('/api/autocontinue/config', { autoConfirmMode: r.value });
+    toast(`自动确认模式已设为 ${r.value}`, 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    toast('切换自动确认模式失败：' + (err?.message || err), 'err');
+    await loadAutocontinue();
+  }
 }));
 $('#btn-ac-load-projects')?.addEventListener('click', loadAcProjectsWhitelist);
 $('#btn-ac-save-cfg')?.addEventListener('click', async () => {
@@ -301,15 +356,23 @@ $('#btn-ac-save-cfg')?.addEventListener('click', async () => {
     else if (inp.type === 'number') patch[k] = Number(inp.value);
     else patch[k] = inp.value;
   });
-  await fetch('/api/autocontinue/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => {});
-  toast('已保存 Auto-Continue 设置');
-  loadAutocontinue();
+  try {
+    await acPostJson('/api/autocontinue/config', patch);
+    toast('已保存 Auto-Continue 设置', 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    toast('保存设置失败：' + (err?.message || err), 'err');
+  }
 });
 $('#btn-ac-reset-cfg')?.addEventListener('click', async () => {
   if (!confirm('确认将 Auto-Continue 所有设置恢复默认？')) return;
-  await fetch('/api/autocontinue/config/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
-  toast('已恢复默认设置');
-  loadAutocontinue();
+  try {
+    await acPostJson('/api/autocontinue/config/reset', {});
+    toast('已恢复默认设置', 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    toast('恢复默认设置失败：' + (err?.message || err), 'err');
+  }
 });
 ['#ac-rac-dryrun', '#ac-rac-mode', '#ac-rac-scope'].forEach((sel) => {
   $(sel)?.addEventListener('change', () => { window._acRacDirty = true; });
@@ -338,21 +401,26 @@ $('#btn-ac-save-whitelist')?.addEventListener('click', async () => {
   const toolsArr = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const confEn = $('#ac-conf-enabled') ? !!$('#ac-conf-enabled').checked : undefined;
   const confMode = document.querySelector('input[name="ac-conf-mode"]:checked')?.value;
-  await fetch('/api/autocontinue/config', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    await acPostJson('/api/autocontinue/config', {
       autoConfirmTools: toolsArr,
       ...(confEn !== undefined ? { autoConfirm: confEn } : {}),
       ...(confMode ? { autoConfirmMode: confMode } : {}),
-    }),
-  }).catch(() => {});
-  toast('已保存自动放行工具白名单');
-  loadAutocontinue();
+    });
+    toast('已保存自动放行工具白名单', 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    toast('保存放行白名单失败：' + (err?.message || err), 'err');
+  }
 });
 $('#btn-ac-reset-stats')?.addEventListener('click', async () => {
-  await fetch('/api/autocontinue/stats/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
-  toast('已清零续跑统计');
-  loadAutocontinue();
+  try {
+    await acPostJson('/api/autocontinue/stats/reset', {});
+    toast('已清零续跑统计', 'ok');
+    await loadAutocontinue();
+  } catch (err) {
+    toast('清零续跑统计失败：' + (err?.message || err), 'err');
+  }
 });
 $('#btn-ac-refresh').addEventListener('click', loadAutocontinue);
 $('#btn-ac-toggle').addEventListener('click', async () => {

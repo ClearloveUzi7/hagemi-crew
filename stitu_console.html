@@ -1188,6 +1188,7 @@
                 <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="对所有工作区均启用安全白名单自动确认"><input type="radio" name="ac-conf-mode" value="all"> 全部确认</label>
                 <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="仅对右侧勾选的项目或会话启用自动确认"><input type="radio" name="ac-conf-mode" value="selected"> 仅白名单项目</label>
               </div>
+              <div style="margin-bottom:6px"><span id="ac-responder-status" class="tag">自动确认引擎状态检测中…</span></div>
               <div class="dim" style="margin-bottom:5px;font-size:11.5px">自动放行工具白名单（仅 ONCE 放行，终端/写文件/Git/凭据类危险工具自动硬拒绝）</div>
               <textarea class="inp" id="ac-whitelist-text" style="min-height:92px" placeholder="每行一个工具名，如 manage_task / search_web / update_focus"></textarea>
               <div style="display:flex;gap:8px;margin-top:6px;align-items:center">

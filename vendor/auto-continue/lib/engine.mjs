@@ -73,7 +73,7 @@ export const DEFAULT_CONFIG = {
 // 覆盖 终端/命令、文件写入/修改/删除、Git、hook、凭据/密钥 类工具及其常见变体。
 export const AUTO_CONFIRM_DENY = [
   // 终端 / 命令执行
-  "run_command", "run_workflow", "run_checks", "run_in_terminal", "terminal", "bash", "shell", "powershell", "pwsh", "cmd", "exec", "execute", "execute_command", "spawn", "process",
+  "run_command", "run_workflow", "run_checks", "run_in_terminal", "terminal", "bash", "shell", "powershell", "pwsh", "cmd", "exec", "execute", "execute_command", "spawn", "process", "command", "unsandboxed", "escalate_admin",
   // 文件写入 / 修改 / 删除
   "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content", "apply_patch", "apply_edits", "delete_file", "remove_file", "create_file", "move_file", "rename_file", "write",
   // Git
@@ -82,7 +82,7 @@ export const AUTO_CONFIRM_DENY = [
   "hook", "hooks", "credential", "credentials", "secret", "secrets", "password", "token", "api_key", "apikey", "private_key",
 ];
 // 名称前缀兜底（覆盖未列全的变体）；安全工具（read_/list_/search_/update_/manage_/invoke_/send_ 等）不匹配。
-export const AUTO_CONFIRM_DENY_PATTERN = /^(run_|write_|edit_|replace_|multi_replace_|apply_|delete_|remove_|create_|move_|rename_|git|bash|shell|powershell|pwsh|terminal|exec|credential|secret|password|token|hook)/i;
+export const AUTO_CONFIRM_DENY_PATTERN = /^(run_|write_|edit_|replace_|multi_replace_|apply_|delete_|remove_|create_|move_|rename_|git|bash|shell|powershell|pwsh|terminal|exec|credential|secret|password|token|hook|unsandboxed|escalate_admin)/i;
 
 // 把「工具清单」净化：去空、转小写、去重，并剔除危险工具。返回 { tools, rejected }。
 export function sanitizeAutoConfirmTools(tools) {
@@ -101,15 +101,29 @@ export function sanitizeAutoConfirmTools(tools) {
 
 export function loadConfig(overrides = {}, env = process.env) {
   const cfg = { ...DEFAULT_CONFIG };
-  const file = env.AUTO_CONTINUE_CONFIG || path.join(PLUGIN_ROOT, "config.json");
-  try {
-    if (fs.existsSync(file)) {
-      const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-      for (const [k, v] of Object.entries(raw)) if (v !== undefined && v !== null) cfg[k] = v;
+  const rootFile = path.join(PLUGIN_ROOT, "config.json");
+  const file = env.AUTO_CONTINUE_CONFIG || rootFile;
+  const applyFile = (f, isExternal) => {
+    try {
+      if (!f || !fs.existsSync(f)) return;
+      const raw = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (!raw || typeof raw !== "object") return;
+      // 旧版外部配置可能缺少 autoConfirmTools 字段；此时不要让其中的空数组
+      // 覆盖插件基线里已经配置好的项目/会话白名单（现代配置写了该字段则完全尊重）。
+      const legacyAc = isExternal && !Object.prototype.hasOwnProperty.call(raw, "autoConfirmTools");
+      for (const [k, v] of Object.entries(raw)) {
+        if (v === undefined || v === null) continue;
+        if (legacyAc && (k === "autoConfirmProjects" || k === "autoConfirmSessions") && Array.isArray(v) && v.length === 0) continue;
+        cfg[k] = v;
+      }
+    } catch {
+      /* 配置损坏时用默认值/上一份配置 */
     }
-  } catch {
-    /* 配置损坏时用默认值 */
-  }
+  };
+  // 先读插件自带配置作为基线，再用外部指定配置覆盖：避免旧版用户配置缺少
+  // autoConfirmTools / autoConfirmProjects 等新字段时把白名单回退成不完整默认值。
+  applyFile(rootFile, false);
+  if (file !== rootFile) applyFile(file, true);
   for (const [k, v] of Object.entries(overrides || {})) if (v !== undefined) cfg[k] = v;
   return cfg;
 }

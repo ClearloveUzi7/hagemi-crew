@@ -65,7 +65,18 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         const acPort = String(new URL(AC_BASE).port || '18797');
         const userCfg = join(homedir(), '.gemini', 'config', 'plugins', 'auto-continue', 'config.json');
         const vendorCfg = join(resolve(spaDir), 'vendor', 'auto-continue', 'config.json');
-        const cfgPath = existsSync(userCfg) ? userCfg : vendorCfg;
+        const hasAcTools = (p) => {
+          try {
+            const j = JSON.parse(readFileSync(p, 'utf8'));
+            const t = j && j.autoConfirmTools;
+            return Array.isArray(t) ? t.length > 0 : String(t || '').trim().length > 0;
+          } catch { return false; }
+        };
+        // 旧版独立插件遗留的用户配置可能没有 autoConfirmTools；优先选用带有效
+        // 自动确认白名单的配置，避免把白名单回退成缺失默认值导致自动确认失效。
+        const cfgPath = existsSync(userCfg) && (hasAcTools(userCfg) || !existsSync(vendorCfg) || !hasAcTools(vendorCfg))
+          ? userCfg
+          : vendorCfg;
         child = spawn(process.execPath, [acServer], {
           cwd: dirname(acServer),
           env: {

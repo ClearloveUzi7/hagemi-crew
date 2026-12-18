@@ -4,22 +4,30 @@
 import { readPort, findChatPage, CdpSession } from './cdp.mjs';
 import { sanitizeAutoConfirmTools } from './engine.mjs';
 import { tickCompactResume } from './compact-resume.mjs';
+import { RESPONDER_VERSION } from './responder.js';
 
 let session = null;
 let lastCfgJson = '';
 let lastError = '';
+let lastStatus = null;
+let lastSyncAt = 0;
+let lastOk = false;
+let lastTickAt = 0;
 let stopped = false;
 let dashUrls = ['http://127.0.0.1:18797/', 'http://127.0.0.1:18796/'];
+let logFn = () => {};
+let lastLoggedError = '';
+let lastLoggedAt = 0;
 
 export function buildCfg(raw) {
   const t = raw && raw.autoConfirmTools;
   const toolsArr = Array.isArray(t) ? t : String(t || '').split(/[\r\n,]+/);
   const tools = sanitizeAutoConfirmTools(toolsArr).tools; // 净化并剔除危险工具（硬黑名单，fail-closed）
   const projects = Array.isArray(raw && raw.autoConfirmProjects)
-    ? raw.autoConfirmProjects.map((s) => String(s)).filter(Boolean)
+    ? raw.autoConfirmProjects.map((s) => String(s).trim()).filter(Boolean)
     : [];
   const sessions = Array.isArray(raw && raw.autoConfirmSessions)
-    ? raw.autoConfirmSessions.map((s) => String(s)).filter(Boolean)
+    ? raw.autoConfirmSessions.map((s) => String(s).trim()).filter(Boolean)
     : [];
   const mode = raw && raw.autoConfirmMode === 'all' ? 'all' : 'selected';
   const enabled = !!raw && raw.enabled !== false && raw.autoConfirm !== false;
@@ -27,10 +35,11 @@ export function buildCfg(raw) {
 }
 
 async function ensureConnected() {
-  if (session && !session.closed) return session;
+  if (session && !session.closed && (!session.isOpen || session.isOpen())) return session;
   try { if (session) session.close(); } catch (e) {}
   session = null;
   lastCfgJson = '';
+  lastStatus = null;
   const port = readPort();
   if (!port) { lastError = 'no DevToolsActivePort (Antigravity not running with --remote-debugging-port=0)'; return null; }
   let page;
@@ -52,30 +61,53 @@ async function maybeInstallToolbar(s) {
   } catch (e) { /* keep silent; retried on next tick */ }
 }
 
+function parseStatus(raw) {
+  let st = raw;
+  if (typeof raw === 'string') {
+    try { st = JSON.parse(raw); } catch { st = null; }
+  }
+  return st && typeof st === 'object' ? st : null;
+}
+
 export async function syncOnce(getConfig) {
   const raw = getConfig() || {};
   const cfg = buildCfg(raw);
   const cfgJson = JSON.stringify(cfg);
   const s = await ensureConnected();
-  if (!s) return { ok: false, error: lastError, cfg };
+  if (!s) { lastOk = false; lastSyncAt = Date.now(); return { ok: false, error: lastError, cfg }; }
   try {
     await maybeInstallToolbar(s);
-    const curRaw = await s.status().catch(() => null);
-    let curStatus = curRaw;
-    if (typeof curRaw === 'string') {
-      try { curStatus = JSON.parse(curRaw); } catch { curStatus = null; }
-    }
-    if (cfgJson !== lastCfgJson || !curStatus || !curStatus.v) {
-      await s.installResponder(cfg); // (re)install if config changed OR responder missing after reload
+    const curStatus = parseStatus(await s.status().catch(() => null));
+    const needInstall = !curStatus || !curStatus.v || curStatus.v !== RESPONDER_VERSION || curStatus.ok !== true || cfgJson !== lastCfgJson;
+    if (needInstall) {
+      const installed = parseStatus(await s.installResponder(cfg));
+      if (!installed || installed.v !== RESPONDER_VERSION) {
+        throw new Error('responder install failed: ' + JSON.stringify(installed));
+      }
       lastCfgJson = cfgJson;
     } else {
       await s.updateConfig(cfg);
     }
-    const status = await s.status();
+    const status = parseStatus(await s.status());
+    lastStatus = status;
+    lastSyncAt = Date.now();
+    if (!status || status.v !== RESPONDER_VERSION) {
+      throw new Error('responder status missing after sync: ' + JSON.stringify(status));
+    }
+    if (status.ok !== true) {
+      lastOk = false;
+      lastError = 'responder injected, waiting for store/service';
+      return { ok: false, error: lastError, status, cfg };
+    }
+    lastOk = true;
+    lastError = '';
     await tickCompactResume(raw, s).catch(() => {});
     return { ok: true, status, cfg };
   } catch (e) {
     lastError = String(e && e.message || e);
+    lastOk = false;
+    lastSyncAt = Date.now();
+    lastStatus = null;
     try { s.close(); } catch (_) {}
     session = null;
     lastCfgJson = '';
@@ -83,25 +115,53 @@ export async function syncOnce(getConfig) {
   }
 }
 
+function logErrorThrottled(msg) {
+  const now = Date.now();
+  if (msg === lastLoggedError && now - lastLoggedAt < 30000) return;
+  lastLoggedError = msg;
+  lastLoggedAt = now;
+  try { logFn(msg); } catch (e) {}
+}
+
 export function startSupervisor(getConfig, { pollMs = 2000, log = () => {}, dashboardUrl = '' } = {}) {
   stopped = false;
+  logFn = typeof log === 'function' ? log : () => {};
   if (dashboardUrl) dashUrls = Array.isArray(dashboardUrl) ? dashboardUrl.slice() : [String(dashboardUrl)];
   let running = false;
+  let runningSince = 0;
   const tick = async () => {
-    if (stopped || running) return;
+    if (stopped) return;
+    lastTickAt = Date.now();
+    if (running) {
+      if (Date.now() - runningSince > 15000) {
+        try { if (session) session.close(); } catch (e) {}
+        session = null;
+        lastCfgJson = '';
+        lastStatus = null;
+        lastOk = false;
+        lastError = 'supervisor tick timeout (watchdog reset)';
+        lastSyncAt = Date.now();
+        running = false;
+        logErrorThrottled('responder: ' + lastError);
+      }
+      return;
+    }
     running = true;
+    runningSince = Date.now();
     try {
       const r = await syncOnce(getConfig);
-      if (!r.ok && r.error) log('responder: ' + r.error);
+      if (!r.ok && r.error) logErrorThrottled('responder: ' + r.error);
     } catch (e) {
-      log('responder tick err: ' + (e && e.message || e));
+      logErrorThrottled('responder tick err: ' + (e && e.message || e));
+    } finally {
+      running = false;
     }
-    running = false;
   };
   const timer = setInterval(tick, pollMs);
   if (timer.unref) timer.unref();
-  setTimeout(tick, 1200);
-  return () => { stopped = true; clearInterval(timer); try { if (session) session.close(); } catch (e) {} session = null; };
+  const first = setTimeout(tick, 1200);
+  if (first.unref) first.unref();
+  return () => { stopped = true; clearInterval(timer); clearTimeout(first); try { if (session) session.close(); } catch (e) {} session = null; };
 }
 
 export async function getProjects() {
@@ -111,9 +171,12 @@ export async function getProjects() {
     const probe = await s.probe();
     return Object.assign({ ok: true }, JSON.parse(probe || '{}'));
   } catch (e) {
+    lastError = String(e && e.message || e);
+    lastOk = false;
     try { s.close(); } catch (_) {}
     session = null;
-    return { ok: false, error: String(e && e.message || e), projects: [], realProjects: [], pending: [] };
+    lastCfgJson = '';
+    return { ok: false, error: lastError, projects: [], realProjects: [], pending: [] };
   }
 }
 
@@ -125,12 +188,22 @@ export async function getSessions() {
     const data = JSON.parse(raw || '{}');
     return Object.assign({ ok: true, sessions: [], total: 0 }, data);
   } catch (e) {
+    lastError = String(e && e.message || e);
+    lastOk = false;
     try { s.close(); } catch (_) {}
     session = null;
-    return { ok: false, error: String(e && e.message || e), sessions: [], total: 0 };
+    lastCfgJson = '';
+    return { ok: false, error: lastError, sessions: [], total: 0 };
   }
 }
 
 export function supervisorState() {
-  return { connected: !!(session && !session.closed), lastError };
+  return {
+    connected: !!(session && !session.closed && (!session.isOpen || session.isOpen())),
+    lastError,
+    lastOk,
+    lastSyncAt,
+    lastTickAt,
+    responder: lastStatus || null,
+  };
 }

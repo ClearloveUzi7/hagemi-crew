@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_ROOT, DEFAULT_CONFIG, loadConfig, dataDir, loadState, saveState, sessionMode, setSessionMode, log, sanitizeAutoConfirmTools } from "../../lib/engine.mjs";
-import { startSupervisor, getProjects, getSessions, supervisorState } from "../../lib/supervisor.mjs";
+import { startSupervisor, getProjects, getSessions, supervisorState, syncOnce } from "../../lib/supervisor.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ID = "auto-continue";
@@ -19,6 +19,15 @@ const RUNTIME_DIR = path.join(
 );
 
 let actualPort = PORT;
+let syncKick = null;
+// 配置写入后立刻触发一次同步，不必等 2s 轮询；同一时间只跑一个。
+function kickSync() {
+  if (syncKick) return syncKick;
+  syncKick = syncOnce(() => loadConfig())
+    .catch(() => {})
+    .finally(() => { syncKick = null; });
+  return syncKick;
+}
 
 function sendJson(res, status, data) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -250,11 +259,13 @@ async function statePayload() {
   const racStatus = !racCfg.enabled
     ? "idle"
     : (racCfg.mode === "inject-foreground" && !racCfg.dryRun ? "armed-inject" : "armed-notify");
+  const sup = supervisorState();
   return {
     config: cfg, defaults: DEFAULT_CONFIG, configPath: CONFIG_FILE, dataDir: dir,
     stats: state.stats || {}, sessions: await listSessions(dir, state),
     resumeAfterCompact: { config: racCfg, status: racStatus, records: racRecords },
     fakeGreenGuard: fakeGreenGuardStatus(cfg, state),
+    supervisor: sup, responder: sup,
     log: readLog(dir),
   };
 }
@@ -338,12 +349,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && p === "/api/config") {
       const dir = dataDir();
       const cfg = loadConfig();
+      const sup = supervisorState();
       return sendJson(res, 200, {
         ok: true,
         config: cfg,
         defaults: DEFAULT_CONFIG,
         configPath: CONFIG_FILE,
         fakeGreenGuard: fakeGreenGuardStatus(cfg, loadState(dir)),
+        supervisor: sup, responder: sup,
       });
     }
 
@@ -353,13 +366,14 @@ const server = http.createServer(async (req, res) => {
       if (!gate.ok) return sendJson(res, gate.status, { error: gate.error });
       const body = await readBody(req);
       const dir = dataDir();
-      if (p === "/api/config") { const r = saveConfig(body); log(dir, { verbose: true }, `config saved via UI (changed=${r.changed})`); return sendJson(res, 200, { ok: true, ...r, state: await statePayload() }); }
+      if (p === "/api/config") { const r = saveConfig(body); log(dir, { verbose: true }, `config saved via UI (changed=${r.changed})`); kickSync(); return sendJson(res, 200, { ok: true, ...r, state: await statePayload() }); }
       if (p === "/api/config/reset") {
         const cur = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
         const keys = Array.isArray(body.keys) ? body.keys : Object.keys(cur);
         for (const k of keys) delete cur[k];
         fs.copyFileSync(CONFIG_FILE, CONFIG_FILE + ".bak");
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(cur, null, 2) + "\n");
+        kickSync();
         return sendJson(res, 200, { ok: true, state: await statePayload() });
       }
       if (p === "/api/mode") {
@@ -383,6 +397,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/toggle") {
         const cfg = loadConfig(); saveConfig({ enabled: !cfg.enabled });
         log(dir, { verbose: true }, `enabled toggled via UI → ${!cfg.enabled}`);
+        kickSync();
         return sendJson(res, 200, { ok: true, state: await statePayload() });
       }
       if (p === "/api/fake-green/allow-once") {
@@ -434,5 +449,11 @@ server.listen(PORT, "127.0.0.1", () => {
   const url = TOKEN ? `http://127.0.0.1:${actualPort}/?token=${encodeURIComponent(TOKEN)}` : `http://127.0.0.1:${actualPort}/`;
   registerRuntime(actualPort, url);
   console.log(`[auto-continue] dashboard listening on ${actualPort}`);
-  startSupervisor(() => loadConfig(), { log: (m) => console.log(`[auto-continue] ${m}`), dashboardUrl: `http://127.0.0.1:${actualPort}/` });
+  startSupervisor(() => loadConfig(), {
+    log: (m) => {
+      console.log(`[auto-continue] ${m}`);
+      try { log(dataDir(), { verbose: true }, m); } catch { /* log best-effort */ }
+    },
+    dashboardUrl: `http://127.0.0.1:${actualPort}/`,
+  });
 });
