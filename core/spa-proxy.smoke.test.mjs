@@ -4,16 +4,20 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { createSpaProxy } from "./spa-proxy.mjs";
 
 test("spa-proxy smoke: core static assets and read-only APIs return 200", async () => {
+  const runtimePath = path.join(process.cwd(), "runtime.json");
+  const beforeRuntime = fs.existsSync(runtimePath) ? fs.readFileSync(runtimePath, "utf8") : null;
   const mockAdapter = {
     getHealth: () => ({ ok: true, mode: "smoke" }),
     listTools: () => [{ name: "so_room_list" }],
     listRules: () => [],
     callTool: async () => ({ result: { content: [{ text: "{}" }] } })
   };
-  const proxy = createSpaProxy({ spaDir: process.cwd(), port: 0, indexFile: "stitu_console.html", adapter: mockAdapter });
+  const proxy = createSpaProxy({ spaDir: process.cwd(), port: 0, indexFile: "stitu_console.html", adapter: mockAdapter, writeRuntime: false });
   const srv = await proxy.start();
   const base = `http://127.0.0.1:${srv.port}`;
 
@@ -66,6 +70,9 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
   } finally {
     proxy.stop();
   }
+  // 回归守卫：冒烟测试不得覆写工作区真实 runtime.json
+  const afterRuntime = fs.existsSync(runtimePath) ? fs.readFileSync(runtimePath, "utf8") : null;
+  assert.equal(afterRuntime, beforeRuntime, "smoke test must not overwrite runtime.json");
 });
 
 test("spa-proxy contract: prompt optimize accepts rawPrompt alias and rules accept rule alias", async () => {
@@ -94,6 +101,7 @@ test("spa-proxy contract: prompt optimize accepts rawPrompt alias and rules acce
     indexFile: "stitu_console.html",
     bus: mockBus,
     router: mockRouter,
+    writeRuntime: false,
   });
   const srv = await proxy.start();
   const base = `http://127.0.0.1:${srv.port}`;

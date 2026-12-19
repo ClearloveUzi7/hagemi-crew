@@ -1,7 +1,26 @@
 // Extracted from stitu_console.html (Wave 3): Models & Collaboration Hub, Provider routing, Live board & Budget
 
 /* ===== 模型与协作融合中心 ===== */
+let _ledgerLiveBusy = false;
+async function refreshLedgerLive() {
+  if (_ledgerLiveBusy) return;
+  const an = window._LAST_LEDGER_ANALYTICS;
+  if (!an) return;
+  _ledgerLiveBusy = true;
+  try {
+    const r = await API.orchLedger();
+    const fresh = r && r.analytics;
+    if (!fresh) return;
+    Object.assign(an, fresh);
+    window._LAST_LEDGER_ANALYTICS = an;
+    if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+  } catch {}
+  finally { _ledgerLiveBusy = false; }
+}
 async function refreshModelsHub() {
+  if (window._refreshModelsHubBusy) return;
+  window._refreshModelsHubBusy = true;
+  try {
   try {
     const r = await API.callTool('so_orbit_list_models', {});
     const txt = extractText(r.result);
@@ -9,7 +28,7 @@ async function refreshModelsHub() {
     try { parsed = JSON.parse(txt); } catch {}
     const models = parsed.nativeModels || parsed.models || parsed.customModels || [];
     window._ORBIT_NATIVE_MODELS = models;
-    const slotCount = models.length;
+    const enUi = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
     const baseKey = (m) => {
       if (typeof m === 'object') return String(m.externalModelName || m.model || m.id || m.name || '');
       const s = String(m);
@@ -17,9 +36,27 @@ async function refreshModelsHub() {
       return parts.length >= 3 ? parts.slice(2).join('/') : s;
     };
     const uniqueBase = new Set(models.map(baseKey).filter(Boolean));
-    const countText = uniqueBase.size && uniqueBase.size !== slotCount
-      ? `${uniqueBase.size} 模型 / ${slotCount} 档位`
-      : `${slotCount} 个已挂载`;
+    const objModels = models.filter(m => m && typeof m === 'object');
+    const missingModels = objModels.filter(m =>
+      m.nativePickerAvailable === false ||
+      (m.nativePickerAvailable === undefined && Array.isArray(m.slots) && m.slots.length === 0)
+    );
+    const readyCount = models.length - missingModels.length;
+    const nativeEntries = objModels.reduce((n, m) => {
+      const entryCount = Number(m.entryCount);
+      if (Number.isFinite(entryCount) && entryCount > 0) return n + entryCount;
+      const effortCount = Array.isArray(m.efforts) ? m.efforts.length : 0;
+      return n + Math.max(1, effortCount || (Array.isArray(m.slots) ? m.slots.length : 0) || 1);
+    }, 0);
+    const countText = missingModels.length
+      ? (enUi
+          ? `${readyCount}/${models.length} native-ready (${missingModels.length} missing slots)`
+          : `${readyCount}/${models.length} 已显示在原生菜单（${missingModels.length} 个缺槽位）`)
+      : (uniqueBase.size && uniqueBase.size !== models.length
+          ? `${uniqueBase.size} 模型 / ${models.length} 组 · ${nativeEntries} 原生档位`
+          : (nativeEntries && nativeEntries !== models.length
+              ? (enUi ? `${models.length} mounted · ${nativeEntries} native entries` : `${models.length} 个已挂载 · ${nativeEntries} 原生档位`)
+              : (enUi ? `${models.length} mounted` : `${models.length} 个已挂载`)));
     $('#native-models-count').textContent = countText;
     $('#mon-models').textContent = countText;
     $('#native-models-list').innerHTML = models.length
@@ -27,10 +64,24 @@ async function refreshModelsHub() {
           const id = typeof m === 'string' ? m : (m.id || m.name || m.model || JSON.stringify(m));
           const disp = (typeof m === 'object' && m.displayName) ? m.displayName : id;
           const enabled = typeof m === 'object' ? (m.enabled !== false) : true;
+          const missingSlot = typeof m === 'object' && (
+            m.nativePickerAvailable === false ||
+            (m.nativePickerAvailable === undefined && Array.isArray(m.slots) && m.slots.length === 0)
+          );
+          const slotInfo = typeof m === 'object' && (Number(m.slotCount) > 0 || Number(m.entryCount) > 0)
+            ? `${m.slotCount || 0}/${m.entryCount || 1}`
+            : '';
+          const warnTag = missingSlot
+            ? `<span title="${enUi ? 'No native picker slot assigned; mounted but hidden in the Antigravity menu' : '缺少原生槽位，已挂载但不会显示在反重力原生菜单'}" style="font-size:10.5px;padding:1px 6px;border-radius:6px;color:var(--err,#f87171);border:1px solid var(--err,#f87171)">${enUi ? 'not shown' : '缺原生槽位'}</span>`
+            : '';
+          const slotTag = slotInfo
+            ? `<span title="${enUi ? 'Assigned native picker slots / saved entries' : '已分配原生档位 / 已挂载条目'}" style="font-size:10px;color:var(--muted,#94a3b8)">${esc(slotInfo)}</span>`
+            : '';
           return `<div class="model-row">
-            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
               <input type="checkbox" title="启用/停用该原生模型" data-toggle-native-id="${esc(id)}" ${enabled ? 'checked' : ''} />
               <span style="font-family:var(--mono);font-size:12px" title="${esc(id)}">${esc(disp)}</span>
+              ${slotTag}${warnTag}
             </div>
             <div style="display:flex;gap:5px">
               <button class="btn ghost" style="padding:3px 8px;font-size:11px" data-use-worker-model="${esc(id)}">设为派工模型</button>
@@ -203,8 +254,12 @@ async function refreshModelsHub() {
       $$('[data-mount-to-ide]').forEach(b => b.addEventListener('click', async () => {
         const mid = b.dataset.mountToIde;
         const pid = b.dataset.mountPid || $('#flow-provider')?.value || 'local-gateway';
-        await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [mid] });
-        toast('已挂载 ' + mid + ' 到反重力客户端左下角菜单');
+        const res = await API.callTool('so_orbit_mount_models', { providerId: pid, modelNames: [mid] });
+        let info = null;
+        try { info = JSON.parse(extractText(res?.result)); } catch {}
+        const hidden = Array.isArray(info?.hidden) ? info.hidden : [];
+        if (hidden.length) toast(`已挂载 ${mid}，但缺少原生槽位（不会显示在客户端菜单）：${hidden.join('、')}`, 'err');
+        else toast('已挂载 ' + mid + ' 到反重力客户端左下角菜单');
         refreshModelsHub();
       }));
       $$('[data-pick-exec]').forEach(b => b.addEventListener('click', () => {
@@ -219,7 +274,8 @@ async function refreshModelsHub() {
       $('#worker-models-list').innerHTML = `<pre class="term" style="margin:0;border:0">${esc(txt)}</pre>`;
     }
   } catch (e) {
-    $('#worker-models-list').innerHTML = `<div class="tag err" style="margin:10px">${esc(e.message)}</div>`;
+    const wml = $('#worker-models-list');
+    if (wml) wml.innerHTML = `<div class="tag err" style="margin:10px">${esc(e.message)}</div>`;
   }
 
   refreshWorkerHistory();
@@ -236,17 +292,15 @@ async function refreshModelsHub() {
       }
       const rSel = $('#sel-orch-reinforce-mode');
       if (rSel) {
-        const valid = ['off', 'smart', 'always', 'dual', 'invincible', 'supreme'];
-        const mode = valid.includes(ost.config?.worker?.reinforceMode)
-          ? ost.config.worker.reinforceMode
-          : (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
+        const legacyModeMap = { off: 'off', smart: 'smart', always: 'collab', dual: 'collab', collab: 'collab', invincible: 'supreme', 'zero-burn': 'supreme', supreme: 'supreme' };
+        const rawMode = String(ost.config?.worker?.reinforceMode || '').toLowerCase();
+        const mode = legacyModeMap[rawMode] || (ost.config?.worker?.perTurnReinforce === false ? 'off' : 'smart');
         rSel.value = mode;
         rSel.dataset.mode = mode;
         rSel.style.borderColor = mode === 'off' ? 'rgba(220,38,38,0.55)'
           : mode === 'smart' ? 'rgba(5,150,105,0.55)'
-          : mode === 'supreme' ? 'rgba(236,72,153,0.75)'
-          : mode === 'invincible' ? 'rgba(139,92,246,0.65)'
-          : 'rgba(245,158,11,0.55)';
+          : mode === 'collab' ? 'rgba(139,92,246,0.65)'
+          : 'rgba(236,72,153,0.78)';
       }
       // 回填执行手沙箱、步数与断路器配置
       window._ORCH_LIVE_PROVIDERS = ost.config?.providers || [];
@@ -517,6 +571,7 @@ async function refreshModelsHub() {
       window._LAST_LEDGER_ANALYTICS = an;
       const fmtTok = (n) => Number(n || 0).toLocaleString();
       const renderLedgerByRange = () => {
+        const liveAn = window._LAST_LEDGER_ANALYTICS || an;
         const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
         const range = window._LEDGER_RANGE || '7d';
         const todayMode = window._LEDGER_TODAY_MODE === 'today0' ? 'today0' : '24h';
@@ -533,15 +588,35 @@ async function refreshModelsHub() {
         }
         const sd = $('#orch-ledger-start')?.value ? new Date($('#orch-ledger-start').value + 'T00:00:00').getTime() : 0;
         const ed = $('#orch-ledger-end')?.value ? new Date($('#orch-ledger-end').value + 'T23:59:59').getTime() : 0;
+        const startOfDay = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+        const endOfDay = (ts) => startOfDay(ts) + 86400000 - 1;
+        const hourStart = (ts) => { const d = new Date(ts); d.setMinutes(0, 0, 0); return d.getTime(); };
+        const customRange = !!(sd || ed);
         let minTs = 0, maxTs = now + 86400000;
-        if (sd || ed) {
+        let hourly = false;
+        if (customRange) {
           minTs = sd || 0;
           maxTs = ed || (now + 86400000);
-        } else if (range === '24h') minTs = todayMode === 'today0' ? startOfToday.getTime() : now - 24 * 3600 * 1000;
-        else if (range === '7d') minTs = now - 7 * 86400 * 1000;
-        else if (range === '30d') minTs = now - 30 * 86400 * 1000;
+        } else if (range === '24h') {
+          hourly = true;
+          if (todayMode === 'today0') {
+            minTs = startOfToday.getTime();
+            maxTs = startOfToday.getTime() + 24 * 3600 * 1000 - 1;
+          } else {
+            minTs = hourStart(now) - 23 * 3600 * 1000;
+            maxTs = now + 3600 * 1000;
+          }
+        } else if (range === '7d') {
+          minTs = startOfDay(now - 6 * 86400 * 1000);
+          maxTs = endOfDay(now);
+        } else if (range === '30d') {
+          minTs = startOfDay(now - 29 * 86400 * 1000);
+          maxTs = endOfDay(now);
+        }
 
-        let allTl = Array.isArray(an.timeline) ? an.timeline : [];
+        // 优先用持久化小时聚合账本（全历史，不受 runs/index.json 200 条轮转影响）
+        const hourlySource = Array.isArray(liveAn.hourlyTimeline) && liveAn.hourlyTimeline.length ? liveAn.hourlyTimeline : null;
+        let allTl = hourlySource || (Array.isArray(liveAn.timeline) ? liveAn.timeline : []);
         if (!allTl.length) {
           // 兼容尚未重启的旧版后端进程：直接从 ost.runs + ost.archivedRuns 实时合成时间线
           const rawRuns = [...(ost.runs || []), ...(ost.archivedRuns || [])];
@@ -561,47 +636,68 @@ async function refreshModelsHub() {
             };
           }).filter(x => x.ts > 0).sort((a, b) => a.ts - b.ts);
         }
-        const ms = an.mainSession || {};
+        const ms = liveAn.mainSession || {};
         const mainEnabled = ms.enabled !== false;
         const mainAll = mainEnabled && Array.isArray(ms.timeline) ? ms.timeline : [];
         const mainTl = mainAll.filter(x => x.ts >= minTs && x.ts <= maxTs);
         const mainTot = mainTl.reduce((s, x) => s + (x.totalTokens || 0), 0);
         const mainPrompt = mainTl.reduce((s, x) => s + (x.promptTokens || 0), 0);
         const mainCached = mainTl.reduce((s, x) => s + (x.cachedTokens || 0), 0);
+        const mainSaved = mainTl.reduce((s, x) => s + (Number(x.savedMainTokens) || 0), 0);
         const tl = allTl.filter(x => x.ts >= minTs && x.ts <= maxTs);
-        const tot = an.totals || {};
+        const tot = liveAn.totals || {};
 
-        // 若 timeline 为空且为 all，回退到 totals（主会话外接流量仅并入“外接分流”Token/缓存，不计省主脑与派单成功率）
+        // 若 timeline 为空且为 all，回退到 totals；主会话外接模型流量同样替主脑卸载额度，并入省主脑统计
         const useTl = allTl.length > 0;
-        const sumSaved = useTl ? tl.reduce((s, x) => s + (x.savedMainTokens || 0), 0) : (tot.estimatedSavedMainTokens || 0);
+        const sumSaved = (useTl ? tl.reduce((s, x) => s + (x.savedMainTokens || 0), 0) : (tot.estimatedSavedMainTokens || 0)) + mainSaved;
         const sumTot = (useTl ? tl.reduce((s, x) => s + (x.totalTokens || 0), 0) : (tot.totalTokens || 0)) + mainTot;
         const sumPrompt = (useTl ? tl.reduce((s, x) => s + (x.promptTokens || 0), 0) : (tot.promptTokens || 0)) + mainPrompt;
         const sumCached = (useTl ? tl.reduce((s, x) => s + (x.cachedTokens || 0), 0) : (tot.cachedTokensTotal || 0)) + mainCached;
-        const sumRuns = useTl ? tl.length : Number(tot.totalRuns || an.totalRuns || 0);
-        const sumOk = useTl ? tl.filter(x => x.ok).length : Number(tot.completedRuns || an.okRuns || 0);
+        const sumRuns = useTl ? tl.reduce((s, x) => s + (Number(x.runs) || 1), 0) : Number(tot.totalRuns || an.totalRuns || 0);
+        const sumOk = useTl ? tl.reduce((s, x) => {
+          const comp = x.completed != null ? x.completed : x.okCount;
+          return s + Number(comp != null ? comp : (x.ok ? 1 : 0));
+        }, 0) : Number(tot.completedRuns || an.okRuns || 0);
         const cacheRate = sumPrompt > 0 ? Math.round((sumCached / sumPrompt) * 1000) / 10 : (tot.cacheHitRate || 0);
 
         const msChk = $('#orch-ledger-include-main-session');
         if (msChk) msChk.checked = mainEnabled;
         const msSummary = $('#orch-ledger-main-session-summary');
         if (msSummary) {
+          const msr = ms.summary || {};
+          const allCount = Number(msr.count ?? mainAll.length);
+          const allTot = Number(msr.totalTokens ?? mainAll.reduce((s, x) => s + (x.totalTokens || 0), 0));
+          const allCached = Number(msr.cachedTokens ?? mainAll.reduce((s, x) => s + (x.cachedTokens || 0), 0));
+          let msTxt;
           if (!mainEnabled) {
-            msSummary.textContent = enLang
+            msTxt = enLang
               ? 'Main-session external usage: OFF (tracks external-model tokens only; Gemini native models never counted)'
               : '主会话外接模型统计：已关闭（仅统计主会话外接模型流量；Gemini 自带模型永不记入）';
+          } else if (allCount > 0) {
+            msTxt = enLang
+              ? `Main-session external usage: ON · current range ${mainTl.length} / ${fmtTok(mainTot)} tok · all-time ${allCount} / ${fmtTok(allTot)} tok (cached ${fmtTok(allCached)} tok) · external models only, Gemini native excluded`
+              : `主会话外接模型统计：已开启 · 当前时段 ${mainTl.length} 次 / ${fmtTok(mainTot)} tok · 历史累计 ${allCount} 次 / ${fmtTok(allTot)} tok（缓存 ${fmtTok(allCached)} tok）· 仅统计外接模型，不含 Gemini 自带模型`;
           } else {
-            const msr = ms.summary || {};
-            const allCount = Number(msr.count ?? mainAll.length);
-            const allTot = Number(msr.totalTokens ?? mainAll.reduce((s, x) => s + (x.totalTokens || 0), 0));
-            const allCached = Number(msr.cachedTokens ?? mainAll.reduce((s, x) => s + (x.cachedTokens || 0), 0));
-            msSummary.textContent = allCount > 0
-              ? (enLang
-                ? `Main-session external usage: ON · current range ${mainTl.length} / ${fmtTok(mainTot)} tok · all-time ${allCount} / ${fmtTok(allTot)} tok (cached ${fmtTok(allCached)} tok) · external models only, Gemini native excluded`
-                : `主会话外接模型统计：已开启 · 当前时段 ${mainTl.length} 次 / ${fmtTok(mainTot)} tok · 历史累计 ${allCount} 次 / ${fmtTok(allTot)} tok（缓存 ${fmtTok(allCached)} tok）· 仅统计外接模型，不含 Gemini 自带模型`)
-              : (enLang
-                ? 'Main-session external usage: ON · no main-session external traffic yet (external models only; Gemini native models excluded)'
-                : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）');
+            msTxt = enLang
+              ? 'Main-session external usage: ON · no main-session external traffic yet (external models only; Gemini native models excluded)'
+              : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）';
           }
+          if (mainEnabled && allCount === 0) {
+            if (ms.recorderInstalled === false) {
+              msTxt += enLang
+                ? ' · ⚠ Installed Antigravity client patch is outdated (does not write main-session usage log). Close Antigravity and re-run the Azure Orbit runtime patch to start recording.'
+                : ' · ⚠ 当前反重力客户端补丁为旧版（不会写入主会话用量日志），请关闭反重力后重跑 Azure Orbit 运行时补丁脚本即可开始记录';
+            } else if (ms.recorderInstalled === undefined) {
+              msTxt += enLang
+                ? ' · ⚠ Console backend is still running old code (missing main-session recorder probe). Restart the console or reload the plugin.'
+                : ' · ⚠ 控制台后端仍是旧进程（缺少主会话记录器探针），请重启控制台或重载插件';
+            } else if (ms.recorderInstalled === true) {
+              msTxt += enLang
+                ? ' · Client patch ready — will count after the next external-model request in the main session (Gemini native models excluded).'
+                : ' · 客户端补丁已就绪，下一次在主会话调用外接模型后即会记入（不含 Gemini 自带模型）';
+            }
+          }
+          msSummary.textContent = msTxt;
         }
 
         if ($('#kpi-saved-tokens')) $('#kpi-saved-tokens').textContent = fmtTok(sumSaved) + ' tok';
@@ -615,57 +711,84 @@ async function refreshModelsHub() {
           if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${sumOk} / ${sumRuns} 次 · ¥${Number(tot.estimatedCostCNY || 0).toFixed(3)}`;
         }
 
-        // 近 7 天周参考额度节省百分比估算
+        // 近 7 天周参考额度节省百分比估算（含主会话外接模型省流）
         const week7Ts = now - 7 * 86400 * 1000;
-        const weekSaved = useTl
+        const mainWeekSaved = mainEnabled ? mainAll.filter(x => x.ts >= week7Ts).reduce((s, x) => s + (Number(x.savedMainTokens) || 0), 0) : 0;
+        const weekSaved = (useTl
           ? allTl.filter(x => x.ts >= week7Ts).reduce((s, x) => s + (x.savedMainTokens || 0), 0)
-          : (tot.estimatedSavedMainTokens || 0);
+          : (tot.estimatedSavedMainTokens || 0)) + mainWeekSaved;
         const baseM = Math.max(1, Number($('#orch-weekly-base-m')?.value || 10));
         const pct = Math.min(999, Math.round((weekSaved / (baseM * 1e6)) * 1000) / 10);
         if ($('#kpi-weekly-pct')) $('#kpi-weekly-pct').textContent = `≈ ${pct}%`;
         if ($('#kpi-weekly-sub')) $('#kpi-weekly-sub').textContent = `近7天省 ${fmtTok(weekSaved)} / ${baseM}M 基准`;
 
-        // 绘制 SVG 柱状 + 累计折线走势图
+        // 绘制 SVG 柱状 + 累计折线走势图（含主会话外接模型；桶按时间升序对齐，零值不画假柱）
         const chartEl = $('#orch-analytics-chart');
         if (chartEl) {
           const buckets = new Map();
-          const hourly = range === '24h' && !sd && !ed;
+          const dayKey = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+          const hourKey = (ts) => { const d = new Date(ts); return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`; };
+          const ensureBucket = (keyTs, label, full) => {
+            if (!buckets.has(keyTs)) buckets.set(keyTs, { keyTs, label, full, saved: 0, runs: 0, mainRuns: 0, mainSaved: 0 });
+            return buckets.get(keyTs);
+          };
           if (hourly) {
             if (todayMode === 'today0') {
               for (let h = 0; h < 24; h++) {
-                const d = new Date(startOfToday.getTime() + h * 3600 * 1000);
-                const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
-                buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+                const ts = startOfToday.getTime() + h * 3600 * 1000;
+                const d = new Date(ts);
+                ensureBucket(ts, `${String(d.getHours()).padStart(2, '0')}h`, hourKey(ts));
               }
             } else {
-              for (let i = 23; i >= 0; i--) {
-                const d = new Date(now - i * 3600 * 1000);
-                const k = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
-                buckets.set(k, { label: `${String(d.getHours()).padStart(2, '0')}h`, full: k, saved: 0, runs: 0 });
+              const firstHour = hourStart(now) - 23 * 3600 * 1000;
+              for (let i = 0; i < 24; i++) {
+                const ts = firstHour + i * 3600 * 1000;
+                const d = new Date(ts);
+                ensureBucket(ts, `${String(d.getHours()).padStart(2, '0')}h`, hourKey(ts));
               }
             }
-          } else if (range === '7d' && !sd && !ed) {
-            for (let i = 6; i >= 0; i--) {
-              const d = new Date(now - i * 86400 * 1000);
-              const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-              buckets.set(k, { label: k.slice(5), full: k, saved: 0, runs: 0 });
+          } else if (!customRange && (range === '7d' || range === '30d')) {
+            const days = range === '7d' ? 7 : 30;
+            const baseDay = startOfDay(now);
+            for (let i = days - 1; i >= 0; i--) {
+              const ts = baseDay - i * 86400 * 1000;
+              const k = dayKey(ts);
+              ensureBucket(ts, k.slice(5), k);
+            }
+          } else if (customRange && sd && ed) {
+            const s0 = startOfDay(sd), e0 = startOfDay(ed);
+            const dayCount = Math.round((e0 - s0) / 86400000) + 1;
+            if (dayCount > 0 && dayCount <= 366) {
+              for (let i = 0; i < dayCount; i++) {
+                const ts = s0 + i * 86400000;
+                const k = dayKey(ts);
+                ensureBucket(ts, k.slice(5), k);
+              }
             }
           }
-          for (const x of tl) {
-            const d = new Date(x.ts);
-            const k = hourly
-              ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`
-              : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            if (!buckets.has(k)) buckets.set(k, { label: hourly ? k.slice(-5) : k.slice(5), full: k, saved: 0, runs: 0 });
-            const b = buckets.get(k);
-            b.saved += x.savedMainTokens || 0;
-            b.runs++;
-          }
-          const pts = Array.from(buckets.values());
+          const addPoint = (x, isMain) => {
+            const ts = Number(x.ts) || 0;
+            if (!(ts > 0)) return;
+            const keyTs = hourly ? hourStart(ts) : startOfDay(ts);
+            let b = buckets.get(keyTs);
+            if (!b) {
+              if (buckets.size > 0) return; // 预建桶模式下忽略范围外条目，避免乱序/多出桶
+              const full = hourly ? hourKey(ts) : dayKey(ts);
+              b = ensureBucket(keyTs, hourly ? full.slice(-5) : full.slice(5), full);
+            }
+            const sv = Number(x.savedMainTokens) || 0;
+            b.saved += sv;
+            if (isMain) { b.mainRuns++; b.mainSaved += sv; } else { b.runs += (Number(x.runs) || 1); }
+          };
+          for (const x of tl) addPoint(x, false);
+          for (const x of mainTl) addPoint(x, true);
+          const pts = Array.from(buckets.values()).sort((a, b) => a.keyTs - b.keyTs);
           const totalInPts = pts.reduce((s, p) => s + (p.saved || 0), 0);
           if (!pts.length || totalInPts === 0) {
-            chartEl.innerHTML = '<div class="muted" style="padding:22px;text-align:center">当前时间段暂无外派省流记录（可点击右上角「全部」查看历史累计，或先派发一次协作）</div>';
-            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 0 tok`;
+            chartEl.innerHTML = `<div class="muted" style="padding:22px;text-align:center">${enLang ? 'No delegation / main-session external savings in this period (try another range or dispatch a task first)' : '当前时间段暂无外派/主会话外接省流记录（可切换时间范围查看历史，或先派发一次协作）'}</div>`;
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = enLang
+              ? `${pts.length} ${pts.length === 1 ? 'slot' : 'slots'} · 0 tok`
+              : `${pts.length} 个时段 · 0 tok`;
           } else {
             let cum = 0;
             pts.forEach(p => { cum += p.saved; p.cum = cum; });
@@ -678,11 +801,15 @@ async function refreshModelsHub() {
             const barW = Math.max(8, Math.min(26, stepW * 0.56));
             const barsSvg = pts.map((p, i) => {
               const cx = padL + stepW * (i + 0.5);
-              const bh = Math.round((p.saved / maxBar) * plotH);
+              const bh = p.saved > 0 ? Math.max(2, Math.round((p.saved / maxBar) * plotH)) : 0;
               const by = padT + plotH - bh;
               const showLbl = pts.length <= 14 || i % Math.ceil(pts.length / 12) === 0 || i === pts.length - 1;
+              const tip = enLang
+                ? `${p.full} · saved ${fmtTok(p.saved)} tok (${p.runs} run${p.runs === 1 ? '' : 's'}${p.mainRuns ? ` + ${p.mainRuns} main-session` : ''}) · cumulative ${fmtTok(p.cum)}`
+                : `${p.full} · 省 ${fmtTok(p.saved)} tok (${p.runs} 次派单${p.mainRuns ? ` + 主会话 ${p.mainRuns} 次` : ''}) · 累计 ${fmtTok(p.cum)}`;
               return `<g>
-                <rect x="${(cx - barW / 2).toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="${Math.max(2, bh)}" rx="3" fill="url(#hagBarGrad)" opacity="0.88"><title>${esc(p.full)} · 省 ${fmtTok(p.saved)} tok (${p.runs} 次) · 累计 ${fmtTok(p.cum)}</title></rect>
+                ${p.saved > 0 ? `<rect x="${(cx - barW / 2).toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="${bh}" rx="3" fill="url(#hagBarGrad)" opacity="0.88"><title>${esc(tip)}</title></rect>` : ''}
+                <rect x="${(cx - stepW * 0.5).toFixed(1)}" y="${padT}" width="${stepW.toFixed(1)}" height="${plotH}" fill="transparent"><title>${esc(tip)}</title></rect>
                 ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.62">${esc(p.label)}</text>` : ''}
               </g>`;
             }).join('');
@@ -694,16 +821,18 @@ async function refreshModelsHub() {
             const dotsSvg = pts.map((p, i) => {
               const cx = padL + stepW * (i + 0.5);
               const cy = padT + plotH - Math.round((p.cum / maxCum) * plotH);
-              return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#34d399"><title>${esc(p.full)} 累计省 ${fmtTok(p.cum)} tok</title></circle>`;
+              return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#34d399"><title>${esc(p.full)} ${enLang ? 'cumulative saved' : '累计省'} ${fmtTok(p.cum)} tok</title></circle>`;
             }).join('');
-            chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:520px;height:170px;display:block">
+            chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:100%;height:170px;display:block">
               <defs><linearGradient id="hagBarGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#818cf8"/><stop offset="100%" stop-color="#34d399" stop-opacity="0.7"/></linearGradient></defs>
               <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.16"/>
               ${barsSvg}
               <polyline fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" points="${linePts}"/>
               ${dotsSvg}
             </svg>`;
-            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = `${pts.length} 个时段 · 累计节省 ${fmtTok(cum)} tok`;
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = enLang
+              ? `${pts.length} ${pts.length === 1 ? 'slot' : 'slots'} · cumulative savings ${fmtTok(cum)} tok` + (mainTl.length ? ` · incl. ${mainTl.length} main-session` : '')
+              : `${pts.length} 个时段 · 累计节省 ${fmtTok(cum)} tok` + (mainTl.length ? ` · 含主会话 ${mainTl.length} 次` : '');
           }
         }
       };
@@ -808,10 +937,21 @@ async function refreshModelsHub() {
       }
       if (!window._ORCH_LIVE_POLL_INIT) {
         window._ORCH_LIVE_POLL_INIT = true;
+        let _ledgerPollN = 0;
         setInterval(() => {
           const pMod = $('#persp-models');
+          if (!pMod || !pMod.classList.contains('active')) return;
+          const ae = document.activeElement;
+          if (ae && pMod.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && !(ae.tagName === 'INPUT' && /^(checkbox|radio|button|submit)$/i.test(ae.type || ''))) return;
           const mArch = $('#msub-archive');
-          if (pMod && pMod.classList.contains('active') && mArch && mArch.style.display !== 'none') {
+          const mAnal = $('#msub-analytics');
+          const archiveVisible = mArch && mArch.style.display !== 'none';
+          const analyticsVisible = mAnal && mAnal.style.display !== 'none';
+          if (analyticsVisible) {
+            // 账本页每 3.5s 只拉轻量 /api/orch/ledger 局部重绘；每 4 轮再做一次完整刷新同步渠道/历史
+            if (typeof refreshLedgerLive === 'function') refreshLedgerLive();
+            if (_ledgerPollN++ % 4 === 0) refreshModelsHub();
+          } else if (archiveVisible) {
             refreshModelsHub();
           }
         }, 3500);
@@ -899,6 +1039,7 @@ async function refreshModelsHub() {
       }
     }
   } catch {}
+  } finally { window._refreshModelsHubBusy = false; }
 }
 
 // 模型与协作 6 大子标签切换
@@ -909,6 +1050,7 @@ $$('#models-subtabs .view-tab').forEach(b => b.addEventListener('click', () => {
     const el = $('#msub-' + k);
     if (el) el.style.display = k === sub ? 'block' : 'none';
   });
+  if (sub === 'analytics' && typeof refreshModelsHub === 'function') refreshModelsHub();
 }));
 function setOrbitInlineStatus(elId, msg, ok = true) {
   const el = $(elId);
@@ -1168,13 +1310,17 @@ $('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
     refreshModelsHub();
     return;
   }
-  const msgMap = {
+  const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+  const msgMap = enLang ? {
+    off: 'Collaboration tier: 0 · Off',
+    smart: 'Collaboration tier: 1 · Smart (auto-triggered for complex tasks)',
+    collab: 'Collaboration tier: 2 · Strong collab (main plans/reviews; coding & cross-audit delegated)',
+    supreme: 'Collaboration tier: 3 · Zero-burn core (main plans/delegates/final review; hard-capped returns)',
+  } : {
     off: '协作强度：0 · 已关闭',
     smart: '协作强度：1 · 智能按需（复杂任务自动触发）',
-    always: '协作强度：2 · 每轮强制（每轮至少外派一步）',
-    dual: '协作强度：3 · 双轨交叉（外派执行 + 异构交叉审计）',
-    invincible: '协作强度：4 · 无敌约束（主脑只调度验收，重活全量外派）',
-    supreme: '协作强度：5 · 极核零耗（零主脑手写，外派初审后再由主脑统筹拍板）',
+    collab: '协作强度：2 · 强力协作（主脑定案抽查，编码与异构审校全外派）',
+    supreme: '协作强度：3 · 极核零耗（主脑只定案派单与终审，体力活全外派+硬压缩回传）',
   };
   toast(msgMap[res.reinforceMode] || msgMap[next]);
   refreshModelsHub();
@@ -1238,11 +1384,16 @@ $$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener(
   if ($('#orch-ledger-start')) $('#orch-ledger-start').value = '';
   if ($('#orch-ledger-end')) $('#orch-ledger-end').value = '';
   if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+  if (typeof refreshModelsHub === 'function') refreshModelsHub();
 }));
-['#orch-ledger-start', '#orch-ledger-end', '#orch-weekly-base-m'].forEach(sel => {
+['#orch-ledger-start', '#orch-ledger-end'].forEach(sel => {
   $(sel)?.addEventListener('change', () => {
     if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+    if (typeof refreshModelsHub === 'function') refreshModelsHub();
   });
+});
+$('#orch-weekly-base-m')?.addEventListener('change', () => {
+  if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
 });
 $('#orch-ledger-proj-filter')?.addEventListener('change', () => {
   if (typeof window._renderLedgerSessions === 'function') window._renderLedgerSessions();
@@ -1252,13 +1403,25 @@ $('#orch-ledger-include-main-session')?.addEventListener('change', async (e) => 
   const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
   try {
     await API.j('/api/orch/main-session-usage/settings', { method: 'POST', body: JSON.stringify({ enabled }) });
-    toast(enabled
-      ? (enLang ? 'Enabled: main-session external-model traffic will be counted in the ledger (Gemini native models excluded)' : '已开启：主会话外接模型流量将记入省流账本（不含 Gemini 自带模型）')
-      : (enLang ? 'Disabled: main-session external-model traffic is no longer counted in the ledger' : '已关闭：主会话外接模型流量不再记入省流账本'), 'ok');
-    if (typeof refreshModelsHub === 'function') await refreshModelsHub();
   } catch (err) {
     e.target.checked = !enabled;
     toast((enLang ? 'Failed to save main-session setting: ' : '保存主会话统计开关失败：') + (err?.message || err), 'err');
+    return;
+  }
+  toast(enabled
+    ? (enLang ? 'Enabled: main-session external-model traffic will be counted in the ledger (Gemini native models excluded)' : '已开启：主会话外接模型流量将记入省流账本（不含 Gemini 自带模型）')
+    : (enLang ? 'Disabled: main-session external-model traffic is no longer counted in the ledger' : '已关闭：主会话外接模型流量不再记入省流账本'), 'ok');
+  if (typeof refreshModelsHub === 'function') {
+    try { await refreshModelsHub(); } catch (err) { /* 保存已成功，刷新失败不回收开关 */ }
+  }
+  if (enabled && window._LAST_LEDGER_ANALYTICS?.mainSession?.recorderInstalled === false) {
+    toast(enLang
+      ? 'Note: installed Antigravity client patch is outdated and does not write main-session usage. Close Antigravity and re-run the Azure Orbit runtime patch to start recording.'
+      : '提示：当前反重力客户端补丁为旧版，不会写入主会话用量日志；请关闭反重力后重跑 Azure Orbit 运行时补丁脚本即可开始记录', 'err');
+  } else if (enabled && window._LAST_LEDGER_ANALYTICS?.mainSession?.recorderInstalled === undefined) {
+    toast(enLang
+      ? 'Note: console backend is still running old code. Restart the console / reload the plugin so the new main-session recorder can take effect.'
+      : '提示：控制台后端仍是旧进程，请重启控制台或重载插件后新主会话记录逻辑才会生效', 'err');
   }
 });
 $('#btn-orch-export-ledger')?.addEventListener('click', () => {
@@ -1281,6 +1444,8 @@ $('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
   const overlay = $('#orch-auto-assign-overlay');
   const listBox = $('#orch-aa-provider-list');
   if (!overlay || !listBox) return;
+  // 防御式挂到 body：.panel 的 backdrop-filter 会成为 fixed 后代的包含块，导致弹窗按整块长面板居中而跑出视口
+  if (overlay.parentElement !== document.body) document.body.appendChild(overlay);
   let provs = [];
   try {
     const ost = await API.orchState();
@@ -1303,9 +1468,19 @@ $('#btn-orch-auto-assign-roles')?.addEventListener('click', async () => {
 $('#orch-aa-select-all')?.addEventListener('change', (e) => {
   $$('#orch-aa-provider-list [data-orch-aa-pid]').forEach(cb => { cb.checked = e.target.checked; });
 });
-$('#btn-orch-aa-cancel')?.addEventListener('click', () => {
-  const overlay = $('#orch-auto-assign-overlay');
-  if (overlay) overlay.style.display = 'none';
+const closeOrchAutoAssign = () => {
+  const ov = $('#orch-auto-assign-overlay');
+  if (ov) ov.style.display = 'none';
+};
+$('#btn-orch-aa-cancel')?.addEventListener('click', closeOrchAutoAssign);
+$('#btn-orch-aa-close')?.addEventListener('click', closeOrchAutoAssign);
+$('#orch-auto-assign-overlay')?.addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeOrchAutoAssign();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const ov = $('#orch-auto-assign-overlay');
+  if (ov && ov.style.display !== 'none') closeOrchAutoAssign();
 });
 $('#btn-orch-aa-confirm')?.addEventListener('click', async () => {
   const providerIds = $$('#orch-aa-provider-list [data-orch-aa-pid]:checked').map(cb => cb.dataset.orchAaPid);
@@ -1330,7 +1505,7 @@ $('#btn-orch-aa-confirm')?.addEventListener('click', async () => {
     const msg = `已实测 ${r.probedCount ?? '-'} 模型（通过 ${r.passedCount ?? '-'}），为 ${roleCount} 个角色完成分配`;
     statusEl.textContent = msg;
     toast(msg, 'ok');
-    $('#orch-auto-assign-overlay').style.display = 'none';
+    closeOrchAutoAssign();
     await refreshModelsHub();
   } catch (e) {
     statusEl.textContent = '分配失败：' + e.message;
@@ -1713,7 +1888,15 @@ $('#btn-orch-modal-mount-selected')?.addEventListener('click', async () => {
         || `仅成功 ${Number.isFinite(mc) ? mc : 0}/${sel.length}`;
       toast(`挂载失败：${reason}` + (syncNoticeEn && enLang ? `（${syncNoticeEn}）` : (syncNotice ? `（${syncNotice}）` : '')), 'err');
     } else {
-      toast((enLang ? `Mounted ${mc} models to the Antigravity client menu` : `已挂载 ${mc} 个模型到反重力客户端左下角菜单`) + (syncNoticeEn && enLang ? `（Note: ${syncNoticeEn}）` : (syncNotice ? `（提示：${syncNotice}）` : '')));
+      const hidden = Array.isArray(info.hidden) ? info.hidden : [];
+      if (hidden.length) {
+        toast((enLang
+          ? `Mounted ${mc} models, but ${hidden.length} lack native picker slots and will not appear in the client menu: ${hidden.slice(0, 3).join(', ')}`
+          : `已挂载 ${mc} 个模型，但 ${hidden.length} 个缺少原生槽位（不会显示在客户端菜单）：${hidden.slice(0, 3).join('、')}`)
+          + (syncNoticeEn && enLang ? `（Note: ${syncNoticeEn}）` : (syncNotice ? `（提示：${syncNotice}）` : '')), 'err');
+      } else {
+        toast((enLang ? `Mounted ${mc} models to the Antigravity client menu` : `已挂载 ${mc} 个模型到反重力客户端左下角菜单`) + (syncNoticeEn && enLang ? `（Note: ${syncNoticeEn}）` : (syncNotice ? `（提示：${syncNotice}）` : '')));
+      }
     }
     if (Number.isFinite(mc) && mc > 0) {
       try { await API.orbitRefreshMenu(); } catch {}

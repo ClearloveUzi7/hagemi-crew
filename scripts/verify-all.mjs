@@ -23,7 +23,10 @@ const steps = [
       "core/usage-recorder.test.mjs",
       "core/spa-proxy.smoke.test.mjs",
       "core/model-probe.test.mjs",
-      "core/lang-detect.test.mjs"
+      "core/lang-detect.test.mjs",
+      "core/chatroom-expansion.test.mjs",
+      "vendor/external-orchestrator/test/reinforce-4tier.test.mjs",
+      "vendor/azure-orbit/tests/native-slots.test.mjs"
     ]
   ]
 ];

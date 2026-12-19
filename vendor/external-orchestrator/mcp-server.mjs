@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { OrchestratorStore } from "./lib/store.mjs";
 import { testProvider } from "./lib/llm-client.mjs";
 import { executeWorkerTask, generateOnce } from "./lib/executor.mjs";
+import { applyCompactReturn } from "./lib/compact-return.mjs";
 import {
   RUN_CARD_URI,
   buildInlineRunCardHtml
@@ -210,18 +211,23 @@ async function dispatchTool(name, args = {}) {
     }
     case "worker_execute":
       if (args.background === true) {
-        return dispatchWorkerTaskBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false });
+        return applyCompactReturn(dispatchWorkerTaskBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
       }
-      return await executeWorkerTask(store, { ...args, ignoreMasterSwitch: false });
+      return applyCompactReturn(await executeWorkerTask(store, { ...args, ignoreMasterSwitch: false }), store);
     case "worker_generate":
       if (args.background === true) {
-        return dispatchGenerateBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false });
+        return applyCompactReturn(dispatchGenerateBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
       }
-      return await generateOnce(store, { ...args, ignoreMasterSwitch: false });
+      return applyCompactReturn(await generateOnce(store, { ...args, ignoreMasterSwitch: false }), store);
     case "worker_cancel":
       return bgRuns.cancel(store, args);
-    case "worker_wait":
-      return await bgRuns.wait(store, args);
+    case "worker_wait": {
+      const waited = await bgRuns.wait(store, args);
+      if (waited && Array.isArray(waited.results)) {
+        return { ...waited, results: waited.results.map((r) => applyCompactReturn(r, store)) };
+      }
+      return waited;
+    }
     case "worker_test_provider":
       return await testProvider(store, args.provider, args.model);
     case "worker_history":

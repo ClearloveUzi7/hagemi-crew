@@ -33,6 +33,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     const ttl = (hit && hit.d && !isTruncated) ? 7 * 86400 * 1000 : 86400 * 1000;
     if (hit && !isTruncated && (Date.now() - hit.ts) < ttl) return hit.d || '';
     if (!id) return '';
+    let desc = '';
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 6500);
@@ -53,15 +54,32 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           || (html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i) || [])[1]
           || '';
         metaDesc = decodeEntities(metaDesc);
-        let desc = (fullJsonDesc && fullJsonDesc.length >= metaDesc.length) ? fullJsonDesc : metaDesc;
+        desc = (fullJsonDesc && fullJsonDesc.length >= metaDesc.length) ? fullJsonDesc : metaDesc;
         // 过滤 skills.sh 通用的占位描述（不是真实简介）
         if (/an installable skill for AI agents, published by/i.test(desc)) desc = '';
-        cache[id] = { d: desc, ts: Date.now() };
-        return desc;
       }
     } catch { /* 超时/网络失败 */ }
-    cache[id] = { d: '', ts: Date.now() };
-    return '';
+    // skills.sh 无结果/占位描述时回退 SkillForge markdown 接口提取简介（复合 id 取末段 slug 再试）
+    if (!desc) {
+      const sfTryId = String(id || '').split('/').filter(Boolean).pop() || '';
+      if (/^[a-z0-9][a-z0-9._-]*$/i.test(sfTryId)) {
+        try {
+          const md = await fetchSkillForgeMarkdown(sfTryId);
+          if (md) {
+            const fm = parseFrontmatter(md);
+            let d0 = fm.description || '';
+            if (!d0) {
+              const rm = md.match(/\n#\s+[^\n]+\r?\n+([^\n#][^\n]*)/);
+              if (rm) d0 = rm[1].trim();
+            }
+            d0 = decodeEntities(d0).slice(0, 500);
+            if (d0) desc = d0;
+          }
+        } catch { /* 回退失败保持空结果 */ }
+      }
+    }
+    cache[id] = { d: desc, ts: Date.now() };
+    return desc;
   }
 
   // ── Skill 中文简介磁盘缓存（id -> { en:英文原文, zh:中文译文, ts }）──────────────────
@@ -175,6 +193,240 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     return hit?.stars ?? null;
   }
 
+  // ── SkillForge（skills.yangsir.net）第三源接入 ─────────────────────────────
+  // 公开无鉴权 REST：/api/skills?q=&domain=&limit=100 / /api/domains / /api/skill/{id}/markdown
+  const SKILLFORGE_BASE = 'https://skills.yangsir.net';
+  const __repoReadmeCache = new Map();
+  const __repoUpdatesCache = new Map();
+  async function fetchSkillForgeDetail(sfId) {
+    const id = String(sfId || '').trim();
+    if (!id) return null;
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(`${SKILLFORGE_BASE}/api/skills/${encodeURIComponent(id)}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'stitu-o-workbench/2.2' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tm);
+      if (!r.ok) return null;
+      const d = await r.json();
+      return (d && typeof d === 'object') ? (d.skill || d.data || d) : null;
+    } catch { return null; }
+  }
+  function normalizeGithubRepo(source, githubUrl) {
+    const raw = String(githubUrl || '').trim() || String(source || '').trim();
+    const cleaned = raw.replace(/^https?:\/\/github\.com\//i, '').replace(/^git@github\.com:/i, '').replace(/\.git$/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+    const m = cleaned.match(/^([\w.-]+)\/([\w.-]+)/);
+    return m ? `${m[1]}/${m[2]}` : '';
+  }
+  function decodeGithubContent(obj) {
+    if (!obj || typeof obj !== 'object') return '';
+    if (typeof obj.content === 'string' && obj.content.trim()) {
+      try {
+        const enc = String(obj.encoding || 'base64').toLowerCase();
+        if (enc === 'base64') return Buffer.from(obj.content.replace(/\s+/g, ''), 'base64').toString('utf8');
+        return obj.content;
+      } catch { return ''; }
+    }
+    return '';
+  }
+  async function fetchGithubReadme(repo) {
+    const rp = normalizeGithubRepo('', repo);
+    if (!rp) return null;
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6500);
+      const r = await fetch(`https://api.github.com/repos/${rp}/readme`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'stitu-o-workbench/2.2' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tm);
+      if (r.ok) {
+        const d = await r.json();
+        const content = decodeGithubContent(d);
+        if (content && content.trim()) return { content, htmlUrl: d.html_url || '', path: d.path || 'README.md', repo: rp };
+      }
+    } catch {}
+    for (const br of ['main', 'master']) {
+      for (const name of ['README.md', 'readme.md', 'README.MD', 'README']) {
+        try {
+          const ctrl = new AbortController();
+          const tm = setTimeout(() => ctrl.abort(), 4500);
+          const r = await fetch(`https://raw.githubusercontent.com/${rp}/${br}/${name}`, { headers: { 'User-Agent': 'stitu-o-workbench/2.2' }, signal: ctrl.signal });
+          clearTimeout(tm);
+          if (r.ok) {
+            const txt = await r.text();
+            if (txt && txt.trim() && !txt.trim().startsWith('<!DOCTYPE')) {
+              return { content: txt, htmlUrl: `https://github.com/${rp}/blob/${br}/${name}`, path: name, repo: rp };
+            }
+          }
+        } catch {}
+      }
+    }
+    return null;
+  }
+  async function resolveSkillRepo(source, sfId, githubUrl) {
+    let repo = normalizeGithubRepo(source, githubUrl);
+    let sfDetail = null;
+    if (!repo && (String(source || '') === 'skillforge' || sfId)) {
+      sfDetail = await fetchSkillForgeDetail(sfId);
+      if (sfDetail?.githubUrl) repo = normalizeGithubRepo('', sfDetail.githubUrl);
+    }
+    return { repo, sfDetail };
+  }
+  async function fetchGithubUpdates(repo) {
+    const rp = normalizeGithubRepo('', repo);
+    if (!rp) return { releases: [], commits: [], updatedAt: '' };
+    const safeFetchJson = async (u, timeoutMs = 6000) => {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), timeoutMs);
+        const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'stitu-o-workbench/2.2' }, signal: ctrl.signal });
+        clearTimeout(tm);
+        if (!r.ok) return null;
+        return await r.json();
+      } catch { return null; }
+    };
+    const releases = [];
+    const ghRel = await safeFetchJson(`https://api.github.com/repos/${rp}/releases?per_page=6`);
+    if (Array.isArray(ghRel)) {
+      for (const rel of ghRel.slice(0, 6)) {
+        if (!rel) continue;
+        releases.push({
+          tag: String(rel.tag_name || rel.name || ''),
+          name: String(rel.name || rel.tag_name || 'Release'),
+          publishedAt: String(rel.published_at || rel.created_at || ''),
+          author: String(rel.author?.login || ''),
+          url: String(rel.html_url || ''),
+          body: String(rel.body || '').slice(0, 1200),
+          prerelease: Boolean(rel.prerelease),
+        });
+      }
+    }
+    if (!releases.length) {
+      const unghRel = await safeFetchJson(`https://ungh.cc/repos/${rp}/releases`, 5000);
+      const list = Array.isArray(unghRel?.releases) ? unghRel.releases : [];
+      for (const rel of list.slice(0, 6)) {
+        if (!rel) continue;
+        releases.push({
+          tag: String(rel.tag || ''),
+          name: String(rel.name || rel.tag || 'Release'),
+          publishedAt: String(rel.publishedAt || ''),
+          author: String(rel.author || ''),
+          url: `https://github.com/${rp}/releases/tag/${encodeURIComponent(rel.tag || '')}`,
+          body: String(rel.markdown || rel.body || '').slice(0, 1200),
+          prerelease: false,
+        });
+      }
+    }
+    const commits = [];
+    const ghCommits = await safeFetchJson(`https://api.github.com/repos/${rp}/commits?per_page=10`);
+    if (Array.isArray(ghCommits)) {
+      for (const c of ghCommits.slice(0, 10)) {
+        if (!c || !c.commit) continue;
+        commits.push({
+          sha: String(c.sha || ''),
+          shortSha: String(c.sha || '').slice(0, 7),
+          message: String(c.commit?.message || '').split(/\r?\n/)[0].slice(0, 160),
+          date: String(c.commit?.author?.date || c.commit?.committer?.date || ''),
+          author: String(c.commit?.author?.name || c.author?.login || ''),
+          url: String(c.html_url || ''),
+        });
+      }
+    }
+    const repoRaw = await safeFetchJson(`https://ungh.cc/repos/${rp}`, 4500);
+    const repoObj = repoRaw?.repo || repoRaw || {};
+    const updatedAt = String(repoObj.pushedAt || repoObj.updatedAt || repoObj.pushed_at || repoObj.updated_at || '').slice(0, 10);
+    return { releases, commits, updatedAt };
+  }
+
+  const SF_DOMAINS_FILE = join(DESC_CACHE_DIR, 'skillforge-domains.json');
+  let sfDomainsCache = null;
+  async function fetchSfDomains(force = false) {
+    if (!force && Array.isArray(sfDomainsCache) && sfDomainsCache.length) return sfDomainsCache;
+    if (!force && existsSync(SF_DOMAINS_FILE)) {
+      try {
+        const c = JSON.parse(readFileSync(SF_DOMAINS_FILE, 'utf8'));
+        if (c && Array.isArray(c.domains) && (Date.now() - (c.ts || 0)) < 24 * 3600 * 1000) {
+          sfDomainsCache = c.domains;
+          return sfDomainsCache;
+        }
+      } catch { /* 缓存损坏则回源 */ }
+    }
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(`${SKILLFORGE_BASE}/api/domains`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'stitu-o-workbench/2.2' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tm);
+      if (r.ok) {
+        const raw = await r.json();
+        const list = Array.isArray(raw) ? raw : (raw.domains || raw.data || []);
+        const domains = list.filter(d => d && (d.id || d.slug)).map(d => ({
+          id: String(d.id || d.slug),
+          name: d.name || d.nameEn || String(d.id || d.slug),
+          nameEn: d.nameEn || d.name || String(d.id || d.slug),
+          skillCount: Number(d.skillCount || d.count || 0),
+        }));
+        if (domains.length) {
+          sfDomainsCache = domains;
+          try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(SF_DOMAINS_FILE, JSON.stringify({ ts: Date.now(), domains }), 'utf8'); } catch { /* 缓存写失败不影响功能 */ }
+          return domains;
+        }
+      }
+    } catch { /* 网络失败时回退旧缓存 */ }
+    return Array.isArray(sfDomainsCache) ? sfDomainsCache : [];
+  }
+  async function fetchSkillForgeSearch({ q = '', domain = '', limit = 100 } = {}) {
+    try {
+      const qs = new URLSearchParams();
+      if (q) qs.set('q', q);
+      if (domain) qs.set('domain', domain);
+      qs.set('limit', String(Math.min(100, Math.max(1, Number(limit) || 100))));
+      qs.set('page', '1');
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(`${SKILLFORGE_BASE}/api/skills?${qs.toString()}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'stitu-o-workbench/2.2' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tm);
+      if (!r.ok) return [];
+      const d = await r.json();
+      return Array.isArray(d && d.skills) ? d.skills : (Array.isArray(d && d.data) ? d.data : []);
+    } catch { return []; }
+  }
+  async function fetchSkillForgeMarkdown(sfId) {
+    const id = String(sfId || '').trim();
+    if (!id) return null;
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 6500);
+      const r = await fetch(`${SKILLFORGE_BASE}/api/skill/${encodeURIComponent(id)}/markdown`, {
+        headers: { Accept: 'text/markdown, text/plain', 'User-Agent': 'stitu-o-workbench/2.2' },
+        signal: ctrl.signal,
+      });
+      clearTimeout(tm);
+      if (!r.ok) return null;
+      const txt = await r.text();
+      if (!txt || txt.length < 20 || txt.trim().startsWith('<!DOCTYPE')) return null;
+      return txt;
+    } catch { return null; }
+  }
+  function parseFrontmatter(md) {
+    const m = String(md || '').match(/^---\s*\r?\n([\s\S]*?)\r?\n---/);
+    if (!m) return {};
+    const out = {};
+    for (const line of m[1].split(/\r?\n/)) {
+      const kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+      if (kv) out[kv[1].toLowerCase()] = kv[2].replace(/^['"]|['"]$/g, '').trim();
+    }
+    return out;
+  }
+
   function sanitizeSkillSlug(raw) {
     const cleaned = String(raw || '').trim().replace(/[^a-zA-Z0-9._-]/g, '');
     if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('..')) return '';
@@ -186,18 +438,28 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     if (path !== '/api/projects' && !path.startsWith('/api/skills/')) {
       return false;
     }
-      // GET /api/skills/search — 多页聚合 + 分类浏览 + 中文意图模型翻译检索 Vercel Labs skills.sh / agenticskills.io 注册表
+      // GET /api/skills/sf-domains — SkillForge 领域分类（缓存 24h，供前端分类筛选）
+      if (path === '/api/skills/sf-domains') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const domains = await fetchSfDomains(false);
+        { send(200, { ok: true, domains }); return true; }
+      }
+      // GET /api/skills/search — 三源聚合（Antigravity Catalog + skills.sh + SkillForge）去重检索 + 中英双语 + 分类 + 评级
       if (path === '/api/skills/search') {
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const sp = new URL('http://localhost' + url).searchParams;
         const rawQ = (sp.get('q') || '').trim();
         const cat = (sp.get('category') || '').trim();
+        const sfDomain = (sp.get('domain') || sp.get('sfDomain') || '').trim();
         const limit = Math.min(Number(sp.get('limit') || 60), 100);
         const model = (sp.get('model') || '').trim();
         const provider = (sp.get('provider') || 'local-gateway').trim();
         const translate = sp.get('translate') === '1';
 
-        let effectiveQ = rawQ || cat || 'agent';
+        let effectiveQ = rawQ || cat || sfDomain.replace(/-/g, ' ') || 'agent';
+        // 选定 SkillForge 领域且未输入关键词时按领域浏览，而不是回退到全局热门词表
+        const domainBrowse = !!sfDomain && (!rawQ || rawQ === 'agent');
+        if (domainBrowse) effectiveQ = sfDomain.replace(/-/g, ' ').trim() || effectiveQ;
         let translatedFrom = null;
 
         // 若输入含中文或开启智能扩展，调用模型将其翻译/扩展为精准英文 Skill 检索词
@@ -225,8 +487,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           } catch {}
         }
 
-        const isDefaultHot = (!rawQ && (!cat || cat === 'agent')) || effectiveQ === 'agent';
+        const isDefaultHot = !sfDomain && (((!rawQ && (!cat || cat === 'agent')) || effectiveQ === 'agent'));
         const eco = (sp.get('eco') || 'skills').trim().toLowerCase();
+        const domainTokens = sfDomain ? sfDomain.split(/[-_\s]+/).map(w => w.trim().toLowerCase()).filter(w => w.length >= 2) : [];
         const queries = eco === 'mcp'
           ? ['mcp', 'model-context-protocol', 'mcp-server']
           : eco === 'workflows'
@@ -235,7 +498,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               ? ['cli', 'tool', 'browser', 'debug']
               : isDefaultHot
                 ? ['agent', 'react', 'python', 'skill', 'design', 'api', 'test', 'security']
-                : [effectiveQ];
+                : domainBrowse
+                  ? [effectiveQ, ...domainTokens.filter(t => t.length >= 3 && t !== effectiveQ)].slice(0, 3)
+                  : [effectiveQ];
         if (!isDefaultHot && eco === 'skills') {
           const tokens = effectiveQ.split(/\s+/).filter(w => w.length >= 2);
           if (tokens.length > 1) {
@@ -246,15 +511,19 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
 
         const EDITORIAL_ORGS = new Set(['vercel-labs', 'anthropics', 'google', 'openai', 'cloudflare', 'supabase', 'microsoft', 'stripe', 'emilkowalski', 'expo', 'remotion-dev', 'better-auth', 'langchain-ai', 'modelcontextprotocol']);
-        const computeTier = (src, installs) => {
+        // 统一评级：按官方组织 / 安装量 / SkillForge 评分综合计算 S/A/B
+        const computeTier = (src, installs, rating = 0, ratingCount = 0) => {
           const owner = String(src || '').split('/')[0].toLowerCase();
           const inst = Number(installs) || 0;
-          if ((EDITORIAL_ORGS.has(owner) && inst >= 5000) || inst >= 80000) return 'S';
-          if (EDITORIAL_ORGS.has(owner) || inst >= 3000) return 'A';
+          const rt = Number(rating) || 0;
+          const rc = Number(ratingCount) || 0;
+          if ((EDITORIAL_ORGS.has(owner) && inst >= 5000) || inst >= 80000 || (rt >= 4.9 && rc >= 20 && inst >= 10000)) return 'S';
+          if (EDITORIAL_ORGS.has(owner) || inst >= 3000 || (rt >= 4.7 && rc >= 5 && inst >= 500)) return 'A';
           return 'B';
         };
 
-        const merged = new Map();
+        // 三源分桶收集，稍后按固定优先级合并去重：antigravity（AGY 专属） > skills.sh（GitHub/Star/安装量） > SkillForge（中文简介/评分/领域）
+        const resultSets = { antigravity: [], skillsSh: [], skillforge: [] };
         let lastErr = null;
         const agSkillsPromise = (eco === 'skills') ? (async () => {
           try {
@@ -285,7 +554,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               }
             }
             if (Array.isArray(catalog)) {
-              const qTokens = isDefaultHot ? [] : effectiveQ.toLowerCase().split(/\s+/).filter(Boolean);
+              const qTokens = isDefaultHot ? [] : (domainBrowse
+                ? domainTokens.filter(t => t.length >= 3)
+                : effectiveQ.toLowerCase().split(/[\s-]+/).filter(Boolean));
               const matched = isDefaultHot
                 ? catalog.slice(0, 60)
                 : catalog.filter(s => {
@@ -294,8 +565,8 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
                   }).slice(0, 60);
               for (const s of matched) {
                 const slug = s.id || s.name;
-                if (!slug || merged.has(slug)) continue;
-                merged.set(slug, {
+                if (!slug) continue;
+                resultSets.antigravity.push({
                   id: slug,
                   name: s.name || slug,
                   slug,
@@ -314,7 +585,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           } catch {}
         })() : Promise.resolve();
 
-        await Promise.allSettled([agSkillsPromise, ...queries.map(async (qItem) => {
+        const skillsShPromise = Promise.allSettled(queries.map(async (qItem) => {
           const searchUrl = `https://skills.sh/api/search?q=${encodeURIComponent(qItem)}&limit=${limit}`;
           try {
             const r = await fetch(searchUrl, { headers: { 'Accept': 'application/json', 'User-Agent': 'stitu-o-workbench/1.9' } });
@@ -322,19 +593,19 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               const data = await r.json();
               const rawList = Array.isArray(data) ? data : (data.skills || data.results || data.items || []);
               for (const s of rawList) {
-                const slug = s.slug || s.name || s.id || '';
-                if (!slug || merged.has(slug)) continue;
+                // 优先 skillId 对齐 SkillForge 的干净 name（如 find-skills），避免 owner/repo/name 导致无法去重
+                const slug = String(s.skillId || s.slug || s.name || s.id || '').trim();
+                if (!slug) continue;
                 const src = s.source || s.repo || s.repository || s.owner || 'vercel-labs/skills';
                 const ghUrl = /^[\w.-]+\/[\w.-]+$/.test(src) ? `https://github.com/${src}` : '';
                 const installs = s.installs ?? s.downloads ?? s.stars ?? null;
-                merged.set(slug, {
+                resultSets.skillsSh.push({
                   id: s.id || slug,
                   name: s.name || s.title || slug,
                   slug,
                   source: src,
                   description: s.description || s.summary || '',
                   installs,
-                  tier: computeTier(src, installs),
                   eco,
                   url: ghUrl,
                 });
@@ -345,19 +616,133 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           } catch (e) {
             lastErr = e.message;
           }
-        })]);
+        }));
 
-        const skills = [...merged.values()].sort((a, b) => (Number(b.installs) || 0) - (Number(a.installs) || 0));
-        // 命中缓存的真实简介与 Star 数先填上（不发网络）
+        // 第三源：SkillForge（skills.yangsir.net）。api 的 q 为短语匹配，多词整句常 0 命中，拆词分别查后合并去重。
+        const skillforgePromise = (async () => {
+          if (eco !== 'skills') return;
+          const sfTasks = [];
+          const tokens = effectiveQ.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+          if (sfDomain) {
+            if (domainBrowse) {
+              sfTasks.push(fetchSkillForgeSearch({ q: '', domain: sfDomain, limit: 100 }));
+            } else {
+              sfTasks.push(fetchSkillForgeSearch({ q: effectiveQ, domain: sfDomain, limit: 100 }));
+              if (tokens.length > 1) {
+                for (const tk of tokens.slice(0, 2)) sfTasks.push(fetchSkillForgeSearch({ q: tk, domain: sfDomain, limit: 60 }));
+              }
+            }
+          } else if (isDefaultHot) {
+            sfTasks.push(fetchSkillForgeSearch({ q: '', domain: '', limit: 100 }));
+          } else {
+            sfTasks.push(fetchSkillForgeSearch({ q: effectiveQ, domain: '', limit: 100 }));
+            if (tokens.length > 1) {
+              for (const tk of tokens.slice(0, 2)) sfTasks.push(fetchSkillForgeSearch({ q: tk, domain: '', limit: 60 }));
+            }
+          }
+          let lists = [];
+          try { lists = await Promise.all(sfTasks); } catch { lists = []; }
+          const seenSf = new Set();
+          for (const s of lists.flat()) {
+            const sfId = String((s && (s.id || s.name)) || '').trim();
+            if (!sfId || seenSf.has(sfId)) continue;
+            seenSf.add(sfId);
+            resultSets.skillforge.push({
+              id: sfId,
+              sfId,
+              name: s.name || sfId,
+              slug: String(s.name || sfId).trim(),
+              source: 'skillforge',
+              author: s.author || '',
+              description: s.descriptionEn || s.description || '',
+              descriptionZh: s.description || '',
+              installs: s.installCount ?? s.installs ?? null,
+              rating: Number(s.rating) || null,
+              ratingCount: Number(s.ratingCount) || 0,
+              domain: s.domain || '',
+              tags: Array.isArray(s.tags) ? s.tags.slice(0, 8) : [],
+              eco: 'skills',
+              url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfId)}`,
+              githubUrl: s.githubUrl || '',
+            });
+          }
+        })();
+
+        await Promise.allSettled([agSkillsPromise, skillsShPromise, skillforgePromise]);
+
+        // 按固定优先级确定性地三源合并去重：antigravity > skills.sh > SkillForge，并补齐缺失元数据
+        const merged = new Map();
+        const mergeOrder = [
+          ['antigravity', resultSets.antigravity],
+          ['skills.sh', resultSets.skillsSh],
+          ['skillforge', resultSets.skillforge],
+        ];
+        for (const [srcKey, arr] of mergeOrder) {
+          for (const rec of arr) {
+            const key = String(rec.slug || rec.name || rec.id || '').trim().toLowerCase();
+            if (!key) continue;
+            const existing = merged.get(key);
+            if (!existing) {
+              const item = { ...rec, slug: rec.slug || key, sources: [srcKey] };
+              if (srcKey === 'antigravity') item.tier = 'A';
+              else if (srcKey === 'skills.sh') item.tier = computeTier(item.source, item.installs);
+              else item.tier = computeTier(item.author || item.source, item.installs, item.rating, item.ratingCount);
+              merged.set(key, item);
+            } else {
+              if (!existing.sources.includes(srcKey)) existing.sources.push(srcKey);
+              if (!existing.description && rec.description) existing.description = rec.description;
+              if (!existing.descriptionZh && rec.descriptionZh) existing.descriptionZh = rec.descriptionZh;
+              if (existing.installs == null && rec.installs != null) existing.installs = rec.installs;
+              if (existing.stars == null && rec.stars != null) existing.stars = rec.stars;
+              if (!existing.category && rec.category) existing.category = rec.category;
+              if (!existing.domain && rec.domain) existing.domain = rec.domain;
+              if (!existing.author && rec.author) existing.author = rec.author;
+              if (!existing.sfId && rec.sfId) existing.sfId = rec.sfId;
+              if (rec.rating != null && (existing.rating == null || rec.rating > existing.rating)) {
+                existing.rating = rec.rating;
+                existing.ratingCount = Math.max(Number(existing.ratingCount) || 0, Number(rec.ratingCount) || 0);
+              }
+              if (!existing.url && rec.url) existing.url = rec.url;
+              if (!existing.githubUrl && rec.githubUrl) existing.githubUrl = rec.githubUrl;
+              if (!existing.githubUrl && /^[\w.-]+\/[\w.-]+$/.test(existing.source || '')) existing.githubUrl = `https://github.com/${existing.source}`;
+              if (srcKey !== 'antigravity' && existing.tier !== 'S') {
+                const upgraded = computeTier(existing.author || existing.source, existing.installs, existing.rating, existing.ratingCount);
+                if (upgraded === 'S' || (upgraded === 'A' && existing.tier === 'B')) existing.tier = upgraded;
+              }
+            }
+          }
+        }
+        let skills = [...merged.values()];
+        // 选定 SkillForge 领域时，对 skills.sh / Antigravity 来源按领域词做交集过滤，避免混入无关领域结果
+        if (sfDomain) {
+          const needTokens = sfDomain.split(/[-_\s]+/).map(w => w.toLowerCase()).filter(w => w.length >= 3);
+          skills = skills.filter(sk => {
+            if (sk.domain === sfDomain) return true;
+            const hay = `${sk.slug || ''} ${sk.name || ''} ${sk.description || ''} ${sk.descriptionZh || ''} ${(sk.tags || []).join(' ')} ${sk.category || ''}`.toLowerCase();
+            return needTokens.length ? needTokens.some(t => hay.includes(t)) : true;
+          });
+        }
+        skills.sort((a, b) => (Number(b.installs) || 0) - (Number(a.installs) || 0));
+        // 命中缓存的真实简介与 Star 数先填上（不发网络）；用 SkillForge 自带中文简介预热译文缓存，减少模型翻译消耗
         {
           const _c = loadDescCache();
           const _sc = loadStarsCache();
+          const _zc = loadZhCache();
+          let zhSeeded = false;
           for (const sk of skills) {
-            const c = _c[sk.id];
-            if (c && c.d) sk.description = c.d;
+            const c = _c[sk.id] || (sk.sfId ? _c[sk.sfId] : null);
+            if (c && c.d && !sk.descriptionZh) sk.description = c.d;
             const sc = _sc[sk.source];
             if (sc && typeof sc.stars === 'number') sk.stars = sc.stars;
+            if (sk.descriptionZh && sk.description && sk.id) {
+              const cur = _zc[sk.id];
+              if (!(cur && cur.v === 2 && cur.en === sk.description && cur.zh)) {
+                _zc[sk.id] = { en: sk.description, zh: sk.descriptionZh, v: 2, ts: Date.now() };
+                zhSeeded = true;
+              }
+            }
           }
+          if (zhSeeded) saveZhCache();
         }
         if (skills.length > 0 || !lastErr) {
           { send(200, {
@@ -367,6 +752,11 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             translatedFrom,
             skills,
             count: skills.length,
+            sourceCounts: {
+              antigravity: new Set(resultSets.antigravity.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              skillsSh: new Set(resultSets.skillsSh.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              skillforge: new Set(resultSets.skillforge.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+            },
             registry: 'multi-source',
           }); return true; }
         }
@@ -458,31 +848,152 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           { send(502, { ok: false, error: e.message, translations: {} }); return true; }
         }
       }
+      // GET /api/skills/repo-readme — 拉取 Skill 主页 README（GitHub 优先，SkillForge 详情 readme 兜底；不自动翻译）
+      if (path === '/api/skills/repo-readme') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const sp = new URL('http://localhost' + url).searchParams;
+        const source = (sp.get('source') || '').trim();
+        const sfId = sanitizeSkillSlug(sp.get('sfId') || '');
+        const githubUrl = (sp.get('githubUrl') || '').trim();
+        const cacheKey = `${source}|${sfId}|${githubUrl}`.toLowerCase();
+        const hit = __repoReadmeCache.get(cacheKey);
+        if (hit && (Date.now() - hit.ts) < 10 * 60 * 1000) { send(200, hit.value); return true; }
+        const { repo, sfDetail } = await resolveSkillRepo(source, sfId, githubUrl);
+        let content = '', htmlUrl = '', mdSource = '';
+        if (repo) {
+          const gh = await fetchGithubReadme(repo);
+          if (gh) { content = gh.content; htmlUrl = gh.htmlUrl; mdSource = 'github'; }
+        }
+        if (!content && sfDetail && typeof sfDetail.readme === 'string' && sfDetail.readme.trim()) {
+          content = sfDetail.readme;
+          htmlUrl = `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfId)}`;
+          mdSource = 'skillforge';
+        }
+        const payload = content
+          ? { ok: true, repo: repo || '', content, htmlUrl: htmlUrl || (repo ? `https://github.com/${repo}` : ''), source: mdSource }
+          : { ok: false, repo: repo || '', error: '未找到公开 README', content: '', htmlUrl: repo ? `https://github.com/${repo}` : '' };
+        if (content) __repoReadmeCache.set(cacheKey, { ts: Date.now(), value: payload });
+        { send(200, payload); return true; }
+      }
+      // GET /api/skills/repo-updates — 拉取 Skill 仓库更新页（Releases + 最近 Commits；SkillForge 无 GitHub 时返版本元信息）
+      if (path === '/api/skills/repo-updates') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const sp = new URL('http://localhost' + url).searchParams;
+        const source = (sp.get('source') || '').trim();
+        const sfId = sanitizeSkillSlug(sp.get('sfId') || '');
+        const githubUrl = (sp.get('githubUrl') || '').trim();
+        const cacheKey = `${source}|${sfId}|${githubUrl}`.toLowerCase();
+        const hit = __repoUpdatesCache.get(cacheKey);
+        if (hit && (Date.now() - hit.ts) < 5 * 60 * 1000) { send(200, hit.value); return true; }
+        const { repo, sfDetail } = await resolveSkillRepo(source, sfId, githubUrl);
+        let updates = { releases: [], commits: [], updatedAt: '' };
+        if (repo) updates = await fetchGithubUpdates(repo);
+        const sfMeta = sfDetail ? {
+          version: String(sfDetail.version || ''),
+          createdAt: String(sfDetail.createdAt || ''),
+          updatedAt: String(sfDetail.updatedAt || ''),
+          installCount: Number(sfDetail.installCount || 0) || 0,
+          rating: Number(sfDetail.rating || 0) || 0,
+          ratingCount: Number(sfDetail.ratingCount || 0) || 0,
+          githubUrl: String(sfDetail.githubUrl || ''),
+        } : null;
+        const payload = {
+          ok: true,
+          repo: repo || '',
+          releases: updates.releases || [],
+          commits: updates.commits || [],
+          updatedAt: updates.updatedAt || '',
+          sfMeta,
+          skillforgeUrl: sfId ? `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfId)}` : '',
+        };
+        __repoUpdatesCache.set(cacheKey, { ts: Date.now(), value: payload });
+        { send(200, payload); return true; }
+      }
+      // POST /api/skills/translate-md — 用户主动点击时才调用所选外接模型翻译 README（绝不内置预翻译）
+      if (path === '/api/skills/translate-md') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        if (!router) { send(503, { error: 'router not injected' }); return true; }
+        const body = await readBody(req);
+        const text = String(body?.text || '').trim();
+        if (!text) { send(400, { ok: false, error: 'text required' }); return true; }
+        const bodyModel = String(body?.model || '').trim();
+        let bodyProvider = String(body?.provider || '').trim();
+        if ((!bodyProvider || bodyProvider === 'local-gateway') && !bodyModel) {
+          bodyProvider = getActiveExternalProviderId() || bodyProvider || 'local-gateway';
+        }
+        const targetLang = String(body?.targetLang || 'zh').trim().toLowerCase();
+        const LANG_NAMES = { zh: 'Simplified Chinese', en: 'English', ja: 'Japanese', ko: 'Korean' };
+        const targetLangName = LANG_NAMES[targetLang] || 'Simplified Chinese';
+        const src = text.slice(0, 14000);
+        const chunks = [];
+        for (let i = 0; i < src.length; i += 3500) chunks.push(src.slice(i, i + 3500));
+        if (chunks.length > 4) chunks.length = 4;
+        const outs = [];
+        try {
+          for (const chunk of chunks) {
+            const prompt = `Translate the following Markdown document into ${targetLangName}. Keep Markdown structure (headings, lists, tables, links, code blocks and inline code) intact; do not translate code, commands, URLs or file paths. Output only the translated Markdown, no preface or explanation.\n\n${chunk}`;
+            const genRes = await router.callTool('so_worker_generate', {
+              prompt,
+              provider: bodyProvider,
+              ...(bodyModel ? { model: bodyModel } : {}),
+              maxTokens: 4096,
+              temperature: 0.15,
+            });
+            const rawTxt = genRes?.result?.content?.[0]?.text || '';
+            let parsedTxt = rawTxt;
+            try { const j = JSON.parse(rawTxt); parsedTxt = j.text || j.output || j.content || rawTxt; } catch {}
+            outs.push(String(parsedTxt || '').trim());
+          }
+          const translation = outs.filter(Boolean).join('\n\n');
+          if (!translation) { send(502, { ok: false, error: '模型未返回有效译文', translation: '' }); return true; }
+          { send(200, { ok: true, translation, chunks: chunks.length, truncated: text.length > src.length }); return true; }
+        } catch (e) {
+          { send(502, { ok: false, error: e.message || String(e), translation: '' }); return true; }
+        }
+      }
       // POST /api/skills/install — 拉取 SKILL.md 并安装到项目(.agy/skills/)或全局(~/.gemini/antigravity/skills/)，或生成会话注入指令
       if (path === '/api/skills/install') {
         if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
         const body = await readBody(req);
         const slug = sanitizeSkillSlug(body?.slug || body?.name);
-        const source = String(body?.source || 'vercel-labs/skills').trim();
+        const rawSource = String(body?.source || '').trim();
+        const sfId = sanitizeSkillSlug(body?.sfId || '');
+        const isSkillForge = rawSource === 'skillforge' || (!rawSource && !!sfId);
+        const source = rawSource || (sfId ? 'skillforge' : 'vercel-labs/skills');
         const scope = body?.scope === 'global' ? 'global' : 'project';
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
         if (!slug) { send(400, { ok: false, error: 'skill slug required' }); return true; }
 
-        // 尝试从 GitHub raw 或 agenticskills.io 拉取真实 SKILL.md
-        const repoPart = source.includes('/') ? source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '') : 'vercel-labs/skills';
-        const candidates = [
-          `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
-          `https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/skills/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
-          `https://agenticskills.io/skills/${slug}/SKILL.md`,
-        ];
+        // 候选 SKILL.md 来源：SkillForge（skills.yangsir.net）优先；GitHub 仓库按 source 解析；最后兜底内置镜像
+        const normRepo = source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+        const repoPart = /^[\w.-]+\/[\w.-]+$/.test(normRepo) ? normRepo : '';
+        const sfCandidateId = sfId || slug;
+        const candidates = [];
+        if (rawSource !== 'local') {
+          if (isSkillForge || sfId) {
+            candidates.push(`${SKILLFORGE_BASE}/api/skill/${encodeURIComponent(sfCandidateId)}/markdown`);
+          }
+          if (repoPart) {
+            candidates.push(
+              `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
+              `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
+              `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
+            );
+          }
+          if (!isSkillForge) {
+            candidates.push(
+              `https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/skills/${slug}/SKILL.md`,
+              `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
+              `https://agenticskills.io/skills/${slug}/SKILL.md`,
+              `${SKILLFORGE_BASE}/api/skill/${encodeURIComponent(sfCandidateId)}/markdown`,
+            );
+          }
+        }
         let skillMd = null;
         let fetchedFrom = null;
         for (const u of candidates) {
           try {
-            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/1.9' } });
+            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/2.2' } });
             if (resp.ok) {
               const txt = await resp.text();
               if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) {
@@ -504,10 +1015,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               ? join(homeDir, '.gemini', 'antigravity', 'skills', slug)
               : join(targetCwd, '.agy', 'skills', slug));
 
+        const sourceLabel = isSkillForge ? 'SkillForge' : (repoPart || source);
+        const cliCommand = repoPart
+          ? `npx skills add https://github.com/${repoPart} --skill ${slug}`
+          : (isSkillForge ? `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfCandidateId)}` : `npx skills add ${source} --skill ${slug}`);
         if (body?.mode === 'session-inject') {
           // 直接注入当前会话避坑/技能规则，无需写磁盘目录
           if (bus && typeof bus.addRule === 'function') {
-            const snippet = skillMd ? skillMd.slice(0, 600) : `启用 Agent Skill [${slug}] (${repoPart})，遵循其标准工作流规范执行任务。`;
+            const snippet = skillMd ? skillMd.slice(0, 600) : `启用 Agent Skill [${slug}] (${sourceLabel})，遵循其标准工作流规范执行任务。`;
             bus.addRule({
               id: `skill-${slug}`,
               scope: ['*'],
@@ -521,7 +1036,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         // 落盘安装 SKILL.md 或 .agent/workflows/<slug>.md
         mkdirSync(baseSkillDir, { recursive: true });
         const targetFile = isWorkflow ? join(baseSkillDir, `${slug}.md`) : join(baseSkillDir, 'SKILL.md');
-        const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${repoPart} via HaGemi Crew\n---\n\n# ${slug}\n\nInstalled via \`npx skills add https://github.com/${repoPart} --skill ${slug}\`.\n`;
+        const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${sourceLabel} via HaGemi Crew\n---\n\n# ${slug}\n\nInstalled via \`${cliCommand}\`.\n`;
         writeFileSync(targetFile, finalContent, 'utf8');
         { send(200, {
           ok: true,
@@ -530,7 +1045,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           eco: isWorkflow ? 'workflows' : 'skills',
           installedPath: targetFile,
           fetchedFrom: fetchedFrom || 'generated-stub',
-          cliCommand: `npx skills add https://github.com/${repoPart} --skill ${slug}`,
+          cliCommand,
         }); return true; }
       }
       // GET /api/skills/repo-meta?source=owner/repo — 获取项目详情统计（Stars/Forks/Updated/License/Author/CLI）
@@ -660,18 +1175,35 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const sp = new URL('http://localhost' + url).searchParams;
         const slug = (sp.get('slug') || '').trim();
-        const source = (sp.get('source') || 'vercel-labs/skills').trim();
-        const repoPart = source.includes('/') ? source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '') : 'vercel-labs/skills';
-        const candidates = [
-          `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/main/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
-          `https://raw.githubusercontent.com/${repoPart}/master/SKILL.md`,
-        ];
+        const source = (sp.get('source') || '').trim();
+        const sfId = sanitizeSkillSlug(sp.get('sfId') || '');
+        const isSkillForge = source === 'skillforge' || (!source && !!sfId);
+        if (isSkillForge || sfId) {
+          const id = sfId || sanitizeSkillSlug(slug);
+          const md = await fetchSkillForgeMarkdown(id);
+          if (md) { send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(id)}`, content: md }); return true; }
+        }
+        const normRepo = source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+        const repoPart = /^[\w.-]+\/[\w.-]+$/.test(normRepo) ? normRepo : '';
+        const candidates = [];
+        if (repoPart) {
+          candidates.push(
+            `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
+            `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,
+            `https://raw.githubusercontent.com/${repoPart}/main/SKILL.md`,
+            `https://raw.githubusercontent.com/${repoPart}/master/skills/${slug}/SKILL.md`,
+            `https://raw.githubusercontent.com/${repoPart}/master/SKILL.md`,
+          );
+        }
+        if (!isSkillForge && slug) {
+          candidates.push(
+            `https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/skills/${slug}/SKILL.md`,
+            `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
+          );
+        }
         for (const u of candidates) {
           try {
-            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/2.0' } });
+            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/2.2' } });
             if (resp.ok) {
               const txt = await resp.text();
               if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) {
@@ -679,6 +1211,10 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               }
             }
           } catch {}
+        }
+        if (!isSkillForge && slug && !sfId) {
+          const md = await fetchSkillForgeMarkdown(sanitizeSkillSlug(slug));
+          if (md) { send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(slug)}`, content: md }); return true; }
         }
         { send(404, { ok: false, error: '未找到公开 SKILL.md 文件' }); return true; }
       }

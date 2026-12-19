@@ -3,6 +3,17 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 
+const NATIVE_MODEL_CAPACITY = 651;
+function hashModelName(value) {
+  let result = 5381;
+  for (let i = 0; i < value.length; i++) result = ((result << 5) + result + value.charCodeAt(i)) | 0;
+  return Math.abs(result);
+}
+function legacyModelSlotIndex(model) {
+  const key = String(model.displayName || model.name || "custom-model").toLowerCase();
+  return 400 + (hashModelName(key) % 200);
+}
+
 export const ORBIT_PRESETS = [
   {
     preset: "deepseek",
@@ -607,6 +618,7 @@ export class OrbitStore {
   saveCustomModelsRaw(obj) {
     const models = Array.isArray(obj?.models) ? obj.models : [];
     atomicWriteJson(this.customModelsPath, { models });
+    this.syncNativeIdentities();
   }
 
   readIdentitiesMap() {
@@ -614,7 +626,106 @@ export class OrbitStore {
     return (raw && typeof raw.assignments === "object" && raw.assignments) ? raw.assignments : {};
   }
 
+  syncNativeIdentities() {
+    const dir = path.dirname(this.customModelsPath);
+    const filename = this.identitiesPath;
+    const lockfile = path.join(dir, "custom_model_identities.lock");
+    let lockFd = null;
+    let owner = "";
+    try {
+      ensureDir(dir);
+      owner = JSON.stringify({ pid: process.pid, token: crypto.randomUUID() });
+      try {
+        lockFd = fs.openSync(lockfile, "wx", 0o600);
+      } catch (e) {
+        if (e && e.code === "EEXIST") return { ok: false, reason: "locked" };
+        throw e;
+      }
+      fs.writeFileSync(lockFd, owner);
+      const customRaw = readJsonSafe(this.customModelsPath, null);
+      if (!customRaw || !Array.isArray(customRaw.models)) return { ok: false, reason: "custom-models-unreadable" };
+      const list = customRaw.models;
+      const raw = readJsonSafe(filename, null);
+      if (!raw) return { ok: false, reason: "no-identities-file" };
+      if (raw.version !== 1 || !raw.assignments || typeof raw.assignments !== "object" || Array.isArray(raw.assignments) || !Array.isArray(raw.reserved)) {
+        return { ok: false, reason: "unsupported-identities-version" };
+      }
+      const state = { version: 1, assignments: { ...raw.assignments }, reserved: [...raw.reserved] };
+      const before = JSON.stringify(state);
+      const validSlot = (v) => Number.isInteger(v) && v >= 0 && v < NATIVE_MODEL_CAPACITY;
+      const rawEntries = Object.entries(state.assignments);
+      if (rawEntries.some(([k, v]) => !k || !validSlot(v)) || state.reserved.some((v) => !validSlot(v))) {
+        return { ok: false, reason: "invalid-identities-state" };
+      }
+      const reserved = new Set(state.reserved);
+      const assignments = new Map(rawEntries);
+      for (const [name, index] of assignments) if (reserved.has(index)) assignments.delete(name);
+      if (new Set(assignments.values()).size !== assignments.size) {
+        return { ok: false, reason: "duplicate-assignments" };
+      }
+      const used = new Set([...reserved, ...assignments.values()]);
+      const unique = new Map();
+      for (const m of list) {
+        if (m && typeof m.name === "string" && m.name) unique.set(m.name, m);
+      }
+      if (unique.size !== list.length) return { ok: false, reason: "duplicate-model-names" };
+      const ordered = [...unique.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      const legacyCounts = new Map();
+      for (const model of ordered) {
+        const legacy = legacyModelSlotIndex(model);
+        legacyCounts.set(legacy, (legacyCounts.get(legacy) || 0) + 1);
+      }
+      for (const model of ordered) {
+        if (assignments.has(model.name)) continue;
+        const legacy = legacyModelSlotIndex(model);
+        if (legacyCounts.get(legacy) === 1 && !used.has(legacy)) {
+          assignments.set(model.name, legacy);
+          used.add(legacy);
+        }
+      }
+      const activeNames = new Set(unique.keys());
+      let pending = 0;
+      for (const model of ordered) if (!assignments.has(model.name)) pending++;
+      let available = NATIVE_MODEL_CAPACITY - used.size;
+      let reclaimed = 0;
+      if (pending > available) {
+        for (const [name, index] of [...assignments]) {
+          if (pending <= available) break;
+          if (activeNames.has(name)) continue;
+          assignments.delete(name);
+          used.delete(index);
+          available++;
+          reclaimed++;
+        }
+      }
+      for (const model of ordered) {
+        if (assignments.has(model.name)) continue;
+        const start = hashModelName(model.name) % NATIVE_MODEL_CAPACITY;
+        for (let offset = 0; offset < NATIVE_MODEL_CAPACITY; offset++) {
+          const index = (start + offset) % NATIVE_MODEL_CAPACITY;
+          if (used.has(index)) continue;
+          assignments.set(model.name, index);
+          used.add(index);
+          break;
+        }
+      }
+      state.assignments = Object.fromEntries(assignments);
+      state.reserved = [...reserved].sort((a, b) => a - b);
+      if (JSON.stringify(state) !== before) atomicWriteJson(filename, state);
+      const missing = ordered.filter((m) => !assignments.has(m.name)).map((m) => m.name);
+      return { ok: true, total: ordered.length, allocated: ordered.length - missing.length, missing, reclaimed };
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    } finally {
+      if (lockFd !== null) {
+        try { fs.closeSync(lockFd); } catch {}
+        try { if (fs.readFileSync(lockfile, "utf8") === owner) fs.unlinkSync(lockfile); } catch {}
+      }
+    }
+  }
+
   listNativeModels() {
+    this.syncNativeIdentities();
     const { models } = this.readCustomModelsRaw();
     const assignments = this.readIdentitiesMap();
     const groups = new Map();
@@ -637,10 +748,14 @@ export class OrbitStore {
           hasApiKey: Boolean(apiKey && String(apiKey).trim()),
           apiKeyMasked: maskApiKey(apiKey),
           efforts: effort && VALID_NATIVE_EFFORTS.includes(effort) ? [effort] : [],
-          slots: slot !== undefined ? [`M${slot}`] : []
+          slots: slot !== undefined ? [`M${slot}`] : [],
+          entryCount: 1,
+          slotCount: slot !== undefined ? 1 : 0
         });
       } else {
         const g = groups.get(baseName);
+        g.entryCount += 1;
+        if (slot !== undefined) g.slotCount += 1;
         if (m.enabled !== false) g.enabled = true;
         if (effort && VALID_NATIVE_EFFORTS.includes(effort) && !g.efforts.includes(effort)) {
           g.efforts.push(effort);
@@ -654,6 +769,8 @@ export class OrbitStore {
     return Array.from(groups.values()).map((g) => ({
       ...g,
       efforts: VALID_NATIVE_EFFORTS.filter((e) => g.efforts.includes(e)),
+      nativePickerAvailable: g.slotCount > 0,
+      nativeMissingEntries: Math.max(0, g.entryCount - g.slotCount),
       placeholderSlot: g.slots.length > 0 ? g.slots.join(", ") : "待分配"
     }));
   }
@@ -860,12 +977,18 @@ export class OrbitStore {
         failed.push({ model: trimmed, error: String(err?.message || err) });
       }
     }
+    const models = this.listNativeModels();
+    const mountedBaseNames = new Set(mounted.map((ext) => this._buildNativeModelName(prov?.id || providerId, ext)));
+    const hidden = models
+      .filter((g) => mountedBaseNames.has(g.name) && (g.nativePickerAvailable === false || g.nativeMissingEntries > 0))
+      .map((g) => g.name);
     return {
       mountedCount,
       mounted,
       failed,
       partial: failed.length > 0,
-      models: this.listNativeModels()
+      hidden,
+      models
     };
   }
 
@@ -1092,6 +1215,7 @@ export class OrbitStore {
   }
 
   async refreshAntigravityModels() {
+    this.syncNativeIdentities();
     const daemonDir = path.join(this.antigravityDir, "daemon");
     if (!fs.existsSync(daemonDir)) return { refreshed: false, reason: "no daemon dir" };
     let files = [];

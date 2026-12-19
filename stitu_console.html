@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>哈基米工程队 · HaGemi Crew</title>
   <link rel="stylesheet" href="/assets/console.css">
-<link rel="stylesheet" href="/assets/chatroom.css" />
+<link rel="stylesheet" href="/assets/chatroom.css?v=20261219b" />
 <link rel="stylesheet" href="/assets/visuals.css" />
 </head>
 <body>
@@ -379,13 +379,11 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn ghost" id="btn-orch-master-toggle" title="一键开启或暂停外部模型调度总开关">调度总开关：检测中…</button>
-          <select class="inp" id="sel-orch-reinforce-mode" style="width:auto;min-width:170px;font-weight:600" title="选择协作派单提醒强度：0 关闭 / 1 智能按需 / 2 每轮强制 / 3 双轨交叉 / 4 无敌约束 / 5 极核零耗">
-            <option value="off" title="0 · 协作关闭：不注入任何协作提醒，全由主会话自行决定（仍可通过调度总开关彻底禁止派单）">○ 0 · 协作关闭</option>
-            <option value="smart" title="1 · 智能按需（默认）：跳过闲聊与短确认，仅在多文件、重构、排错、审计等复杂任务时提醒派单">● 1 · 智能按需</option>
-            <option value="always" title="2 · 每轮强制：除斜杠命令外每轮强制注入，要求至少拆出一步交给外部模型执行">● 2 · 每轮强制</option>
-            <option value="dual" title="3 · 双轨交叉：外派执行后，强制再派另一路异构模型或哈基米专家独立交叉审计">● 3 · 双轨交叉</option>
-            <option value="invincible" title="4 · 无敌约束：禁止主脑包办重活——先由哈基米定方案，全量派工执行，主会话仅做调度与验收">⚡ 4 · 无敌约束</option>
-            <option value="supreme" title="5 · 极核零耗：极致省流铁律——禁止主脑直接改文件与通读多文件，全部外派并由异构初审，主脑仅负责统筹拍板">🔥 5 · 极核零耗</option>
+          <select class="inp" id="sel-orch-reinforce-mode" style="width:auto;min-width:168px;font-weight:600" title="选择四档协作强度：0 关闭 / 1 智能按需 / 2 强力协作 / 3 极核零耗">
+            <option value="off" title="0 · 协作关闭：不注入任何协作提醒，全由主会话自行决定">○ 0 · 协作关闭</option>
+            <option value="smart" title="1 · 智能按需（默认）：跳过闲聊与短确认，仅多文件/重构/排错/审计时提醒外派">● 1 · 智能按需</option>
+            <option value="collab" title="2 · 强力协作：主脑定方案与抽查验收，编码/多文件扫描全外派并做异构交叉审计">⚡ 2 · 强力协作</option>
+            <option value="supreme" title="3 · 极核零耗：主脑专注定案、派单与对抗性终审；零手写零通读，体力活全外派闭环+硬压缩回传">🔥 3 · 极核零耗</option>
           </select>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--border);background:var(--brand-soft, rgba(129,140,248,0.12));cursor:pointer;white-space:nowrap" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束"><input type="checkbox" id="orch-auto-match-toggle" style="margin:0;accent-color:var(--indigo,#818cf8)" /> 派单自动装配哈基米与 Skill 约束</label>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
@@ -526,24 +524,6 @@
             <button class="btn primary" id="btn-orch-auto-assign-roles" title="根据已启用渠道的可用模型与测速延迟，自动为各角色分配主力模型与跨渠道容灾备用链">⚡ 一键智能分配模型</button>
             <button class="btn ghost" id="btn-orch-reset-all-breakers">重置全部熔断</button>
             <button class="btn ghost" id="btn-refresh-routing">刷新</button>
-          </div>
-        </div>
-        <div id="orch-auto-assign-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998;align-items:center;justify-content:center">
-          <div style="background:var(--card-bg,#1e2128);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:min(520px,92vw);max-height:84vh;overflow:auto">
-            <div style="font-size:14px;font-weight:600;margin-bottom:4px">⚡ 一键智能分配模型</div>
-            <div class="dim" style="font-size:12px;margin-bottom:10px">只对勾选的已启用渠道实测连通，再按角色分层分配主力与跨渠道容灾链</div>
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:10px;cursor:pointer">
-              <input type="checkbox" id="orch-aa-select-all" checked /> 全选 / 全不选
-            </label>
-            <div id="orch-aa-provider-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px"></div>
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:14px;cursor:pointer">
-              <input type="checkbox" id="orch-aa-force-probe" checked /> 分配前强制重新实测（忽略缓存）
-            </label>
-            <div id="orch-aa-status" class="dim" style="display:none;font-size:12px;margin-bottom:10px;padding:7px 10px;border:1px solid var(--border);border-radius:8px"></div>
-            <div style="display:flex;gap:8px;justify-content:flex-end">
-              <button class="btn ghost" id="btn-orch-aa-cancel">取消</button>
-              <button class="btn primary" id="btn-orch-aa-confirm">测通并分配</button>
-            </div>
           </div>
         </div>
         <div class="grid-3" id="orch-roles-cards-grid" style="margin-bottom:14px"></div>
@@ -740,15 +720,7 @@
             <button class="btn primary" id="btn-search">搜索</button>
             <button class="btn ghost" id="btn-load-all-experts">加载全部 442 位</button>
           </div>
-          <div class="division-pills">
-            <button class="btn ghost" data-quick-div="">全部哈基米</button>
-            <button class="btn ghost" data-quick-div="engineering">工程开发</button>
-            <button class="btn ghost" data-quick-div="design">设计体验</button>
-            <button class="btn ghost" data-quick-div="product">产品规划</button>
-            <button class="btn ghost" data-quick-div="testing">测试与审计</button>
-            <button class="btn ghost" data-quick-div="marketing">增长运营</button>
-            <button class="btn ghost" data-quick-div="specialized">专项顾问</button>
-          </div>
+          <div class="division-pills" id="expert-division-pills"></div>
           <div class="expert-scroll-viewport" id="expert-scroll-box">
             <div class="expert-grid" id="expert-results"></div>
             <div style="text-align:center;margin-top:12px" id="expert-more-wrap">
@@ -892,8 +864,9 @@
     <div class="container">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
         <div>
-          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Agent Skills 生态市场 <span class="tag ice">多源聚合</span></div>
-          <div class="muted">支持多分类浏览与模型辅助中文搜索/卡片翻译，一键注入当前会话、写入项目或安装到全局</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Agent Skills 生态市场 <span class="tag ice">三源聚合</span></div>
+          <div class="muted">聚合 Antigravity Catalog / skills.sh / SkillForge 三源并去重，支持领域分类、质量评级与中英双语简介，一键注入当前会话、写入项目或安装到全局</div>
+          <div id="skills-source-summary" class="dim" style="font-size:11.5px;margin-top:3px">三源聚合：Antigravity Catalog · skills.sh · SkillForge (skills.yangsir.net)</div>
         </div>
         <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
           <button class="btn ghost" id="btn-translate-skills">翻译成中文</button>
@@ -931,6 +904,9 @@
               <button class="view-tab" data-eco="tools">Tools</button>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <select class="inp" id="skill-domain-filter" style="width:150px;padding:4px 8px;font-size:12px" title="按 SkillForge 领域分类筛选（仅 Skills 生态生效）">
+                <option value="">全部领域 (SkillForge)</option>
+              </select>
               <select class="inp" id="skill-tier-filter" style="width:128px;padding:4px 8px;font-size:12px" title="按质量评级筛选">
                 <option value="">全部评级</option>
                 <option value="S">S级 · 精选推荐</option>
@@ -947,7 +923,7 @@
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input type="text" id="skill-q" placeholder="支持直接输入中文或英文搜索（如：前端性能优化、代码安全审计、自动化测试、nextjs）…" style="flex:1;min-width:240px" />
+            <input type="text" id="skill-q" placeholder="三源聚合搜索（Antigravity Catalog · skills.sh · SkillForge），支持中文或英文（如：前端性能优化、代码安全审计、nextjs）…" style="flex:1;min-width:240px" />
             <button class="btn primary" id="btn-skill-search">搜索技能</button>
           </div>
 
@@ -1126,6 +1102,8 @@
           </div>
         </div>
         <div class="muted" style="font-size:12px">拦截「未真实执行却报通过」的假绿结果：命中时在此告警，可在确认后单次放行并留痕。</div>
+        <div id="ac-fake-green-stats" class="dim" style="font-size:11.5px;margin-top:6px">今日拦截 - · 告警 - · 单次放行 -</div>
+        <div id="ac-fake-green-list" style="margin-top:8px;max-height:132px;overflow-y:auto"></div>
         <div id="ac-fake-green-warn" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-soft, rgba(245,158,11,0.12));align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--warn-txt, #fbbf24)"><b>⚠ 假绿守卫已命中：检测到疑似假通过</b> <span id="ac-fake-green-reason" class="muted" style="font-size:11.5px"></span></div>
           <button class="btn primary" id="btn-fg-allow-once" title="确认后单次放行本次假绿拦截并记录留痕">单次放行</button>
@@ -1398,11 +1376,14 @@
           <b style="font-size:15.5px" id="sm-name">Skill 详情</b>
           <span class="tag" id="sm-tier" style="display:none">-</span>
           <span class="tag warn" id="sm-stars" style="display:none">★ -</span>
+          <span class="tag ok" id="sm-rating" style="display:none">★ -</span>
+          <span class="tag violet" id="sm-domain" style="display:none">-</span>
           <span class="tag ice" id="sm-installs" style="display:none">↓ -</span>
         </div>
         <div class="agent-slug" id="sm-source" style="margin-top:2px">-</div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center">
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+        <button class="btn ghost" id="sm-btn-copy-repo" title="一键复制项目地址（GitHub 仓库或 SkillForge 详情页）">📋 复制项目地址</button>
         <button class="btn ghost" id="sm-btn-fav" title="收藏此 Skill">♡ 收藏</button>
         <a class="btn ghost" id="sm-gh-link" href="#" target="_blank" rel="noopener" style="text-decoration:none">GitHub ↗</a>
         <button class="btn ghost" id="btn-close-skill-modal">✕</button>
@@ -1429,9 +1410,35 @@
       </div>
       <div id="sm-desc-zh" style="font-size:13px;line-height:1.6;color:var(--txt);padding:8px 10px;border-radius:8px;background:var(--input-bg);border:1px solid var(--border)">-</div>
     </div>
-    <div>
-      <div class="dim" style="font-size:11.5px;font-weight:600;margin-bottom:4px">English Description</div>
-      <div id="sm-desc-en" style="font-size:12px;line-height:1.55;color:var(--sub);padding:8px 10px;border-radius:8px;background:var(--input-bg);border:1px solid var(--border)">-</div>
+    <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap">
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <span class="dim" style="font-size:11.5px;font-weight:600">English Description</span>
+        </div>
+        <div id="sm-desc-en" style="font-size:12px;line-height:1.55;color:var(--sub);padding:8px 10px;border-radius:8px;background:var(--input-bg);border:1px solid var(--border)">-</div>
+      </div>
+    </div>
+    <div class="sm-section">
+      <div class="sm-section-head">
+        <span class="dim" style="font-size:11.5px;font-weight:600">主页 README</span>
+        <div class="sm-section-actions">
+          <a class="btn ghost" id="sm-readme-link" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;padding:2px 8px;font-size:11px">打开原页 ↗</a>
+          <button class="btn ghost" id="sm-btn-toggle-readme" style="display:none;padding:2px 8px;font-size:11px">查看原文</button>
+          <button class="btn ghost" id="sm-btn-translate-readme" style="padding:2px 8px;font-size:11px" title="不内置预翻译；仅在点击时调用上方所选模型翻译 README">🤖 用模型翻译 README</button>
+          <button class="btn ghost" id="sm-btn-load-readme" style="padding:2px 8px;font-size:11px">刷新 README</button>
+        </div>
+      </div>
+      <div class="sm-md-view" id="sm-readme-view"><div class="muted" style="padding:10px">打开时自动加载主页 README（不自动翻译，需要时再点模型翻译）</div></div>
+    </div>
+    <div class="sm-section">
+      <div class="sm-section-head">
+        <span class="dim" style="font-size:11.5px;font-weight:600">更新页（Releases / 最近提交）</span>
+        <div class="sm-section-actions">
+          <a class="btn ghost" id="sm-releases-link" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none;padding:2px 8px;font-size:11px">查看全部 ↗</a>
+          <button class="btn ghost" id="sm-btn-load-updates" style="padding:2px 8px;font-size:11px">刷新更新</button>
+        </div>
+      </div>
+      <div class="sm-updates-view" id="sm-updates-view"><div class="muted" style="padding:10px">打开时自动加载 Releases 与最近提交</div></div>
     </div>
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -1590,10 +1597,33 @@
 <div class="toast-box" id="toast"></div>
 <button class="btn primary" id="btn-skills-back-top" type="button" title="一键回到页面顶部" style="position:fixed;right:26px;bottom:26px;z-index:1150;display:none;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.35)">↑ 回到顶部</button>
 
+<!-- ===== 一键智能分配模型弹窗（挂在 body 级，避免被 .panel 的 backdrop-filter 劫持 fixed 定位导致弹窗偏移且底部不可见） ===== -->
+<div id="orch-auto-assign-overlay" role="dialog" aria-modal="true" aria-labelledby="orch-aa-title" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10050;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
+  <div style="background:var(--card-bg,#1e2128);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:min(520px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.5);box-sizing:border-box">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex:none">
+      <div id="orch-aa-title" style="font-size:14px;font-weight:600">⚡ 一键智能分配模型</div>
+      <button class="btn ghost" id="btn-orch-aa-close" type="button" title="关闭" style="padding:2px 8px;font-size:12px;line-height:1.4">✕</button>
+    </div>
+    <div class="dim" style="font-size:12px;margin-bottom:10px;flex:none">只对勾选的已启用渠道实测连通，再按角色分层分配主力与跨渠道容灾链</div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:8px;cursor:pointer;flex:none">
+      <input type="checkbox" id="orch-aa-select-all" checked /> 全选 / 全不选
+    </label>
+    <div id="orch-aa-provider-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:2px"></div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px;cursor:pointer;flex:none">
+      <input type="checkbox" id="orch-aa-force-probe" checked /> 分配前强制重新实测（忽略缓存）
+    </label>
+    <div id="orch-aa-status" class="dim" style="display:none;font-size:12px;margin-bottom:10px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;flex:none"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex:none">
+      <button class="btn ghost" id="btn-orch-aa-cancel" type="button">取消</button>
+      <button class="btn primary" id="btn-orch-aa-confirm" type="button">测通并分配</button>
+    </div>
+  </div>
+</div>
+
 <script src="/assets/modules/app-core.js"></script>
 <script src="/assets/modules/lang-detect.js"></script>
 <script src="/assets/modules/i18n.js"></script>
-<script src="/assets/modules/models-ledger.js"></script>
+<script src="/assets/modules/models-ledger.js?v=20261219b"></script>
 <script src="/assets/modules/experts.js"></script>
 <script src="/assets/modules/cockpit.js"></script>
 <script src="/assets/modules/skills.js"></script>
@@ -1602,8 +1632,10 @@
 <script src="/assets/modules/roi-viz.js"></script>
 <script src="/assets/modules/pipeline-ui.js"></script>
 <script src="/assets/modules/chatroom-visuals.js"></script>
+<script src="/assets/modules/chatroom-bridge.js"></script>
+<script src="/assets/modules/chatroom-theater.js"></script>
 
-<script src="/assets/chatroom.js"></script>
+<script src="/assets/chatroom.js?v=20261219b"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--panel,#10151f);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">
@@ -1677,8 +1709,8 @@
           </div>
 
           <div class="guide-card" style="grid-column: 1 / -1;">
-            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">六档协作强度：从智能按需到极核零耗</b></div>
-            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 每轮强制</b>（每轮至少拆一步外派执行）→ <b>3 · 双轨交叉</b>（外派执行后再派异构模型或哈基米交叉审计）→ <b>4 · 无敌约束</b>（禁止主脑包办重活，全量外派并仅由主会话验收）→ <b>5 · 极核零耗</b>（禁止主脑直接改文件与通读多文件，先外派异构初审再由主脑统筹拍板）。</div>
+            <div style="display:flex;align-items:center;gap:10px"><span class="guide-num">07</span><b style="font-size:13.5px">四档协作强度：从智能按需到极核零耗</b></div>
+            <div class="muted">在「模型与协作」顶部下拉框可随时切换 PreInvocation 自动派单强度：<b>0 · 协作关闭</b>（全由主脑决定）→ <b>1 · 智能按需</b>（仅复杂任务提示，默认）→ <b>2 · 强力协作</b>（主脑定案抽查，编码、多文件扫描与异构审计全外派）→ <b>3 · 极核零耗</b>（主脑专注定案派单与对抗性终审；零手写零通读，外派闭环 + ≤20 行硬压缩回传）。</div>
             <div><button class="btn ghost" onclick="switchPerspective('models')">前往切换协作强度 →</button></div>
           </div>
 

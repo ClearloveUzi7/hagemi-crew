@@ -23,5 +23,12 @@
   "autoConfirmMode": "all",
   "autoConfirmTools": "manage_task\nsearch_web\nupdate_focus\nupdate_steps\ninvoke_subagent\nsend_message\nschedule",
   "autoConfirmProjects": [],
-  "autoConfirmSessions": []
+  "autoConfirmSessions": [],
+  "fakeGreenAllowOnce": false,
+  "resumeAfterCompact": {
+    "enabled": true,
+    "dryRun": true,
+    "mode": "notify",
+    "scope": "loop-only"
+  }
 }

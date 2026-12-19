@@ -100,6 +100,26 @@ const DOMAIN_LABELS = {
 };
 function domainLabel(src) { return DOMAIN_LABELS[src] || src; }
 
+/* ===== 22 领域真源分类（与上游 agy-agency-agents lib/catalog.mjs DIVISION_ZH / DIVISION_EN 完全一致） ===== */
+const MATRIX_22_LABELS = {
+  engineering: '工程', design: '设计', security: '安全', product: '产品',
+  testing: '测试', marketing: '营销', finance: '财务', legal: '法务',
+  hr: '人力', research: '研究', academic: '学术', company: '公司运营',
+  'game-development': '游戏开发', gis: '地理信息', healthcare: '医疗健康', 'paid-media': '付费媒体',
+  'project-management': '项目管理', sales: '销售', 'spatial-computing': '空间计算', specialized: '垂直专项',
+  'supply-chain': '供应链', support: '客户支持'
+};
+const MATRIX_22_LABELS_EN = {
+  engineering: 'Engineering', design: 'Design', security: 'Security', product: 'Product',
+  testing: 'Testing', marketing: 'Marketing', finance: 'Finance', legal: 'Legal',
+  hr: 'People', research: 'Research', academic: 'Academia', company: 'Company Operations',
+  'game-development': 'Game Development', gis: 'Geospatial', healthcare: 'Healthcare', 'paid-media': 'Paid Media',
+  'project-management': 'Project Management', sales: 'Sales', 'spatial-computing': 'Spatial Computing', specialized: 'Specialized',
+  'supply-chain': 'Supply Chain', support: 'Customer Support'
+};
+const MATRIX_22_DIVISIONS = Object.keys(MATRIX_22_LABELS);
+let ACTIVE_EXPERT_DIVISION = '';
+
 /* ===== 442 哈基米市场（全量可滑动浏览 + 语义职业头像 + 挂载会话 + 一键召唤复制剪贴板兜底） ===== */
 let DRAWER_EXPERT = null;
 let ALL_EXPERTS_CACHE = [];
@@ -336,11 +356,36 @@ $('#btn-load-all-experts').addEventListener('click', () => {
   if (!ALL_EXPERTS_CACHE.length) loadExpertsCatalog('', '', 500);
   else renderExpertCards();
 });
-$('#btn-search').addEventListener('click', () => loadExpertsCatalog($('#expert-q').value.trim(), '', 60));
-$$('[data-quick-div]').forEach(b => b.addEventListener('click', () => {
-  $('#expert-q').value = '';
-  loadExpertsCatalog('', b.dataset.quickDiv, 60);
-}));
+$('#btn-search').addEventListener('click', () => {
+  ACTIVE_EXPERT_DIVISION = '';
+  renderExpertDivisionPills();
+  loadExpertsCatalog($('#expert-q').value.trim(), '', 60);
+});
+
+function renderExpertDivisionPills() {
+  const box = $('#expert-division-pills');
+  if (!box) return;
+  const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+  const labelOf = (d) => isEn ? (MATRIX_22_LABELS_EN[d] || d) : (MATRIX_22_LABELS[d] || d);
+  const items = [{ div: '', label: isEn ? 'All HaGemi' : '全部哈基米' }].concat(
+    MATRIX_22_DIVISIONS.map(d => ({ div: d, label: labelOf(d) }))
+  );
+  box.innerHTML = items.map(it => {
+    const active = ACTIVE_EXPERT_DIVISION === it.div;
+    return `<button type="button" class="btn ${active ? 'primary' : 'ghost'}" style="padding:3px 9px;font-size:11.5px" data-quick-div="${esc(it.div)}" aria-pressed="${active}">${esc(it.label)}</button>`;
+  }).join('');
+  [...box.querySelectorAll('[data-quick-div]')].forEach(b => b.addEventListener('click', () => {
+    ACTIVE_EXPERT_DIVISION = b.dataset.quickDiv || '';
+    const q = $('#expert-q');
+    if (q) q.value = '';
+    renderExpertDivisionPills();
+    loadExpertsCatalog('', ACTIVE_EXPERT_DIVISION, 60);
+  }));
+}
+renderExpertDivisionPills();
+if (window.HagemiApp && typeof window.HagemiApp.on === 'function') {
+  window.HagemiApp.on('lang:changed', () => { renderExpertDivisionPills(); });
+}
 
 function renderDrawerEvalAndBoundary(detail) {
   const needsTools = detail?.needsTools;
@@ -719,15 +764,6 @@ $('#btn-team-session-send')?.addEventListener('click', async () => {
 });
 
 // 22 领域批量启停与渠道 / API Key 配置（使用上游真源 22 个 division key + 真实后端调用）
-const MATRIX_22_LABELS = {
-  engineering: '工程', design: '设计', security: '安全', product: '产品',
-  testing: '测试', marketing: '营销', finance: '财务', legal: '法务',
-  hr: '人力', research: '研究', academic: '学术', company: '公司运营',
-  'game-development': '游戏开发', gis: '地理信息', healthcare: '医疗健康', 'paid-media': '付费媒体',
-  'project-management': '项目管理', sales: '销售', 'spatial-computing': '空间计算', specialized: '垂直专项',
-  'supply-chain': '供应链', support: '客户支持'
-};
-const MATRIX_22_DIVISIONS = Object.keys(MATRIX_22_LABELS);
 // 默认执行渠道改为「下拉引用已配置渠道」，API Key 统一在「模型渠道」管理，此处不再保存 Key
 
 function renderMatrix22Toggles() {
@@ -753,7 +789,7 @@ function renderMatrix22Toggles() {
       await API.expertDivisionToggle(d, next);
       dispatchAction('SET_DIVISION', { division: d, enabled: next });
       renderMatrix22Toggles();
-      if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', '', DISPLAYED_EXPERT_LIMIT);
+      if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', ACTIVE_EXPERT_DIVISION, DISPLAYED_EXPERT_LIMIT);
       toast(`领域【${MATRIX_22_LABELS[d] || d}】已${next ? '启用' : '停用'}`);
     } catch (e) {
       toast(`领域切换失败：${e.message}`, 'err');
@@ -766,14 +802,14 @@ $('#btn-batch-enable-22')?.addEventListener('click', async () => {
   await Promise.allSettled(MATRIX_22_DIVISIONS.map(d => API.expertDivisionToggle(d, true)));
   dispatchAction('SET_ALL_DIVISIONS', { divisions: MATRIX_22_DIVISIONS, enabled: true });
   renderMatrix22Toggles();
-  if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', '', DISPLAYED_EXPERT_LIMIT);
+  if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', ACTIVE_EXPERT_DIVISION, DISPLAYED_EXPERT_LIMIT);
   toast('已全部启用 22 个哈基米领域（已同步后端）');
 });
 $('#btn-batch-disable-22')?.addEventListener('click', async () => {
   await Promise.allSettled(MATRIX_22_DIVISIONS.map(d => API.expertDivisionToggle(d, false)));
   dispatchAction('SET_ALL_DIVISIONS', { divisions: MATRIX_22_DIVISIONS, enabled: false });
   renderMatrix22Toggles();
-  if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', '', DISPLAYED_EXPERT_LIMIT);
+  if (ALL_EXPERTS_CACHE.length) loadExpertsCatalog($('#expert-q')?.value.trim() || '', ACTIVE_EXPERT_DIVISION, DISPLAYED_EXPERT_LIMIT);
   toast('已全部停用 22 个哈基米领域（已同步后端）');
 });
 $('#btn-save-matrix-provider')?.addEventListener('click', async () => {
@@ -811,7 +847,7 @@ $('#btn-create-expert')?.addEventListener('click', async () => {
   if (!slug || !name || !prompt) { toast('请填写 slug、名称与提示词', 'err'); return; }
   const r = await API.callTool('so_agency_manage', { action: 'upsert_expert', payload: { slug, name, division, prompt, description: name } });
   toast(r.ok ? `已创建自定义哈基米：${name}` : (r.error || '创建失败'), r.ok ? 'ok' : 'err');
-  if (r.ok) { loadExpertsCatalog('', '', 60); switchExpertSubtab('personas'); }
+  if (r.ok) { ACTIVE_EXPERT_DIVISION = ''; renderExpertDivisionPills(); loadExpertsCatalog('', '', 60); switchExpertSubtab('personas'); }
 });
 $('#btn-create-team')?.addEventListener('click', async () => {
   const id = $('#new-team-id').value.trim();

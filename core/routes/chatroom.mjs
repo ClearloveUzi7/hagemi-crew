@@ -2,18 +2,23 @@
  * core/routes/chatroom.mjs
  * 哈基米聊天室独立路由处理器（Wave 2.1 从 core/spa-proxy.mjs 拆出）。
  */
-import { resolve } from 'node:path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { callSingleProvider } from '../../vendor/external-orchestrator/lib/llm-client.mjs';
 import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, personaToCard } from '../character-card.mjs';
 
 export async function handleChatroomRoutes(ctx) {
-  const { req, res, path, url, send, readBody, spaDir, adapter, traceId, getChatroomBundle } = ctx;
-  const spaDirAbs = resolve(spaDir);
-  if (path !== '/api/chatrooms' && !path.startsWith('/api/chatrooms/')) return false;
-      if (path === '/api/chatrooms' || path.startsWith('/api/chatrooms/')) {
+  const { req, res, path: urlPath, url, send, readBody, spaDir, adapter, traceId, getChatroomBundle } = ctx;
+  const spaDirAbs = path.resolve(spaDir);
+  const safeDecode = (value) => {
+    try { return decodeURIComponent(value); }
+    catch { const err = new Error('invalid URI component'); err.statusCode = 400; throw err; }
+  };
+  if (urlPath !== '/api/chatrooms' && !urlPath.startsWith('/api/chatrooms/')) return false;
+      if (urlPath === '/api/chatrooms' || urlPath.startsWith('/api/chatrooms/')) {
         try {
           const { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, memoryIndex, crEngine } = await getChatroomBundle();
-          const sub = path.slice('/api/chatrooms'.length) || '/';
+          const sub = urlPath.slice('/api/chatrooms'.length) || '/';
 
           if (sub === '/eval-matrix' && req.method === 'GET') {
             send(200, { ok: true, matrix: evalStore.getMatrix(), slots: evalMod.SLOT_META || {} }); return true;
@@ -145,7 +150,7 @@ export async function handleChatroomRoutes(ctx) {
           }
           const expCardMatch = sub.match(/^\/personas\/([^/]+)\/export-card$/);
           if (expCardMatch && req.method === 'GET') {
-            const pid = decodeURIComponent(expCardMatch[1]);
+            const pid = safeDecode(expCardMatch[1]);
             const target = crStore.listPersonas().find((p) => p.id === pid);
             if (!target) { send(404, { ok: false, error: 'persona not found' }); return true; }
             const sp = new URL('http://localhost' + url).searchParams;
@@ -177,7 +182,7 @@ export async function handleChatroomRoutes(ctx) {
             send(200, { ok: true, persona: restored, personas: crStore.listPersonas(), trash: crStore.listTrashPersonas() }); return true;
           }
           if (sub.startsWith('/personas/') && req.method === 'DELETE') {
-            const pid = decodeURIComponent(sub.slice('/personas/'.length));
+            const pid = safeDecode(sub.slice('/personas/'.length));
             const deleted = crStore.deletePersona(pid);
             send(200, { ok: true, deleted, personas: crStore.listPersonas() }); return true;
           }
@@ -200,9 +205,53 @@ export async function handleChatroomRoutes(ctx) {
             send(200, { ok: true, stats: memoryIndex.stats() }); return true;
           }
           if (sub.startsWith('/journal/') && sub.endsWith('/star') && req.method === 'POST') {
-            const eid = decodeURIComponent(sub.slice('/journal/'.length, -'/star'.length));
+            const eid = safeDecode(sub.slice('/journal/'.length, -'/star'.length));
             const updated = crStore.toggleJournalStar(eid);
             send(200, { ok: true, entry: updated }); return true;
+          }
+          if (sub === '/workspace-snippet' && req.method === 'POST') {
+            const body = await readBody(req);
+            const workspaceRoot = path.resolve(ctx.workspaceDir || ctx.cwd || process.cwd());
+            if (body?.kind === 'git-diff') {
+              let diff = '';
+              try {
+                const { execFileSync } = await import('node:child_process');
+                diff = execFileSync('git', ['diff', '--stat', '--', '.'], { cwd: workspaceRoot, encoding: 'utf8', timeout: 4000 });
+              } catch (e) {
+                diff = String(e?.message || 'git diff unavailable');
+              }
+              send(200, { ok: true, name: 'git-diff-stat.txt', content: diff.slice(0, 6000) });
+              return true;
+            }
+            const rel = String(body?.filePath || '').trim();
+            if (!rel) { send(400, { ok: false, error: 'filePath required' }); return true; }
+            const abs = path.resolve(workspaceRoot, rel);
+            const check = path.relative(workspaceRoot, abs);
+            if (!check || check === '..' || check.startsWith('..' + path.sep) || path.isAbsolute(check)) {
+              send(403, { ok: false, error: 'path outside workspace is forbidden' }); return true;
+            }
+            let st = null;
+            let realAbs = '';
+            let rootReal = '';
+            try {
+              st = fs.statSync(abs);
+              realAbs = fs.realpathSync(abs);
+              rootReal = fs.realpathSync(workspaceRoot);
+            } catch { send(404, { ok: false, error: 'file not found' }); return true; }
+            const realCheck = path.relative(rootReal, realAbs);
+            if (!realCheck || realCheck === '..' || realCheck.startsWith('..' + path.sep) || path.isAbsolute(realCheck)) {
+              send(403, { ok: false, error: 'path outside workspace is forbidden' }); return true;
+            }
+            if (!st.isFile()) { send(400, { ok: false, error: 'not a file' }); return true; }
+            if (typeof engineMod?.isBlockedContextFile === 'function' && engineMod.isBlockedContextFile(realCheck)) {
+              send(403, { ok: false, error: 'sensitive file is forbidden' }); return true;
+            }
+            const startLine = Math.max(1, Math.floor(Number(body?.startLine) || 1));
+            const maxLines = Math.min(150, Math.max(10, Math.floor(Number(body?.maxLines) || 120)));
+            const raw = fs.readFileSync(abs, 'utf8');
+            const sliced = raw.split(/\r?\n/).slice(startLine - 1, startLine - 1 + maxLines).join('\n').slice(0, 8192);
+            send(200, { ok: true, name: `${path.basename(abs)}#L${startLine}`, content: sliced });
+            return true;
           }
           if (sub === '/abort-all' && req.method === 'POST') {
             crEngine.abortAllRooms();
@@ -210,7 +259,7 @@ export async function handleChatroomRoutes(ctx) {
           }
 
           const segs = sub.replace(/^\/+/, '').split('/');
-          const roomId = decodeURIComponent(segs[0] || '');
+          const roomId = safeDecode(segs[0] || '');
           const action = segs[1] || '';
           if (!roomId) { send(400, { ok: false, error: 'roomId required' }); return true; }
 
@@ -231,23 +280,84 @@ export async function handleChatroomRoutes(ctx) {
             if (!cur) { send(404, { ok: false, error: 'room not found' }); return true; }
             const nextMode = body?.mode || cur.mode;
             const preset = (storeMod.MODE_PRESETS || {})[nextMode];
-            const room = crStore.updateRoomMeta(roomId, (r) => ({
-              ...r,
-              title: body?.title !== undefined ? body.title : r.title,
-              pinned: body?.pinned !== undefined ? Boolean(body.pinned) : Boolean(r.pinned),
-              pinnedAt: body?.pinned !== undefined ? (body.pinned ? Date.now() : null) : r.pinnedAt,
-              mode: nextMode,
-              billingMode: body?.mode && preset ? preset.billingMode : r.billingMode,
-              rules: body?.rules ? { ...(r.rules || {}), ...body.rules } : (body?.mode && preset ? { ...preset.rules } : r.rules),
-              members: Array.isArray(body?.members) ? body.members : r.members,
-              contextRefs: Array.isArray(body?.contextRefs) ? body.contextRefs : r.contextRefs,
-            }));
+            const nextRules = body?.rules
+              ? { ...(cur.rules || {}), ...body.rules }
+              : (body?.mode && preset ? { ...preset.rules } : cur.rules);
+            const room = crStore.updateRoomMeta(roomId, (r) => {
+              const nextState = { ...(r.state || {}) };
+              if (body?.resetBudget === true) {
+                nextState.totalInputTokens = 0;
+                nextState.totalOutputTokens = 0;
+              }
+              return {
+                ...r,
+                title: body?.title !== undefined ? body.title : r.title,
+                pinned: body?.pinned !== undefined ? Boolean(body.pinned) : Boolean(r.pinned),
+                pinnedAt: body?.pinned !== undefined ? (body.pinned ? Date.now() : null) : r.pinnedAt,
+                mode: nextMode,
+                billingMode: body?.billingMode !== undefined ? body.billingMode : (body?.mode && preset ? preset.billingMode : r.billingMode),
+                rules: nextRules,
+                members: Array.isArray(body?.members) ? body.members : r.members,
+                contextRefs: Array.isArray(body?.contextRefs) ? body.contextRefs : r.contextRefs,
+                lorebook: Array.isArray(body?.lorebook) ? body.lorebook : r.lorebook,
+                workspacePath: body?.workspacePath !== undefined ? body.workspacePath : r.workspacePath,
+                state: nextState,
+              };
+            });
             send(200, { ok: true, room }); return true;
           }
           if (!action && req.method === 'DELETE') {
             crEngine.abortRoom(roomId);
             const deleted = crStore.deleteRoom(roomId);
             send(200, { ok: true, deleted }); return true;
+          }
+          if (action === 'fork' && req.method === 'POST') {
+            const body = await readBody(req);
+            if (!crStore.getRoom(roomId)) { send(404, { ok: false, error: 'room not found' }); return true; }
+            const forked = crStore.forkRoomFromMessage(roomId, body?.msgId || '', body?.title || '');
+            send(200, { ok: true, ...forked }); return true;
+          }
+          if (action === 'vote' && req.method === 'POST') {
+            const body = await readBody(req);
+            const topic = String(body?.topic || '').trim();
+            if (!topic) { send(400, { ok: false, error: 'topic required' }); return true; }
+            const room = crStore.getRoom(roomId);
+            if (!room) { send(404, { ok: false, error: 'room not found' }); return true; }
+            const active = (room.members || []).filter((m) => m && !m.muted && !m.disabled);
+            if (!active.length) { send(400, { ok: false, error: 'no active members' }); return true; }
+            const votePrompt = `针对议题「${topic}」，请严格只输出一行 JSON（不要 Markdown 代码块）：{"stance":"support|oppose|abstain","confidence":1到5整数,"reason":"不超过35字的核心理由"}`;
+            const results = await Promise.all(active.map(async (m) => {
+              const mid = m.memberId || m.id;
+              const displayName = m.displayName || m.name || mid;
+              try {
+                const raw = await crEngine.callSingleMemberQuick(room, m, votePrompt, { maxTokens: 160 });
+                const cleaned = String(raw || '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                const match = cleaned.match(/\{[\s\S]*\}/);
+                let parsed = {};
+                try { parsed = match ? JSON.parse(match[0]) : {}; } catch { parsed = {}; }
+                return {
+                  memberId: mid,
+                  displayName,
+                  stance: ['support', 'oppose', 'abstain'].includes(parsed.stance) ? parsed.stance : 'abstain',
+                  confidence: Math.max(1, Math.min(5, Math.round(Number(parsed.confidence) || 3))),
+                  reason: String(parsed.reason || cleaned || '').replace(/\s+/g, ' ').slice(0, 80)
+                };
+              } catch (err) {
+                return { memberId: mid, displayName, stance: 'abstain', confidence: 1, reason: `投票失败：${String(err?.message || err).slice(0, 60)}` };
+              }
+            }));
+            const msg = crStore.appendMessage(roomId, {
+              role: 'system',
+              senderType: 'vote',
+              senderName: '圆桌投票',
+              content: JSON.stringify({ topic, results }),
+              visibility: 'public',
+              round: room?.state?.round || 0,
+              turn: room?.state?.turnSeq || 0,
+              createdAt: Date.now()
+            });
+            try { crEngine._emit?.(roomId, { type: 'member_message', message: msg }); } catch {}
+            send(200, { ok: true, topic, results, message: msg }); return true;
           }
           if (action === 'events' && req.method === 'GET') {
             res.writeHead(200, {
@@ -397,7 +507,7 @@ export async function handleChatroomRoutes(ctx) {
           }
           if (action === 'memory' && segs[2] === 'fact' && segs[3] && req.method === 'DELETE') {
             const force = new URL('http://localhost' + url).searchParams.get('force') === '1';
-            const fid = decodeURIComponent(segs[3]);
+            const fid = safeDecode(segs[3]);
             const memory = crStore.removeSharedFact(roomId, fid, { force });
             crEngine.invalidateMemoryCache(roomId);
             try { memoryIndex.remove(`room_fact:${roomId}:${fid}`, { force }); } catch {}
@@ -431,11 +541,11 @@ export async function handleChatroomRoutes(ctx) {
             send(200, { ok: true, memory }); return true;
           }
           if (action === 'memory' && segs[2] === 'note' && segs[3] && segs[4] && req.method === 'DELETE') {
-            const memory = crStore.removeMemberNote(roomId, decodeURIComponent(segs[3]), decodeURIComponent(segs[4]));
+            const memory = crStore.removeMemberNote(roomId, safeDecode(segs[3]), safeDecode(segs[4]));
             send(200, { ok: true, memory }); return true;
           }
           if (action === 'memory' && segs[2] === 'global-note' && segs[3] && segs[4] && req.method === 'DELETE') {
-            const notes = crStore.removePersonaGlobalNote(decodeURIComponent(segs[3]), decodeURIComponent(segs[4]));
+            const notes = crStore.removePersonaGlobalNote(safeDecode(segs[3]), safeDecode(segs[4]));
             send(200, { ok: true, notes }); return true;
           }
           if (action === 'export-md' && req.method === 'GET') {

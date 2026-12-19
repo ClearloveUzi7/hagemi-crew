@@ -183,6 +183,27 @@ function allocateLocked(dataDirectory, models, upstream) {
             used.add(legacy);
         }
     }
+    // The finite enum pool can fill up with identities retained for deleted models.
+    // Reclaim the oldest stale assignments (never active ones) only when needed so
+    // newly added models still get a native picker slot instead of disappearing.
+    const activeNames = new Set(unique.keys());
+    let pending = 0;
+    for (const model of ordered) {
+        if (!assignments.has(model.name))
+            pending++;
+    }
+    let available = exports.NATIVE_MODEL_CAPACITY - used.size;
+    if (pending > available) {
+        for (const [name, index] of [...assignments]) {
+            if (pending <= available)
+                break;
+            if (activeNames.has(name))
+                continue;
+            assignments.delete(name);
+            used.delete(index);
+            available++;
+        }
+    }
     for (const model of ordered) {
         if (assignments.has(model.name))
             continue;

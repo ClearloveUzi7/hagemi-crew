@@ -12,6 +12,7 @@ import os from "node:os";
 import { callSingleProvider } from "../vendor/external-orchestrator/lib/llm-client.mjs";
 import { callProviderStreaming } from "./chatroom-stream.mjs";
 import { recordExternalUsage } from "./usage-recorder.mjs";
+import { matchLorebookEntries } from "./chatroom-lorebook.mjs";
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -312,7 +313,7 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
   if (mentionSet.length > 0) {
     if (mentionSet.some((tk) => MENTION_ALL_TOKENS.has(tk))) {
       const allActive = members.filter((m) => m && m.muted !== true && m.disabled !== true);
-      if (allActive.length > 0) return allActive;
+      if (allActive.length > 0) return allActive.map((m) => ({ ...m, _triggerReason: "被 @点名" }));
     }
     const hit = members.filter((m) => {
       if (!m || m.muted === true || m.disabled === true) return false;
@@ -323,13 +324,13 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
       ].filter(Boolean);
       return ids.some((id) => mentionSet.includes(id));
     });
-    if (hit.length > 0) return hit;
+    if (hit.length > 0) return hit.map((m) => ({ ...m, _triggerReason: "被 @点名" }));
     // 点名全部落空（点名了静音成员）→ 继续走后续策略
   }
 
   // 2) 首轮盲答：所有非 chair 未静音成员并发
   if (isBlindRound1 === true) {
-    return members.filter(isSpeakerEligible);
+    return members.filter(isSpeakerEligible).map((m) => ({ ...m, _triggerReason: "首轮盲答" }));
   }
 
   const policy = String(rules.speakerPolicy || room?.speakerPolicy || "round_robin");
@@ -356,12 +357,13 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
     const limitRaw = rules.speakersPerRound;
     // limitRaw === 0 表示全员参与发言；未设置时保持兼容默认 2 位
     const limit = limitRaw === 0 ? scored.length : Math.max(1, Number(limitRaw) || 2);
+    const withReason = (s) => ({ ...s.m, _triggerReason: s.score > 0 ? "命中话题关键词" : "轮值补位" });
     if (limit >= scored.length) {
-      return scored.map((s) => s.m);
+      return scored.map(withReason);
     }
     const positive = scored.filter((s) => s.score > 0);
     const pool = positive.length > 0 ? positive : scored; // 保底：全员 0 分时仍按序取
-    return pool.slice(0, limit).map((s) => s.m);
+    return pool.slice(0, limit).map(withReason);
   }
 
   // 4) round_robin：按房间内最近一次 AI 发言者轮换
@@ -373,7 +375,7 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
     const idx = eligible.findIndex((m) => String(m.id) === String(lastSpeakerId));
     if (idx >= 0) startIdx = (idx + 1) % eligible.length;
   }
-  return [eligible[startIdx]];
+  return [{ ...eligible[startIdx], _triggerReason: "轮值补位" }];
 }
 
 function findLastSpeakerId(messages) {
@@ -968,12 +970,13 @@ export class ChatroomEngine {
         }
       } catch {}
     }
+    const loreBlock = matchLorebookEntries(room?.lorebook || [], messages);
     const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind, {
       mentionedMe,
       hasPeerMessages,
       timeGapHint,
       recalledHistory
-    });
+    }) + loreBlock;
     const chat = visible.slice(-30).map((m) => {
       if (m.role === "user") {
         const uName = m.senderName || this._getUserProfile().name || "群主";
@@ -1039,14 +1042,20 @@ export class ChatroomEngine {
     };
   }
 
+  _roomBudgetStatus(room) {
+    const raw = room?.rules?.roomBudgetTokens;
+    const budget = raw === undefined || raw === null ? 60000 : Number(raw);
+    const used = Math.max(0, (Number(room?.state?.totalInputTokens) || 0) + (Number(room?.state?.totalOutputTokens) || 0));
+    if (!Number.isFinite(budget) || budget <= 0) return { exceeded: false, used, budget, capEnabled: false };
+    return { exceeded: used >= budget, used, budget, capEnabled: true };
+  }
+
   _checkRoomBudget(room, roomId) {
     if (!room) return;
-    const budget = Number(room?.rules?.roomBudgetTokens ?? 60000);
-    if (budget <= 0) return;
-    const used = Number(room?.state?.totalInputTokens || 0) + Number(room?.state?.totalOutputTokens || 0);
-    if (used >= budget) {
-      this._emit(roomId, { type: "budget_exceeded", usedTokens: used, budgetTokens: budget });
-      throw new Error(`本房间累计预算已用尽（${used} / ${budget} tokens），请在顶栏调高预算或重置计数`);
+    const st = this._roomBudgetStatus(room);
+    if (st.exceeded) {
+      this._emit(roomId, { type: "budget_exceeded", usedTokens: st.used, budgetTokens: st.budget });
+      throw new Error(`本房间累计预算已用尽（${st.used} / ${st.budget} tokens），请在顶栏调高预算或重置计数`);
     }
   }
 
@@ -1185,7 +1194,7 @@ export class ChatroomEngine {
       }
       return result;
     } finally {
-      this._abortControllers.delete(roomId);
+      if (this._abortControllers.get(roomId) === controller) this._abortControllers.delete(roomId);
     }
   }
 
@@ -1210,8 +1219,11 @@ export class ChatroomEngine {
       contextRefs: room?.contextRefs,
       workspacePath: room?.workspacePath
     });
-    this._runningTurns.set(roomId, promise.finally(() => this._runningTurns.delete(roomId)));
-    return promise;
+    const tracked = promise.finally(() => {
+      if (this._runningTurns.get(roomId) === tracked) this._runningTurns.delete(roomId);
+    });
+    this._runningTurns.set(roomId, tracked);
+    return tracked;
   }
 
   // ---------------- 自主多轮群聊（哈基米自己聊 N 轮，随时可急停） ----------------
@@ -1219,43 +1231,63 @@ export class ChatroomEngine {
   async runAutoChat(roomId, { rounds = 3 } = {}) {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
+    if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
+      const guard = this.orchStore.checkBudgetGuard();
+      if (guard?.open) throw new Error(`预算熔断开启：${guard.reason}`);
+    }
+    // 与 runNextRound 使用同一套单房累计预算硬检查，避免"再来一轮耗尽、再来三轮却能答"
+    this._checkRoomBudget(room, roomId);
     const maxR = Math.max(1, Math.min(6, Number(rounds) || 3));
+
+    // 若本房已有进行中的轮次，排队等待其结束后再按本次 rounds 参数继续，避免丢弃本次入参
     const pending = this._runningTurns.get(roomId);
-    if (pending) return pending;
+    const base = pending ? pending.catch(() => {}) : Promise.resolve();
 
-    const controller = new AbortController();
-    this._abortControllers.set(roomId, controller);
-
-    const run = (async () => {
-      let lastRes = null;
-      for (let i = 0; i < maxR; i++) {
-        if (controller.signal.aborted) break;
-        if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
-          const guard = this.orchStore.checkBudgetGuard();
-          if (guard?.open) {
-            this._emit(roomId, { type: "budget_blocked", reason: guard.reason });
+    const run = base.then(async () => {
+      const controller = new AbortController();
+      this._abortControllers.set(roomId, controller);
+      try {
+        let lastRes = null;
+        let stoppedByBudget = false;
+        for (let i = 0; i < maxR; i++) {
+          if (controller.signal.aborted) break;
+          if (this.orchStore && typeof this.orchStore.checkBudgetGuard === "function") {
+            const guard = this.orchStore.checkBudgetGuard();
+            if (guard?.open) {
+              this._emit(roomId, { type: "budget_blocked", reason: guard.reason });
+              break;
+            }
+          }
+          const curRoom = this.store.getRoom(roomId);
+          const budgetState = this._roomBudgetStatus(curRoom);
+          if (budgetState.exceeded) {
+            stoppedByBudget = true;
+            this._emit(roomId, { type: "budget_exceeded", usedTokens: budgetState.used, budgetTokens: budgetState.budget });
             break;
           }
+          const turnSeq = (curRoom?.state?.turnSeq || 0) + 1;
+          lastRes = await this._executeRound(roomId, {
+            turnSeq,
+            blind: false,
+            mentions: [],
+            contextRefs: curRoom?.contextRefs,
+            workspacePath: curRoom?.workspacePath
+          });
+          if (lastRes?.stoppedByBudget) stoppedByBudget = true;
+          if (lastRes?.converged || lastRes?.aborted || stoppedByBudget) break;
         }
-        const curRoom = this.store.getRoom(roomId);
-        const turnSeq = (curRoom?.state?.turnSeq || 0) + 1;
-        lastRes = await this._executeRound(roomId, {
-          turnSeq,
-          blind: false,
-          mentions: [],
-          contextRefs: curRoom?.contextRefs,
-          workspacePath: curRoom?.workspacePath
-        });
-        if (lastRes?.converged || lastRes?.aborted) break;
+        if (lastRes && typeof lastRes === "object") return { ...lastRes, stoppedByBudget };
+        return { stoppedByBudget, messages: this.store.listMessages(roomId) };
+      } finally {
+        if (this._abortControllers.get(roomId) === controller) this._abortControllers.delete(roomId);
       }
-      return lastRes;
-    })().finally(() => {
-      this._abortControllers.delete(roomId);
-      this._runningTurns.delete(roomId);
     });
 
-    this._runningTurns.set(roomId, run);
-    return run;
+    const tracked = run.finally(() => {
+      if (this._runningTurns.get(roomId) === tracked) this._runningTurns.delete(roomId);
+    });
+    this._runningTurns.set(roomId, tracked);
+    return tracked;
   }
 
   // ---------------- 单轮执行核心 ----------------
@@ -1288,11 +1320,18 @@ export class ChatroomEngine {
     const queue = [...speakers];
     const followUpEnabled = !blind && room?.rules?.followUpMentions !== false;
     let followUpsUsed = 0;
+    let budgetStopped = false;
     const MAX_FOLLOW_UPS = 2; // 防死循环：单轮最多触发 2 次哈基米互 @ 追麦
     const worker = async () => {
-      while (queue.length > 0 && !controller.signal.aborted) {
+      while (queue.length > 0 && !controller.signal.aborted && !budgetStopped) {
         const member = queue.shift();
         const mid = memberKey(member);
+        const liveBudget = this._roomBudgetStatus(this.store.getRoom(roomId));
+        if (liveBudget.exceeded) {
+          budgetStopped = true;
+          this._emit(roomId, { type: "budget_exceeded", usedTokens: liveBudget.used, budgetTokens: liveBudget.budget });
+          break;
+        }
         const mName = member.displayName || member.name || mid;
         const persona = this._personaOf(member);
         const pName = persona?.name?.zh || persona?.name?.en || "";
@@ -1348,6 +1387,7 @@ export class ChatroomEngine {
             content: sanitizeContextText(res.content),
             status: passed ? "passed" : "ok",
             visibility: blind ? "blind" : "public",
+            triggerReason: member._triggerReason || "",
             round,
             turn: turnSeq,
             model: member.modelBinding?.model || "",
@@ -1390,7 +1430,7 @@ export class ChatroomEngine {
                 if (!targetMember) continue;
                 const alreadyQueued = queue.some((q) => memberKey(q) === targetId);
                 if (!alreadyQueued) {
-                  queue.push({ ...targetMember, _followUpMentioned: true });
+                  queue.push({ ...targetMember, _followUpMentioned: true, _triggerReason: "交叉反驳接力" });
                   followUpsUsed++;
                 }
               }
@@ -1414,6 +1454,7 @@ export class ChatroomEngine {
               content: `⚠️ 本轮发言失败：${String(err?.message || err)}（可点下方「🔄 重说」重试或更换模型）`,
               status: "error",
               visibility: "public",
+              triggerReason: member._triggerReason || "",
               round,
               turn: turnSeq,
               model: member.modelBinding?.model || "",
@@ -1460,6 +1501,7 @@ export class ChatroomEngine {
       messages: this.store.listMessages(roomId),
       converged,
       aborted: controller.signal.aborted,
+      stoppedByBudget: budgetStopped,
       errors
     };
   }
@@ -1530,6 +1572,59 @@ export class ChatroomEngine {
         });
       }
     } catch { /* 用量记录失败不阻塞 */ }
+  }
+
+  // ---------------- 快速单成员调用（投票 / 短判定） ----------------
+
+  async callSingleMemberQuick(room, member, prompt, { maxTokens = 160, signal } = {}) {
+    const binding = member?.modelBinding || {};
+    const attempts = [
+      { providerId: binding.providerId || "", model: binding.model || "" },
+      { providerId: binding.fallbackProviderId || "", model: binding.fallbackModel || "" }
+    ].filter((a) => a.providerId || a.model);
+    if (attempts.length === 0 && this.orchStore && typeof this.orchStore.getPublicConfig === "function") {
+      const pub = this.orchStore.getPublicConfig();
+      const p = (pub?.providers || []).find((x) => x && x.enabled !== false);
+      if (p) attempts.push({ providerId: p.id || "", model: p.defaultModel || (Array.isArray(p.models) ? p.models[0] : "") || "" });
+    }
+    if (attempts.length === 0) throw new Error("未找到可用渠道");
+    const messages = [{ role: "user", content: String(prompt || "") }];
+    let lastErr = null;
+    for (const attempt of attempts) {
+      try {
+        if (typeof this.callLlm === "function") {
+          const res = await this.callLlm({
+            providerId: attempt.providerId,
+            model: attempt.model,
+            memberId: member?.id || member?.memberId || "",
+            messages,
+            temperature: 0.2,
+            maxTokens,
+            signal
+          });
+          const content = String(res?.content ?? res?.text ?? "").trim();
+          if (content) return content;
+          throw new Error("模型返回空内容");
+        }
+        if (!this.orchStore) throw new Error("未提供 orchStore 或 callLlm");
+        const provider = this.orchStore.getProviderWithSecret(attempt.providerId);
+        if (!provider) throw new Error(`未找到渠道：${attempt.providerId}`);
+        const res = await callSingleProvider({
+          provider,
+          model: attempt.model || provider.defaultModel,
+          messages,
+          temperature: 0.2,
+          maxTokens,
+          signal
+        });
+        const content = String(res?.content ?? res?.text ?? "").trim();
+        if (content) return content;
+        throw new Error("模型返回空内容");
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("投票调用失败");
   }
 
   // ---------------- 单条重说 ----------------

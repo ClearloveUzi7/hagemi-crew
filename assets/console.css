@@ -599,6 +599,48 @@
   }
   .skill-card:hover { border-color: var(--border-glow); box-shadow: var(--shadow-card); }
   .skill-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
+  .skill-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .skill-card-title { min-width: 0; flex: 1; font-weight: 700; font-size: 14px; line-height: 1.35; word-break: break-word; color: var(--txt); }
+  .skill-card-title a { color: var(--txt); text-decoration: none; }
+  .skill-card-title a:hover { color: var(--indigo); text-decoration: underline; }
+  .skill-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 20px; }
+  .skill-card-meta .tag { font-size: 10px; padding: 1px 6px; line-height: 1.55; white-space: nowrap; }
+  .skill-card-repo { font-family: var(--mono); font-size: 10.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skill-card-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .skill-card-stats .tag { font-size: 10.5px; padding: 1px 7px; }
+  .skill-card-stats .skill-copy-url { margin-left: auto; padding: 2px 8px; font-size: 11px; }
+  .skill-card .skill-desc { flex: 1; }
+  .skill-card .skill-actions { padding-top: 8px; }
+
+  /* ===== Skill 弹窗：主页 README / 更新页（纯原文 + 按需模型翻译） ===== */
+  .sm-section { display: flex; flex-direction: column; gap: 6px; }
+  .sm-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sm-section-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .sm-md-view {
+    padding: 10px 12px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border);
+    font-size: 12.5px; line-height: 1.65; color: var(--txt); max-height: 260px; overflow: auto; word-break: break-word;
+  }
+  .sm-md-view h1, .sm-md-view h2, .sm-md-view h3 { margin: 10px 0 5px; line-height: 1.35; color: var(--txt); }
+  .sm-md-view h1 { font-size: 15px; } .sm-md-view h2 { font-size: 14px; } .sm-md-view h3 { font-size: 13px; }
+  .sm-md-view p { margin: 5px 0; }
+  .sm-md-view ul, .sm-md-view ol { margin: 5px 0; padding-left: 20px; }
+  .sm-md-view code { font-family: var(--mono); font-size: 11px; padding: 1px 4px; border-radius: 4px; background: rgba(128,138,160,0.16); }
+  .sm-md-view pre { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--term-bg); overflow: auto; font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .sm-md-view pre code { padding: 0; background: transparent; }
+  .sm-md-view blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--border-glow); color: var(--sub); }
+  .sm-md-view a { color: var(--indigo); text-decoration: underline; }
+  .sm-md-view table { border-collapse: collapse; margin: 6px 0; width: 100%; font-size: 11.5px; }
+  .sm-md-view th, .sm-md-view td { border: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+  .sm-updates-view { display: grid; gap: 7px; max-height: 240px; overflow: auto; }
+  .sm-release-card { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); }
+  .sm-release-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .sm-release-body { margin-top: 4px; font-size: 11.5px; color: var(--sub); line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 80px; overflow: auto; }
+  .sm-commit-row { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px; border-bottom: 1px dashed var(--border); font-size: 11.5px; }
+  .sm-commit-row:last-child { border-bottom: 0; }
+  .sm-commit-sha { font-family: var(--mono); color: var(--indigo); flex: none; }
+  .sm-commit-msg { flex: 1; min-width: 0; color: var(--txt); word-break: break-word; }
+  .sm-commit-date { color: var(--sub); font-size: 10.5px; flex: none; }
+  .sm-empty { color: var(--sub); font-size: 11.5px; padding: 8px; }
 
   /* ===== 新手教程步骤卡 ===== */
   .guide-card {

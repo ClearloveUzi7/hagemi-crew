@@ -302,22 +302,27 @@ const API = {
   acState: () => API.j('/api/autocontinue/state'),
   acToggle: () => API.j('/api/autocontinue/toggle', { method: 'POST', body: '{}' }),
   acRacToggle: (enabled) => API.j('/api/autocontinue/resume-after-compact', { method: 'POST', body: JSON.stringify({ enabled }) }),
-  skillsSearch: (q, limit = 60, model = '', translate = false, eco = 'skills') =>
-    API.j(`/api/skills/search?q=${encodeURIComponent(q)}&limit=${limit}${model ? `&model=${encodeURIComponent(model)}` : ''}${translate ? '&translate=1' : ''}&eco=${encodeURIComponent(eco || 'skills')}`),
+  skillsSearch: (q, limit = 60, model = '', translate = false, eco = 'skills', domain = '') =>
+    API.j(`/api/skills/search?q=${encodeURIComponent(q)}&limit=${limit}${model ? `&model=${encodeURIComponent(model)}` : ''}${translate ? '&translate=1' : ''}&eco=${encodeURIComponent(eco || 'skills')}${domain ? `&domain=${encodeURIComponent(domain)}` : ''}`),
+  skillsSfDomains: () => API.j('/api/skills/sf-domains'),
   skillsRepoMeta: (source) => API.j(`/api/skills/repo-meta?source=${encodeURIComponent(source || '')}`),
+  skillsRepoReadme: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`),
+  skillsRepoUpdates: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-updates?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`),
+  skillsTranslateMd: (payload) => API.j('/api/skills/translate-md', { method: 'POST', body: JSON.stringify(payload || {}) }),
   skillDescs: (ids) => API.j(`/api/skills/descs?ids=${encodeURIComponent((ids || []).join(','))}`),
   skillPretranslate: (items) => API.j('/api/skills/pretranslate', { method: 'POST', body: JSON.stringify({ items }) }),
   skillsInstall: (payload) => API.j('/api/skills/install', { method: 'POST', body: JSON.stringify(payload) }),
   skillsUninstall: (payload) => API.j('/api/skills/uninstall', { method: 'POST', body: JSON.stringify(payload) }),
   skillsInstalled: (cwd) => API.j(`/api/skills/installed?cwd=${encodeURIComponent(cwd || '')}`),
   skillsStars: (repos) => API.j(`/api/skills/stars?repos=${encodeURIComponent((repos || []).join(','))}`),
-  skillsReadme: (source, slug) => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}`),
+  skillsReadme: (source, slug, sfId = '') => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}`),
   skillsImportCustom: (payload) => API.j('/api/skills/import-custom', { method: 'POST', body: JSON.stringify(payload) }),
   projectsList: () => API.j('/api/projects'),
   translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }) }),
   promptOptimize: (payload) => API.j('/api/prompt/optimize', { method: 'POST', body: JSON.stringify(payload) }),
   promptPlayground: (payload) => API.j('/api/prompt/playground', { method: 'POST', body: JSON.stringify(payload) }),
   orchState: () => API.j('/api/orch/state'),
+  orchLedger: () => API.j('/api/orch/ledger'),
   orchMasterSwitch: (enabled) => API.j('/api/orch/master-switch', { method: 'POST', body: JSON.stringify({ enabled: !!enabled }) }),
   orchProviderSave: (payload) => API.j('/api/orch/provider', { method: 'POST', body: JSON.stringify(payload) }),
   orchProviderToggle: (id, enabled) => API.j('/api/orch/provider/toggle', { method: 'POST', body: JSON.stringify({ id, enabled: !!enabled }) }),
@@ -384,7 +389,7 @@ function switchPerspective(name) {
   if (name === 'models') refreshModelsHub();
   if (name === 'experts') { loadRules(); if (!ALL_EXPERTS_CACHE.length) loadExpertsCatalog('', '', 60); }
   if (name === 'skills' && !LAST_SKILLS_LIST.length) searchSkillsRegistry('agent');
-  if (name === 'guard') { refreshTraces(); loadAutocontinue(); }
+  if (name === 'guard') { refreshTraces(); loadAutocontinue(); if (typeof window.refreshContextHud === 'function') window.refreshContextHud(); }
   if (name === 'chatroom' && window.HaGemiChatroom) {
     const mountEl = document.getElementById('chatroom-mount');
     if (mountEl && !mountEl.dataset.mounted) { mountEl.dataset.mounted = '1'; window.HaGemiChatroom.mount(mountEl); }

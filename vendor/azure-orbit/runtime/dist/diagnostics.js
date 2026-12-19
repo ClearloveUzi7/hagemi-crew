@@ -19,7 +19,7 @@ function mainUsageDataDir() {
     const custom = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR;
     if (custom && String(custom).trim())
         return String(custom).trim();
-    return node_path.join(node_os.homedir(), '.gemini', 'external-orchestrator');
+    return node_path.join(process.env.USERPROFILE || process.env.HOME || node_os.homedir(), '.gemini', 'external-orchestrator');
 }
 function isMainSessionUsageEnabled() {
     try {
@@ -59,15 +59,28 @@ function persistMainSessionUsage(record) {
         try {
             const st = node_fs.statSync(logPath);
             if (st.size > MAIN_USAGE_MAX_BYTES) {
-                const rotated = logPath + '.1';
-                try { node_fs.unlinkSync(rotated); } catch { /* ignore */ }
-                node_fs.renameSync(logPath, rotated);
+                // 跨进程安全轮转：rename 到唯一时间戳名，失败（被占用/已被他进程轮转）则继续追加
+                const rotated = `${logPath}.${Date.now()}`;
+                let renamed = false;
+                try { node_fs.renameSync(logPath, rotated); renamed = true; } catch { /* keep appending */ }
+                if (renamed) {
+                    try {
+                        const prefix = node_path.basename(logPath) + '.';
+                        for (const name of node_fs.readdirSync(dir)) {
+                            if (!name.startsWith(prefix)) continue;
+                            const full = node_path.join(dir, name);
+                            if (full !== rotated) { try { node_fs.unlinkSync(full); } catch { /* ignore */ } }
+                        }
+                    }
+                    catch { /* ignore */ }
+                }
             }
         }
         catch { /* log not created yet */ }
         const promptTokens = Number.isFinite(record.inputTokens) && record.inputTokens > 0 ? Math.floor(record.inputTokens) : 0;
         const completionTokens = Number.isFinite(record.outputTokens) && record.outputTokens > 0 ? Math.floor(record.outputTokens) : 0;
-        const cachedTokens = Number.isFinite(record.cachedTokens) && record.cachedTokens > 0 ? Math.floor(record.cachedTokens) : 0;
+        const cachedRaw = Number.isFinite(record.cachedTokens) && record.cachedTokens > 0 ? Math.floor(record.cachedTokens) : 0;
+        const cachedTokens = Math.min(cachedRaw, promptTokens);
         const entry = {
             ts: Number(record.timestamp) || Date.now(),
             model,
@@ -81,7 +94,10 @@ function persistMainSessionUsage(record) {
             cachedTokens,
             totalTokens: promptTokens + completionTokens,
         };
-        node_fs.appendFile(logPath, JSON.stringify(entry) + '\n', () => { /* async, never blocks model requests */ });
+        try {
+            node_fs.appendFileSync(logPath, JSON.stringify(entry) + '\n', 'utf8');
+        }
+        catch { /* usage statistics must never break model requests */ }
     }
     catch { /* usage statistics must never break model requests */ }
 }

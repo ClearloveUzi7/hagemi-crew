@@ -3,12 +3,46 @@
 /* ===== 域 4：Skills 市场 (agenticskills.io · 多分类聚合 + 模型翻译中文检索) ===== */
 let LAST_SKILLS_LIST = [];
 let SKILL_CN_TRANS = {};
+let SKILL_DOMAINS = [];
+function seedSkillZh(list) {
+  for (const s of (list || [])) {
+    if (s && s.slug && s.descriptionZh && !SKILL_CN_TRANS[s.slug]) SKILL_CN_TRANS[s.slug] = s.descriptionZh;
+  }
+}
+function updateSkillSourceSummary(r) {
+  const el = $('#skills-source-summary');
+  if (!el) return;
+  const sc = r && r.sourceCounts;
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  if (sc) {
+    el.textContent = (isEn ? 'Sources: Antigravity Catalog ' : '三源聚合：Antigravity Catalog ')
+      + (sc.antigravity || 0) + ' · skills.sh ' + (sc.skillsSh || 0) + ' · SkillForge ' + (sc.skillforge || 0)
+      + (isEn ? ' (merged & deduped)' : '（已去重合并）');
+  } else {
+    el.textContent = isEn
+      ? 'Sources: Antigravity Catalog · skills.sh · SkillForge (skills.yangsir.net)'
+      : '三源聚合：Antigravity Catalog · skills.sh · SkillForge (skills.yangsir.net)';
+  }
+}
+async function loadSkillDomains() {
+  const sel = $('#skill-domain-filter');
+  if (!sel) return;
+  try {
+    const r = await API.skillsSfDomains();
+    SKILL_DOMAINS = Array.isArray(r.domains) ? r.domains : [];
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">${isEn ? 'All Domains (SkillForge)' : '全部领域 (SkillForge)'}</option>`
+      + SKILL_DOMAINS.map(d => `<option value="${esc(d.id)}">${esc((isEn ? (d.nameEn || d.name) : (d.name || d.nameEn)) || d.id)}${d.skillCount ? ` (${d.skillCount})` : ''}</option>`).join('');
+    if (cur && SKILL_DOMAINS.some(d => d.id === cur)) sel.value = cur;
+  } catch {}
+}
 
 // 卡片简介 HTML：中文优先（内置译文），英文小字备查
 function skillDescHtml(s) {
   const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
   if (!s) return '<span class="dim">' + (isEn ? 'Loading description…' : '简介获取中…') + '</span>';
-  const zh = SKILL_CN_TRANS[s.slug] || '';
+  const zh = SKILL_CN_TRANS[s.slug] || s.descriptionZh || '';
   const en = s.description || '';
   // 英文模式：只显示英文简介（不附中文、不重复英文小字）
   if (isEn) {
@@ -50,9 +84,17 @@ function toggleFavSkill(skillObj) {
       slug: skillObj.slug,
       name: skillObj.name || skillObj.slug,
       source: skillObj.source || 'custom',
+      sfId: skillObj.sfId || '',
       description: skillObj.description || '',
+      descriptionZh: skillObj.descriptionZh || '',
       installs: skillObj.installs ?? null,
       stars: skillObj.stars ?? null,
+      rating: skillObj.rating ?? null,
+      ratingCount: skillObj.ratingCount ?? 0,
+      domain: skillObj.domain || '',
+      tier: skillObj.tier || '',
+      url: skillObj.url || '',
+      githubUrl: skillObj.githubUrl || skillRepoUrl(skillObj),
       custom: !!skillObj.custom,
     });
     added = true;
@@ -168,6 +210,240 @@ function formatCompactNum(n) {
 }
 
 let MODAL_SKILL = null;
+function skillRepoUrl(s) {
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s.githubUrl || '')) return s.githubUrl;
+  if (/^[\w.-]+\/[\w.-]+$/.test(s.source || '')) return `https://github.com/${s.source}`;
+  if (s.sfId || s.source === 'skillforge') return `https://skills.yangsir.net/skill/${encodeURIComponent(s.sfId || s.slug || s.id || '')}`;
+  if (/^https?:\/\//i.test(s.url || '')) return s.url;
+  return '';
+}
+async function copySkillRepoUrlValue(url) {
+  if (!url) { toast('该 Skill 暂无公开项目地址', 'err'); return; }
+  try {
+    await copyToClipboard(url);
+    toast('已复制项目地址：' + url);
+  } catch (e) { toast('复制失败：' + (e?.message || e), 'err'); }
+}
+function renderSafeMarkdown(md) {
+  const raw = String(md || '').replace(/\r\n?/g, '\n');
+  if (!raw.trim()) return '';
+  const escH = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const codeBlocks = [];
+  const text = raw.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+    codeBlocks.push(`<pre><code>${escH(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n\u0000CODE${codeBlocks.length - 1}\u0000\n`;
+  });
+  const inline = (s) => {
+    const parts = String(s).split(/(`[^`]+`)/g);
+    return parts.map(part => {
+      if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) return `<code>${escH(part.slice(1, -1))}</code>`;
+      return escH(part)
+        .replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt, src) => /^https?:\/\//i.test(src) ? `<a href="${escH(src)}" target="_blank" rel="noopener">🖼 ${alt || src}</a>` : (alt || ''))
+        .replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, label, href) => /^(https?:\/\/|#)/i.test(href) ? `<a href="${escH(href)}" target="_blank" rel="noopener">${label}</a>` : label)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/__([^_]+)__/g, '<strong>$1</strong>')
+        .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+        .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    }).join('');
+  };
+  const lines = text.split('\n');
+  const out = [];
+  let i = 0;
+  const isTableSep = (ln) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(ln || '');
+  const splitRow = (ln) => String(ln || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    const codeM = line.trim().match(/^\u0000CODE(\d+)\u0000$/);
+    if (codeM) { out.push(codeBlocks[Number(codeM[1])] || ''); i++; continue; }
+    const hM = line.match(/^(#{1,6})\s+(.*)$/);
+    if (hM) {
+      const lvl = Math.min(4, hM[1].length);
+      out.push(`<h${lvl}>${inline(hM[2].trim())}</h${lvl}>`);
+      i++; continue;
+    }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+    if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      const head = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(splitRow(lines[i])); i++; }
+      out.push(`<table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const quote = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) { quote.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push(`<blockquote>${quote.map(q => inline(q)).join('<br>')}</blockquote>`);
+      continue;
+    }
+    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
+      const ordered = /^\s*\d+\.\s+/.test(line);
+      const items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ''));
+        i++;
+      }
+      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map(it => `<li>${inline(it)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`);
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6})\s+/.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i]) && !/^\s*([-*_])\1{2,}\s*$/.test(lines[i]) && !/^\u0000CODE\d+\u0000$/.test(lines[i].trim())) {
+      if (lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) break;
+      para.push(lines[i]); i++;
+    }
+    if (para.length) out.push(`<p>${para.map(p => inline(p)).join('<br>')}</p>`);
+    else i++;
+  }
+  return out.join('\n');
+}
+let MODAL_README = { slug: '', raw: '', translated: '', showingTranslated: false, htmlUrl: '', loading: false, source: '', error: '', translating: false };
+let MODAL_UPDATES = { slug: '', data: null, loading: false };
+function renderModalReadme() {
+  const view = $('#sm-readme-view');
+  const link = $('#sm-readme-link');
+  const toggle = $('#sm-btn-toggle-readme');
+  const trBtn = $('#sm-btn-translate-readme');
+  if (link) {
+    if (MODAL_README.htmlUrl) { link.style.display = 'inline-flex'; link.href = MODAL_README.htmlUrl; }
+    else link.style.display = 'none';
+  }
+  if (toggle) {
+    if (MODAL_README.translated) {
+      toggle.style.display = 'inline-flex';
+      toggle.textContent = MODAL_README.showingTranslated ? '查看原文' : '查看译文';
+    } else toggle.style.display = 'none';
+  }
+  if (trBtn) {
+    trBtn.disabled = MODAL_README.loading || MODAL_README.translating || !MODAL_README.raw;
+    trBtn.textContent = MODAL_README.translating ? 'README 翻译中…' : '🤖 用模型翻译 README';
+  }
+  if (!view) return;
+  if (MODAL_README.loading && !MODAL_README.raw) { view.innerHTML = '<div class="sm-empty">正在加载主页 README…</div>'; return; }
+  if (!MODAL_README.raw) { view.innerHTML = `<div class="sm-empty">${esc(MODAL_README.error || '未找到公开 README')}</div>`; return; }
+  const showTr = MODAL_README.showingTranslated && MODAL_README.translated;
+  const banner = showTr ? '<div class="dim" style="font-size:10.5px;margin-bottom:6px">由所选模型按需翻译，原文未改动</div>' : '';
+  view.innerHTML = banner + renderSafeMarkdown(showTr ? MODAL_README.translated : MODAL_README.raw);
+}
+async function loadModalReadme(s, force = false) {
+  if (!s) return;
+  const slug = s.slug || s.id || '';
+  if (MODAL_README.slug !== slug || force) {
+    MODAL_README = { slug, raw: '', translated: '', showingTranslated: false, htmlUrl: '', loading: true, source: '', error: '', translating: false };
+    if (MODAL_SKILL && MODAL_SKILL.slug === slug) delete MODAL_SKILL._readmeTranslated;
+  }
+  MODAL_README.loading = true;
+  renderModalReadme();
+  const btn = $('#sm-btn-load-readme');
+  if (btn) { btn.disabled = true; btn.textContent = '加载中…'; }
+  try {
+    const r = await API.skillsRepoReadme(s.source || '', s.slug || '', s.sfId || '', s.githubUrl || '');
+    if (!MODAL_SKILL || (MODAL_SKILL.slug || MODAL_SKILL.id) !== slug) return;
+    MODAL_README = {
+      ...MODAL_README,
+      raw: r.content || '',
+      htmlUrl: r.htmlUrl || '',
+      source: r.source || '',
+      error: r.ok ? '' : (r.error || '未找到公开 README'),
+      loading: false,
+    };
+  } catch (e) {
+    if (!MODAL_SKILL || (MODAL_SKILL.slug || MODAL_SKILL.id) !== slug) return;
+    MODAL_README.loading = false;
+    MODAL_README.error = 'README 加载失败：' + (e?.message || e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '刷新 README'; }
+    renderModalReadme();
+  }
+}
+async function translateModalReadme() {
+  if (!MODAL_SKILL || !MODAL_README.raw) { toast('请先加载 README 原文', 'err'); return; }
+  if (MODAL_README.translating) return;
+  const picked = ($('#sm-translate-model')?.value || '').trim();
+  let prov = '';
+  let mod = '';
+  if (picked && picked.includes('::')) {
+    const idx = picked.indexOf('::');
+    prov = picked.slice(0, idx); mod = picked.slice(idx + 2);
+  }
+  MODAL_README.translating = true;
+  renderModalReadme();
+  try {
+    const r = await API.skillsTranslateMd({ text: MODAL_README.raw, provider: prov, model: mod, targetLang: 'zh' });
+    if (r && r.translation) {
+      MODAL_README.translated = r.translation;
+      MODAL_README.showingTranslated = true;
+      if (MODAL_SKILL) MODAL_SKILL._readmeTranslated = r.translation;
+      toast('README 已用模型翻译完成（可切换查看原文 / 译文）');
+    } else toast('未返回有效译文', 'err');
+  } catch (e) { toast('README 翻译失败：' + (e?.message || e), 'err'); }
+  finally { MODAL_README.translating = false; renderModalReadme(); }
+}
+function renderModalUpdates(r) {
+  const view = $('#sm-updates-view');
+  const link = $('#sm-releases-link');
+  if (!view) return;
+  const data = r || {};
+  const repo = data.repo || '';
+  if (link) {
+    const href = repo ? `https://github.com/${repo}/releases` : (data.skillforgeUrl || '');
+    if (href) { link.style.display = 'inline-flex'; link.href = href; link.textContent = repo ? '查看 Releases ↗' : '打开 SkillForge ↗'; }
+    else link.style.display = 'none';
+  }
+  const parts = [];
+  const releases = Array.isArray(data.releases) ? data.releases : [];
+  const commits = Array.isArray(data.commits) ? data.commits : [];
+  if (repo) parts.push(`<div class="dim" style="font-size:11px;font-family:var(--mono)">仓库：${esc(repo)}${data.updatedAt ? ` · 最近更新 ${esc(data.updatedAt)}` : ''}</div>`);
+  if (releases.length) {
+    parts.push(releases.map(rel => {
+      const dt = rel.publishedAt ? String(rel.publishedAt).slice(0, 10) : '';
+      const title = rel.url ? `<a href="${esc(rel.url)}" target="_blank" rel="noopener" style="color:var(--txt);text-decoration:none">${esc(rel.tag || rel.name)}${rel.name && rel.name !== rel.tag ? ` · ${esc(rel.name)}` : ''} ↗</a>` : esc(rel.tag || rel.name || 'Release');
+      return `<div class="sm-release-card"><div class="sm-release-head"><b style="font-size:12px">${title}</b><span class="dim" style="font-size:10.5px">${esc(dt)}${rel.author ? ` · ${esc(rel.author)}` : ''}</span></div>${rel.body ? `<div class="sm-release-body">${esc(rel.body)}</div>` : ''}</div>`;
+    }).join(''));
+  } else if (repo) {
+    parts.push('<div class="sm-empty">该仓库暂未发布 GitHub Release。</div>');
+  }
+  if (commits.length) {
+    parts.push(`<div class="sm-release-card"><div class="dim" style="font-size:11px;font-weight:600;margin-bottom:4px">最近提交</div>${commits.map(c => {
+      const dt = c.date ? String(c.date).slice(0, 10) : '';
+      const sha = c.url ? `<a class="sm-commit-sha" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.shortSha || String(c.sha || '').slice(0, 7))}</a>` : `<span class="sm-commit-sha">${esc(c.shortSha || '')}</span>`;
+      return `<div class="sm-commit-row">${sha}<span class="sm-commit-msg">${esc(c.message || '')}</span><span class="sm-commit-date">${esc(dt)}</span></div>`;
+    }).join('')}</div>`);
+  }
+  const sf = data.sfMeta;
+  if (!releases.length && !commits.length) {
+    if (sf && (sf.version || sf.updatedAt)) {
+      parts.push(`<div class="sm-release-card"><div class="sm-release-head"><b>SkillForge 版本：${esc(sf.version || '-')}</b><span class="dim">更新 ${esc(String(sf.updatedAt || '').slice(0, 10) || '-')}</span></div><div class="dim" style="font-size:11.5px;margin-top:4px">安装 ${Number(sf.installCount || 0).toLocaleString()} 次${sf.rating ? ` · 评分 ★ ${Number(sf.rating).toFixed(1)} (${sf.ratingCount || 0})` : ''}${sf.githubUrl ? ` · <a href="${esc(sf.githubUrl)}" target="_blank" rel="noopener">GitHub 仓库 ↗</a>` : ''}</div></div>`);
+    } else {
+      parts.push('<div class="sm-empty">暂无公开 Release / Commit 信息（可能是 SkillForge 独立收录技能）。</div>');
+    }
+  } else if (sf && sf.version) {
+    parts.push(`<div class="dim" style="font-size:11px">SkillForge 版本：${esc(sf.version)}${sf.updatedAt ? ` · 更新 ${esc(String(sf.updatedAt).slice(0, 10))}` : ''}</div>`);
+  }
+  view.innerHTML = parts.join('');
+}
+async function loadModalUpdates(s, force = false) {
+  if (!s) return;
+  const slug = s.slug || s.id || '';
+  MODAL_UPDATES = { slug, loading: true };
+  const view = $('#sm-updates-view');
+  if (view) view.innerHTML = '<div class="sm-empty">正在加载 Releases / 最近提交…</div>';
+  const link = $('#sm-releases-link'); if (link) link.style.display = 'none';
+  const btn = $('#sm-btn-load-updates');
+  if (btn) { btn.disabled = true; btn.textContent = '加载中…'; }
+  try {
+    const r = await API.skillsRepoUpdates(s.source || '', s.slug || '', s.sfId || '', s.githubUrl || '');
+    if (!MODAL_SKILL || (MODAL_SKILL.slug || MODAL_SKILL.id) !== slug) return;
+    MODAL_UPDATES = { slug, loading: false, data: r };
+    renderModalUpdates(r);
+  } catch (e) {
+    if (!MODAL_SKILL || (MODAL_SKILL.slug || MODAL_SKILL.id) !== slug) return;
+    if (view) view.innerHTML = `<div class="sm-empty">更新页加载失败：${esc(e?.message || e)}</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '刷新更新'; }
+  }
+}
 function openSkillModal(s) {
   if (!s) return;
   MODAL_SKILL = s;
@@ -175,11 +451,12 @@ function openSkillModal(s) {
   if (!modal) return;
   $('#sm-name').textContent = s.name || s.slug;
   $('#sm-source').textContent = s.source || '-';
-  const ghLink = /^[\w.-]+\/[\w.-]+$/.test(s.source || '') ? `https://github.com/${s.source}` : '';
+  const isGhRepo = /^[\w.-]+\/[\w.-]+$/.test(s.source || '');
+  const ghLink = /^https?:\/\//i.test(s.githubUrl || '') ? s.githubUrl : (isGhRepo ? `https://github.com/${s.source}` : (/^https?:\/\//.test(s.url || '') ? s.url : ''));
   const ghA = $('#sm-gh-link');
   if (ghA) {
     ghA.style.display = ghLink ? 'inline-flex' : 'none';
-    if (ghLink) ghA.href = ghLink;
+    if (ghLink) { ghA.href = ghLink; ghA.textContent = (isGhRepo || /github\.com/i.test(ghLink)) ? 'GitHub ↗' : 'SkillForge ↗'; }
   }
   const stEl = $('#sm-stars');
   if (stEl) {
@@ -193,29 +470,43 @@ function openSkillModal(s) {
     tierEl.className = `tag ${tr === 'S' ? 'warn' : (tr === 'A' ? 'ok' : '')}`;
     tierEl.textContent = `${tr}级 · ${tr === 'S' ? '精选推荐' : (tr === 'A' ? '高品质' : '功能性')}`;
   }
+  const rtEl = $('#sm-rating');
+  if (rtEl) {
+    if (s.rating != null) {
+      rtEl.style.display = 'inline-flex';
+      rtEl.textContent = `★ ${Number(s.rating).toFixed(1)}${s.ratingCount ? ` (${s.ratingCount})` : ''}`;
+      rtEl.title = 'SkillForge 评分';
+    } else rtEl.style.display = 'none';
+  }
+  const dmEl = $('#sm-domain');
+  if (dmEl) {
+    if (s.domain) { dmEl.style.display = 'inline-flex'; dmEl.textContent = `领域: ${s.domain}`; }
+    else dmEl.style.display = 'none';
+  }
   const inEl = $('#sm-installs');
   if (inEl) {
     if (s.installs != null) { inEl.style.display = 'inline-flex'; inEl.textContent = `↓ ${formatCompactNum(s.installs)}`; }
     else inEl.style.display = 'none';
   }
-  if ($('#sm-meta-stars')) $('#sm-meta-stars').textContent = typeof s.stars === 'number' ? Number(s.stars).toLocaleString() : '加载中…';
-  if ($('#sm-meta-forks')) $('#sm-meta-forks').textContent = '加载中…';
-  if ($('#sm-meta-updated')) $('#sm-meta-updated').textContent = '加载中…';
-  if ($('#sm-meta-license')) $('#sm-meta-license').textContent = '加载中…';
-  if ($('#sm-meta-author')) $('#sm-meta-author').textContent = String(s.source || '').split('/')[0] || '-';
-  if ($('#sm-meta-cli')) $('#sm-meta-cli').textContent = s.source ? `npx skills add ${s.source}` : '-';
-  if (s.source && /^[\w.-]+\/[\w.-]+$/.test(s.source)) {
+  if ($('#sm-meta-stars')) $('#sm-meta-stars').textContent = typeof s.stars === 'number' ? Number(s.stars).toLocaleString() : '-';
+  if ($('#sm-meta-forks')) $('#sm-meta-forks').textContent = '-';
+  if ($('#sm-meta-updated')) $('#sm-meta-updated').textContent = '-';
+  if ($('#sm-meta-license')) $('#sm-meta-license').textContent = '-';
+  if ($('#sm-meta-author')) $('#sm-meta-author').textContent = s.author || (String(s.source || '').split('/')[0] || '-');
+  const cliTxt = isGhRepo ? `npx skills add ${s.source} --skill ${s.slug}` : (s.url || (s.sfId ? `https://skills.yangsir.net/skill/${s.sfId}` : '-'));
+  if ($('#sm-meta-cli')) $('#sm-meta-cli').textContent = cliTxt;
+  if (isGhRepo) {
     API.skillsRepoMeta(s.source).then(m => {
       if (!MODAL_SKILL || MODAL_SKILL.slug !== s.slug) return;
       if ($('#sm-meta-stars')) $('#sm-meta-stars').textContent = typeof m.stars === 'number' ? Number(m.stars).toLocaleString() : '-';
       if ($('#sm-meta-forks')) $('#sm-meta-forks').textContent = typeof m.forks === 'number' ? Number(m.forks).toLocaleString() : '-';
       if ($('#sm-meta-updated')) $('#sm-meta-updated').textContent = m.updatedAt || '-';
       if ($('#sm-meta-license')) $('#sm-meta-license').textContent = m.license || '-';
-      if ($('#sm-meta-author')) $('#sm-meta-author').textContent = m.owner || '-';
+      if ($('#sm-meta-author')) $('#sm-meta-author').textContent = m.owner || '-'; 
       if ($('#sm-meta-cli')) $('#sm-meta-cli').textContent = m.cliCommand || `npx skills add ${s.source}`;
     }).catch(() => {});
   }
-  const zh = SKILL_CN_TRANS[s.slug] || '';
+  const zh = SKILL_CN_TRANS[s.slug] || s.descriptionZh || '';
   const en = s.description || '';
   const zhWrap = $('#sm-desc-zh-wrap');
   const hasEnText = /[a-zA-Z]{10,}/.test(en);
@@ -253,6 +544,10 @@ function openSkillModal(s) {
     }
   }
   $('#sm-md-raw').textContent = s._localContent || '// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文';
+  MODAL_README = { slug: s.slug || s.id || '', raw: '', translated: '', showingTranslated: false, htmlUrl: '', loading: true, source: '', error: '', translating: false };
+  renderModalReadme();
+  loadModalReadme(s, false);
+  loadModalUpdates(s, false);
   modal.classList.add('open');
 }
 
@@ -279,6 +574,7 @@ function renderCustomAndFavSkills() {
         <button class="btn primary" style="padding:4px 9px;font-size:11px" data-fav-act="session" data-fidx="${idx}">注入会话</button>
         <button class="btn ghost" style="padding:4px 9px;font-size:11px" data-fav-act="project" data-fidx="${idx}">装入项目</button>
         <button class="btn ghost" style="padding:4px 9px;font-size:11px" data-fav-act="global" data-fidx="${idx}">装入全局</button>
+        ${skillRepoUrl(s) ? `<button class="btn ghost" style="padding:4px 9px;font-size:11px" data-fav-copy="${esc(skillRepoUrl(s))}" title="一键复制项目地址">📋 复制地址</button>` : ''}
       </div>
     </div>`).join('');
   grid.querySelectorAll('[data-fav-rm]').forEach(b => b.addEventListener('click', () => {
@@ -287,13 +583,16 @@ function renderCustomAndFavSkills() {
     if (LAST_SKILLS_LIST.length) renderSkillCards();
     toast('已从收藏移除');
   }));
+  grid.querySelectorAll('[data-fav-copy]').forEach(b => b.addEventListener('click', () => {
+    copySkillRepoUrlValue(b.dataset.favCopy || '');
+  }));
   grid.querySelectorAll('[data-fav-act]').forEach(b => b.addEventListener('click', async () => {
     const s = FAV_SKILLS_LIST[Number(b.dataset.fidx)];
     if (!s) return;
     const act = b.dataset.favAct;
     b.disabled = true;
     try {
-      const r = await API.skillsInstall({ slug: s.slug, source: s.source, scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
+      const r = await API.skillsInstall({ slug: s.slug, source: s.source, sfId: s.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
       toast(act === 'session' ? `已注入 @${s.slug}` : `已安装至 ${r.installedPath}`);
       await scanInstalledSkills();
     } catch (e) { toast('操作失败: ' + e.message, 'err'); }
@@ -306,10 +605,11 @@ let _hydratingSkillDescs = false;
 let _zhRepollTimer = 0;
 async function hydrateSkillDescs() {
   if (_hydratingSkillDescs) return;
+  seedSkillZh(LAST_SKILLS_LIST);
   const targets = [];
   LAST_SKILLS_LIST.forEach((s, i) => {
     const needEn = !s.description && s.id;
-    const needZh = s.description && !SKILL_CN_TRANS[s.slug] && s.id;
+    const needZh = (s.description || s.descriptionZh) && !SKILL_CN_TRANS[s.slug] && s.id;
     if (needEn || needZh) targets.push({ id: s.id, idx: i, slug: s.slug });
   });
   if (!targets.length) return;
@@ -403,8 +703,10 @@ function renderSkillCards() {
     return;
   }
   box.innerHTML = viewList.map(({ s, idx: _i }) => {
-    const desc = SKILL_CN_TRANS[s.slug] || s.description || '';
-    const ghLink = /^[\w.-]+\/[\w.-]+$/.test(s.source || '') ? `https://github.com/${s.source}` : '';
+    const desc = SKILL_CN_TRANS[s.slug] || s.descriptionZh || s.description || '';
+    const isGhRepo = /^[\w.-]+\/[\w.-]+$/.test(s.source || '');
+    const ghLink = isGhRepo ? `https://github.com/${s.source}` : '';
+    const titleHref = ghLink || (/^https?:\/\//.test(s.url || '') ? s.url : '');
     const faved = isFavSkill(s.slug);
     const hasProj = INSTALLED_SKILL_MAP.project.has(s.slug);
     const hasGlob = INSTALLED_SKILL_MAP.global.has(s.slug);
@@ -413,22 +715,35 @@ function renderSkillCards() {
     const trCls = tr === 'S' ? 'warn' : (tr === 'A' ? 'ok' : '');
     const trLabel = isEn ? `Tier ${tr}` : `${tr}级`;
     const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
+    const srcs = Array.isArray(s.sources) ? s.sources : [];
+    const hasAg = srcs.includes('antigravity') || s.source === 'rmyndharis/antigravity-skills';
+    const hasSh = srcs.includes('skills.sh');
+    const hasSf = srcs.includes('skillforge') || s.source === 'skillforge' || !!s.sfId;
+    const repoUrl = skillRepoUrl(s);
+    const srcLine = s.source === 'skillforge'
+      ? `skillforge${s.author ? ' · ' + s.author : ''}`
+      : `${s.source}${s.author && !String(s.source || '').includes(s.author) ? ' · ' + s.author : ''}`;
     return `
       <div class="skill-card" data-open-slug="${esc(s.slug)}" style="cursor:pointer">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px">
-          <div style="min-width:0;flex:1">
-            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
-              ${ghLink ? `<a href="${esc(ghLink)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="打开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt);text-decoration:none">${esc(s.name)} ↗</a>` : `<span title="该技能无公开 GitHub 仓库" style="font-weight:700;font-size:13.5px;color:var(--txt)">${esc(s.name)}</span>`}
-              <span class="tag ${trCls}" style="font-size:10px;padding:1px 5px" title="${trTitle}">${trLabel}</span>
-              ${s.source === 'rmyndharis/antigravity-skills' ? '<span class="tag violet" style="font-size:10px;padding:1px 5px" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
-            </div>
-            <div class="agent-slug">${esc(s.source)}</div>
+        <div class="skill-card-head">
+          <div class="skill-card-title">
+            ${titleHref ? `<a href="${esc(titleHref)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${ghLink ? '打开 GitHub 仓库' : '打开 SkillForge 详情'}">${esc(s.name)} <span class="dim" style="font-weight:400">↗</span></a>` : `<span title="该技能无公开链接">${esc(s.name)}</span>`}
           </div>
-          <div style="display:inline-flex;align-items:center;gap:4px;flex:none">
-            <span class="tag warn" data-star-idx="${_i}" title="GitHub Star 数" style="display:${typeof s.stars === 'number' ? 'inline-flex' : 'none'};align-items:center;gap:3px;white-space:nowrap">★ ${typeof s.stars === 'number' ? formatCompactNum(s.stars) : ''}</span>
-            ${s.installs != null ? `<span class="tag ice" title="全网累计安装次数：${Number(s.installs).toLocaleString()} 次" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>${formatCompactNum(s.installs)}</span>` : '<span class="tag">SKILL</span>'}
-            <button class="btn ghost" data-skill-fav="${_i}" onclick="event.stopPropagation()" title="${faved ? '取消收藏' : '收藏到本地'}" style="padding:2px 6px;font-size:12px;color:${faved ? 'var(--err,#f87171)' : 'var(--sub)'}">${faved ? '♥' : '♡'}</button>
-          </div>
+          <button class="btn ghost" data-skill-fav="${_i}" onclick="event.stopPropagation()" title="${faved ? '取消收藏' : '收藏到本地'}" style="padding:2px 6px;font-size:12px;flex:none;color:${faved ? 'var(--err,#f87171)' : 'var(--sub)'}">${faved ? '♥' : '♡'}</button>
+        </div>
+        <div class="skill-card-meta">
+          <span class="tag ${trCls}" title="${trTitle}">${trLabel}</span>
+          ${hasAg ? '<span class="tag violet" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+          ${hasSh ? '<span class="tag ice" title="来自 skills.sh">skills.sh</span>' : ''}
+          ${hasSf ? '<span class="tag ok" title="来自 SkillForge (skills.yangsir.net)">SkillForge</span>' : ''}
+          ${s.domain ? `<span class="tag" title="SkillForge 领域">${esc(s.domain)}</span>` : ''}
+          ${s.rating != null ? `<span class="tag warn" title="SkillForge 评分 (${Number(s.ratingCount) || 0} 人)">★ ${Number(s.rating).toFixed(1)}${Number(s.ratingCount) ? ` (${Number(s.ratingCount)})` : ''}</span>` : ''}
+        </div>
+        <div class="skill-card-repo" title="${esc(srcLine)}">${esc(srcLine)}</div>
+        <div class="skill-card-stats">
+          <span class="tag warn" data-star-idx="${_i}" title="GitHub Star 数" style="display:${typeof s.stars === 'number' ? 'inline-flex' : 'none'};align-items:center;gap:3px;white-space:nowrap">★ ${typeof s.stars === 'number' ? formatCompactNum(s.stars) : ''}</span>
+          ${s.installs != null ? `<span class="tag ice" title="全网累计安装次数：${Number(s.installs).toLocaleString()} 次" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>${formatCompactNum(s.installs)}</span>` : '<span class="tag">SKILL</span>'}
+          ${repoUrl ? `<button class="btn ghost skill-copy-url" data-copy-repo="${esc(repoUrl)}" onclick="event.stopPropagation()" title="一键复制项目地址：${esc(repoUrl)}">📋 复制地址</button>` : ''}
         </div>
         <div class="muted skill-desc" data-desc-idx="${_i}" style="min-height:36px">${skillDescHtml(s)}</div>
         <div class="skill-actions" onclick="event.stopPropagation()">
@@ -451,6 +766,7 @@ function renderSkillCards() {
       </div>`;
   }).join('');
 
+  seedSkillZh(LAST_SKILLS_LIST);
   hydrateSkillDescs();
   hydrateSkillStars();
   $$('[data-open-slug]').forEach(card => card.addEventListener('click', () => {
@@ -471,10 +787,16 @@ function renderSkillCards() {
     renderCustomAndFavSkills();
     toast(added ? `已收藏 Skill [${s.slug}]` : `已取消收藏 [${s.slug}]`);
   }));
+  $$('[data-copy-repo]').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copySkillRepoUrlValue(btn.dataset.copyRepo || '');
+  }));
   $$('[data-skill-act]').forEach(btn => btn.addEventListener('click', async () => {
     const act = btn.dataset.skillAct;
     const slug = btn.dataset.sslug;
     const source = btn.dataset.ssrc;
+    const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
+    const sfId = item?.sfId || '';
     const cwd = $('#skill-target-cwd').value.trim() || 'E:/AGY-Office/AGY-Tools';
     btn.disabled = true;
     try {
@@ -489,6 +811,7 @@ function renderSkillCards() {
       const res = await API.skillsInstall({
         slug,
         source,
+        sfId,
         eco: CUR_SKILL_ECO,
         scope: act === 'global' ? 'global' : 'project',
         mode: act === 'session' ? 'session-inject' : 'install',
@@ -516,8 +839,9 @@ function renderSkillCards() {
     const slug = btn.dataset.skillCockpit;
     const source = btn.dataset.ssrc;
     const desc = btn.dataset.sdesc || '';
+    const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
     try {
-      await API.skillsInstall({ slug, source, mode: 'session-inject' });
+      await API.skillsInstall({ slug, source, sfId: item?.sfId || '', mode: 'session-inject' });
       loadRules();
     } catch {}
     const curTask = $('#flow-task').value.trim();
@@ -546,11 +870,16 @@ async function searchSkillsRegistry(q, forceRefresh = false) {
   const box = $('#skills-results');
   const tag = $('#skills-count-tag');
   const hint = $('#skills-query-hint');
-  const query = (q || 'agent').trim();
-  const cacheKey = `${CUR_SKILL_ECO}::${query}`;
+  const sfDomain = (CUR_SKILL_ECO === 'skills') ? ($('#skill-domain-filter')?.value || '') : '';
+  const rawInput = (q || '').trim();
+  // 选定领域且未输入关键词时浏览该领域；否则留空回退全局热门
+  const query = rawInput || (sfDomain ? '' : 'agent');
+  const cacheKey = `${CUR_SKILL_ECO}::${sfDomain}::${query}`;
   if (!forceRefresh && SKILL_ECO_CACHE.has(cacheKey)) {
     const cached = SKILL_ECO_CACHE.get(cacheKey);
     LAST_SKILLS_LIST = cached.skills || [];
+    seedSkillZh(LAST_SKILLS_LIST);
+    updateSkillSourceSummary(cached);
     tag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果（已缓存）`;
     if (cached.translatedFrom) {
       hint.style.display = 'inline-flex';
@@ -566,12 +895,14 @@ async function searchSkillsRegistry(q, forceRefresh = false) {
 
   tag.textContent = hasZh ? '模型翻译检索中…' : '检索中…';
   hint.style.display = 'none';
-  box.innerHTML = `<div class="muted" style="grid-column:1/-1">${hasZh ? `正在调用 ${esc(model)} 将「${esc(query)}」翻译为英文检索词并搜索 ${esc(CUR_SKILL_ECO)}…` : `正在聚合检索 ${esc(CUR_SKILL_ECO)} 生态…`}</div>`;
+  box.innerHTML = `<div class="muted" style="grid-column:1/-1">${hasZh ? `正在调用 ${esc(model)} 将「${esc(query)}」翻译为英文检索词并搜索 ${esc(CUR_SKILL_ECO)}…` : `正在聚合检索 ${esc(CUR_SKILL_ECO)} 生态（Antigravity Catalog · skills.sh · SkillForge）…`}</div>`;
 
   try {
-    const r = await API.skillsSearch(query, 100, model, hasZh, CUR_SKILL_ECO);
+    const r = await API.skillsSearch(query, 100, model, hasZh, CUR_SKILL_ECO, sfDomain);
     SKILL_ECO_CACHE.set(cacheKey, r);
     LAST_SKILLS_LIST = r.skills || [];
+    seedSkillZh(LAST_SKILLS_LIST);
+    updateSkillSourceSummary(r);
     tag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果`;
     if (r.translatedFrom) {
       hint.style.display = 'inline-flex';
@@ -633,6 +964,8 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
   saveFavSkills();
   loadSkillsProjects().then(() => scanInstalledSkills());
   renderCustomAndFavSkills();
+  loadSkillDomains();
+  updateSkillSourceSummary(null);
 
   $$('#skill-subtabs .view-tab').forEach(b => b.addEventListener('click', () => {
     const sub = b.dataset.ssub;
@@ -666,13 +999,34 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
     const cmd = $('#sm-meta-cli')?.textContent || '';
     if (cmd && cmd !== '-') { await copyToClipboard(cmd); toast('已复制安装命令：' + cmd); }
   });
+  $('#sm-btn-copy-repo')?.addEventListener('click', () => {
+    if (!MODAL_SKILL) return;
+    copySkillRepoUrlValue(skillRepoUrl(MODAL_SKILL));
+  });
+  $('#sm-btn-load-readme')?.addEventListener('click', () => {
+    if (MODAL_SKILL) loadModalReadme(MODAL_SKILL, true);
+  });
+  $('#sm-btn-load-updates')?.addEventListener('click', () => {
+    if (MODAL_SKILL) loadModalUpdates(MODAL_SKILL, true);
+  });
+  $('#sm-btn-translate-readme')?.addEventListener('click', translateModalReadme);
+  $('#sm-btn-toggle-readme')?.addEventListener('click', () => {
+    if (!MODAL_README.translated) return;
+    MODAL_README.showingTranslated = !MODAL_README.showingTranslated;
+    renderModalReadme();
+  });
   $$('#skill-eco-tabs .view-tab').forEach(b => b.addEventListener('click', () => {
     CUR_SKILL_ECO = b.dataset.eco || 'skills';
     $$('#skill-eco-tabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
-    searchSkillsRegistry($('#skill-q')?.value?.trim() || 'agent', false);
+    const df = $('#skill-domain-filter');
+    if (df) { df.disabled = CUR_SKILL_ECO !== 'skills'; df.style.opacity = CUR_SKILL_ECO === 'skills' ? '1' : '0.5'; }
+    searchSkillsRegistry($('#skill-q')?.value?.trim() || '', false);
   }));
+  $('#skill-domain-filter')?.addEventListener('change', () => {
+    if (CUR_SKILL_ECO === 'skills') searchSkillsRegistry($('#skill-q')?.value?.trim() || '', true);
+  });
   $('#btn-skill-eco-refresh')?.addEventListener('click', () => {
-    searchSkillsRegistry($('#skill-q')?.value?.trim() || 'agent', true);
+    searchSkillsRegistry($('#skill-q')?.value?.trim() || '', true);
   });
   (function initSkillsBackTop() {
     const btn = $('#btn-skills-back-top');
@@ -754,7 +1108,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
     const btn = $('#sm-btn-load-md');
     btn.disabled = true; btn.textContent = '拉取中…';
     try {
-      const r = await API.skillsReadme(MODAL_SKILL.source, MODAL_SKILL.slug);
+      const r = await API.skillsReadme(MODAL_SKILL.source, MODAL_SKILL.slug, MODAL_SKILL.sfId || '');
       $('#sm-md-raw').textContent = r.content || '// 未找到 SKILL.md 内容';
     } catch (e) { $('#sm-md-raw').textContent = '// 拉取失败：' + e.message; }
     finally { btn.disabled = false; btn.textContent = '加载完整 SKILL.md'; }
@@ -788,7 +1142,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
       if (LAST_SKILLS_LIST.length) renderSkillCards();
       return;
     }
-    const r = await API.skillsInstall({ slug: MODAL_SKILL.slug, source: MODAL_SKILL.source, scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
+    const r = await API.skillsInstall({ slug: MODAL_SKILL.slug, source: MODAL_SKILL.source, sfId: MODAL_SKILL.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
     if (act === 'session') {
       await copyToClipboard(`使用技能 @${MODAL_SKILL.slug}（来源 ${MODAL_SKILL.source}）协助执行当前任务。`);
       toast(`已注入当前会话规则并复制 @${MODAL_SKILL.slug}`);

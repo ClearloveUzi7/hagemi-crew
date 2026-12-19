@@ -84,6 +84,7 @@
     resolveAvatarUrl,
     PERSONA_AVATARS,
     buildRoundtableSvg,
+    bindPngDropToSeat,
     injectRoundtableAndCards
   };
 
@@ -156,10 +157,95 @@
       </svg>`;
   }
 
+  /** SillyTavern PNG/JSON character card drag & drop -> import persona + seat directly in current room */
+  function bindPngDropToSeat(root, getRoomFn, isEn) {
+    if (!root) return;
+    if (!root.dataset.pngDropBound) {
+      root.dataset.pngDropBound = '1';
+      let overlay = root.querySelector('#cr-drop-overlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'cr-drop-overlay';
+        overlay.className = 'cr-drop-overlay';
+        if (!root.style.position) root.style.position = 'relative';
+        root.appendChild(overlay);
+      }
+      root.addEventListener('dragover', (e) => {
+        const items = Array.from(e.dataTransfer?.items || []);
+        if (!items.some(it => it.kind === 'file')) return;
+        e.preventDefault();
+        overlay.classList.add('active');
+      });
+      root.addEventListener('dragleave', (e) => {
+        if (!root.contains(e.relatedTarget)) overlay.classList.remove('active');
+      });
+      root.addEventListener('drop', async (e) => {
+        overlay.classList.remove('active');
+        const files = Array.from(e.dataTransfer?.files || []);
+        const file = files.find(f => /\.png$/i.test(f.name) || f.type === 'image/png' || /\.json$/i.test(f.name) || f.type === 'application/json');
+        if (!file) return;
+        e.preventDefault();
+        try {
+          let body;
+          if (/\.json$/i.test(file.name) || file.type === 'application/json') {
+            body = { format: 'json', card: JSON.parse(await file.text()), filename: file.name };
+          } else {
+            const pngBase64 = await new Promise((res, rej) => {
+              const fr = new FileReader();
+              fr.onload = () => res(String(fr.result || ''));
+              fr.onerror = rej;
+              fr.readAsDataURL(file);
+            });
+            body = { format: 'png', pngBase64, filename: file.name };
+          }
+          const r = await fetch('/api/chatrooms/personas/import-card', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          const imp = await r.json().catch(() => ({}));
+          if (!r.ok || !imp?.ok || !imp.persona) return notify(imp?.error || (isEn ? 'Card import failed' : '角色卡导入失败'), 'err');
+          const room = typeof getRoomFn === 'function' ? getRoomFn() : null;
+          const p = imp.persona;
+          if (room?.id) {
+            const mid = 'm_' + Date.now().toString(36);
+            const newMember = {
+              id: mid,
+              memberId: mid,
+              displayName: (p.name && (p.name.zh || p.name.en)) || p.id,
+              personaId: p.id,
+              avatarUrl: p.avatarUrl || '',
+              color: p.color || '#818cf8',
+              muted: false
+            };
+            const pr = await fetch(`/api/chatrooms/${encodeURIComponent(room.id)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ members: [...(room.members || []), newMember] })
+            });
+            if (!pr.ok) throw new Error(isEn ? 'Failed to seat into room' : '加入房间失败');
+          }
+          notify(isEn ? `Imported card and seated: ${(p.name && (p.name.en || p.name.zh)) || p.id}` : `已导入角色卡「${(p.name && (p.name.zh || p.name.en)) || p.id}」并加入当前圆桌`);
+          if (window.HaGemiChatroom?.reloadActive) await window.HaGemiChatroom.reloadActive();
+          else window.HaGemiChatroom?.refresh?.();
+        } catch (err) {
+          notify(String(err?.message || err), 'err');
+        }
+      });
+    }
+    const overlay = root.querySelector('#cr-drop-overlay');
+    if (overlay) {
+      overlay.innerHTML = `<div style="font-size:26px">🃏</div><div style="font-weight:700">${isEn ? 'Drop SillyTavern PNG / JSON Character Card to Join Roundtable' : '松手即可导入 SillyTavern 角色卡并直接入座圆桌'}</div>`;
+    }
+  }
+
   function injectRoundtableAndCards(payload) {
     const { root, room, messages, personas, rightTab, isEn } = payload || {};
     if (!root || !room) return;
     if (room && typeof room === 'object') room.__isEn = Boolean(isEn);
+
+    // SillyTavern PNG/JSON drop-to-seat overlay on the chatroom root
+    bindPngDropToSeat(root, () => room, Boolean(isEn));
 
     // 清理旧版插入在消息流上方的圆桌条，统一收拢进顶栏下拉抽屉
     root.querySelectorAll('#cr-roundtable-strip').forEach(el => el.remove());

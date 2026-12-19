@@ -27,6 +27,43 @@ function writeMainUsageEnabled(dataDir, enabled) {
   writeFileSync(flag, JSON.stringify(payload, null, 2), 'utf8');
   return payload;
 }
+// 检测已安装的反重力客户端运行时补丁是否包含「主会话外接模型统计」写入代码。
+// 旧版补丁不会写 main-session-usage.jsonl，前端据此提示用户重跑补丁脚本；结果按 app.asar mtime/size 缓存 30s。
+const __mainUsageRecorderProbe = { key: '', ts: 0, installed: null };
+function detectMainUsageRecorder() {
+  const now = Date.now();
+  if (__mainUsageRecorderProbe.ts && (now - __mainUsageRecorderProbe.ts) < 30000) return __mainUsageRecorderProbe.installed;
+  const home = process.env.USERPROFILE || process.env.HOME || '.';
+  const localAppData = process.env.LOCALAPPDATA || join(home, 'AppData', 'Local');
+  const candidates = [];
+  const envRes = String(process.env.ANTIGRAVITY_RESOURCES_DIR || '').trim();
+  if (envRes) candidates.push(join(envRes, 'app.asar'));
+  candidates.push(
+    join(localAppData, 'Programs', 'antigravity', 'resources', 'app.asar'),
+    join(localAppData, 'Programs', 'Antigravity IDE', 'resources', 'app.asar'),
+    join(home, 'Applications', 'Antigravity.app', 'Contents', 'Resources', 'app.asar'),
+  );
+  for (const asarPath of candidates) {
+    try {
+      if (!existsSync(asarPath)) continue;
+      const st = statSync(asarPath);
+      const key = `${asarPath}:${st.size}:${st.mtimeMs}`;
+      if (__mainUsageRecorderProbe.key === key) {
+        __mainUsageRecorderProbe.ts = now;
+        return __mainUsageRecorderProbe.installed;
+      }
+      const buf = readFileSync(asarPath);
+      const installed = buf.includes('main-session-usage.jsonl');
+      __mainUsageRecorderProbe.key = key;
+      __mainUsageRecorderProbe.installed = installed;
+      __mainUsageRecorderProbe.ts = now;
+      return installed;
+    } catch { /* 尝试下一个候选路径 */ }
+  }
+  __mainUsageRecorderProbe.ts = now;
+  __mainUsageRecorderProbe.installed = null;
+  return null;
+}
 const __mainUsageLogCache = { path: '', offset: 0, entries: [], pending: '' };
 function readMainSessionTimeline(dataDir, maxEntries = 5000) {
   const { log } = mainUsagePaths(dataDir);
@@ -73,7 +110,8 @@ function readMainSessionTimeline(dataDir, maxEntries = 5000) {
             totalTokens: totalTok,
             cachedTokens: cachedTok,
             durationMs: Math.max(0, Math.floor(Number(e.latencyMs || 0) || 0)),
-            savedMainTokens: 0,
+            // 主会话外接模型承接的流量同样替主脑卸载额度（与派单同口径 75% 估算）
+            savedMainTokens: Math.round(totalTok * 0.75),
           });
         } catch { /* skip malformed line */ }
       }
@@ -168,6 +206,8 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
             const mainEntries = readMainSessionTimeline(orchStore.dataDir);
             const mainSummary = summarizeMainSessionUsage(mainEntries);
+            const mainPaths = mainUsagePaths(orchStore.dataDir);
+            const recorderInstalled = detectMainUsageRecorder();
             const analytics = {
               totalRuns: runs.length,
               okRuns: runs.filter(r => r.ok || r.status === 'completed' || r.status === 'success').length,
@@ -180,13 +220,47 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               bySession: storeAnalytics.bySession || [],
               insights: storeAnalytics.insights || [],
               timeline: storeAnalytics.timeline || [],
+              hourlyTimeline: storeAnalytics.hourlyTimeline || [],
+              ledgerUpdatedAt: storeAnalytics.ledgerUpdatedAt || 0,
               mainSession: {
                 enabled: mainEnabled,
                 summary: mainSummary,
                 timeline: mainEnabled ? mainEntries.slice() : [],
+                recorderInstalled,
+                logPath: mainPaths.log,
+                logExists: existsSync(mainPaths.log),
               },
             };
             { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics }); return true; }
+          }
+          // GET /api/orch/ledger — 轻量省流账本（只读 analytics + 主会话用量，不触发 MCP 模型列表/历史查询）
+          if (sub === '/ledger' && req.method === 'GET') {
+            const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
+            const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
+            const mainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const mainSummary = summarizeMainSessionUsage(mainEntries);
+            const mainPaths = mainUsagePaths(orchStore.dataDir);
+            const recorderInstalled = detectMainUsageRecorder();
+            const analytics = {
+              totals: storeAnalytics.totals || {},
+              channels: storeAnalytics.channels || [],
+              byProject: storeAnalytics.byProject || [],
+              bySession: storeAnalytics.bySession || [],
+              insights: storeAnalytics.insights || [],
+              timeline: storeAnalytics.timeline || [],
+              hourlyTimeline: storeAnalytics.hourlyTimeline || [],
+              ledgerUpdatedAt: storeAnalytics.ledgerUpdatedAt || 0,
+              generatedAt: Date.now(),
+              mainSession: {
+                enabled: mainEnabled,
+                summary: mainSummary,
+                timeline: mainEnabled ? mainEntries.slice() : [],
+                recorderInstalled,
+                logPath: mainPaths.log,
+                logExists: existsSync(mainPaths.log),
+              },
+            };
+            { send(200, { ok: true, analytics }); return true; }
           }
           // GET /api/orch/live-board — 实时任务看板：活跃任务 + 最近 6 条任务（每条附 buildProgressDigest(run) 与 matchedConstraint）+ 预算熔断状态
           if (sub === '/live-board' && req.method === 'GET') {
@@ -428,17 +502,20 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(200, { ok: true, ...saved }); return true; }
           }
           if (sub === '/reinforce' && req.method === 'POST') {
-            const validModes = new Set(['off', 'smart', 'always', 'dual', 'invincible', 'supreme']);
-            const mode = validModes.has(body.mode)
-              ? body.mode
-              : (body.enabled === false ? 'off' : 'smart');
+            const legacyMap = {
+              off: 'off', smart: 'smart',
+              always: 'collab', dual: 'collab', collab: 'collab',
+              invincible: 'supreme', 'zero-burn': 'supreme', supreme: 'supreme',
+            };
+            const raw = String(body?.mode || '').trim().toLowerCase();
+            const mode = legacyMap[raw] || (body?.enabled === false ? 'off' : 'smart');
             const cfg = orchStore.updateRoutingAndSettings({
               worker: { perTurnReinforce: mode !== 'off', reinforceMode: mode },
             });
             { send(200, {
               ok: true,
               perTurnReinforce: Boolean(cfg.worker?.perTurnReinforce),
-              reinforceMode: cfg.worker?.reinforceMode || (cfg.worker?.perTurnReinforce === false ? 'off' : 'smart'),
+              reinforceMode: legacyMap[cfg.worker?.reinforceMode] || (cfg.worker?.perTurnReinforce === false ? 'off' : 'smart'),
             }); return true; }
           }
           if (sub === '/run/abort' && req.method === 'POST') {

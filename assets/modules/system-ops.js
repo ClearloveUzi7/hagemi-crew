@@ -104,22 +104,18 @@
       var isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
       var cur = btn.value || 'smart';
       var tiers = isEn ? [
-        ['off', '0 · OFF — Silent; no hook injection (use Master Switch to hard-block dispatch)'],
-        ['smart', '1 · Smart (Default) — Triggers only on multi-file, refactor, debug, or audit tasks'],
-        ['always', '2 · Always — Forces at least 1 external worker step every turn (except slash cmds)'],
-        ['dual', '3 · Dual-Track — Dispatches execution + independent cross-model/HaGemi audit'],
-        ['invincible', '4 · Invincible — Main model plans & reviews only; heavy work goes to workers'],
-        ['supreme', '5 · Zero-Burn — Strictest: main model never edits or bulk-reads; delegates all + peer review']
+        ['off', '0 · OFF — No hook injection; main model acts freely'],
+        ['smart', '1 · Smart (Default) — Delegates only on multi-file, refactor, debug, or audit tasks'],
+        ['collab', '2 · Strong Collab — Main plans & reviews; workers handle coding, multi-file reads & peer audit'],
+        ['supreme', '3 · Zero-Burn — Main plans, dispatches & verifies only; zero hand-edits, full worker loop + compact ≤20-line return']
       ] : [
-        ['off', '0 · 协作关闭：不注入协作提醒（如需彻底禁派请关闭「调度总开关」）'],
-        ['smart', '1 · 智能按需（默认）：跳过闲聊，仅多文件/重构/排错/审计时提醒派单'],
-        ['always', '2 · 每轮强制：除斜杠命令外每轮至少拆一步外派执行'],
-        ['dual', '3 · 双轨交叉：外派执行后，再派异构模型或哈基米独立交叉审计'],
-        ['invincible', '4 · 无敌约束：主脑只做方案调度与验收，重活全量外派'],
-        ['supreme', '5 · 极核零耗：禁止主脑直接改文件与通读多文件，外派初审后主脑拍板']
+        ['off', '0 · 协作关闭：不注入协作提醒（彻底禁派请关「调度总开关」）'],
+        ['smart', '1 · 智能按需（默认）：跳过闲聊，仅多文件/重构/排错/审计时提醒外派'],
+        ['collab', '2 · 强力协作：主脑定案抽查，编码、多文件扫描与异构审计全外派'],
+        ['supreme', '3 · 极核零耗：主脑专注定案派单与对抗性终审；零手写零通读，外派闭环+≤20行硬压缩回传']
       ];
       return {
-        t: isEn ? 'Collaboration Intensity Tiers (0–5)' : '六档协作强度说明（0–5 档）',
+        t: isEn ? 'Collaboration Intensity Tiers (0–3)' : '四档协作强度说明（0–3 档）',
         d: tiers.map(function (it) { return (it[0] === cur ? '▶ ' : '   ') + it[1]; }).join('\n'),
         k: isEn ? 'Current: ' + cur.toUpperCase() : '当前选中：' + cur
       };
@@ -212,7 +208,16 @@
         ['刷新状态', 'Refresh Status'],
         ['重新拉取假绿守卫状态与命中告警', 'Re-fetch fake-green guard status and hit alerts'],
         ['保存失败：', 'Save failed: '],
-        ['未找到保存接口', 'No save endpoint found']
+        ['未找到保存接口', 'No save endpoint found'],
+        ['今日拦截', 'Blocked Today'],
+        ['今日告警', 'Warned Today'],
+        ['已拦截', 'Blocked'],
+        ['已放行', 'Allowed'],
+        ['超限告警', 'Over-cap Warn'],
+        ['暂无假绿拦截/放行记录', 'No fake-green records yet'],
+        ['下次命中将单次放行', 'Next hit will be allowed once'],
+        ['未启用', 'Disabled'],
+        ['已命中', 'Hit']
       );
     }
   } catch (e) {}
@@ -291,15 +296,51 @@
       if (!s) return;
       const cfg = (s && s.config && typeof s.config === 'object') ? s.config : {};
       const fg = (s && (s.fakeGreenGuard || s.fakeGreen)) || {};
-      const lastRec = fg.last || (Array.isArray(fg.blocks) ? fg.blocks[0] : null);
-      const hit = !!(fg.hit || fg.blocked || (lastRec && lastRec.blocked === true && !lastRec.allowed));
-      const reason = fg.reason || (lastRec && lastRec.reason) || '';
-      toggleFakeGreenWarn(hit, reason);
+      const blocks = Array.isArray(fg.blocks) ? fg.blocks : [];
+      const lastRec = fg.last || blocks[0] || null;
+      const blockedToday = Number(fg.blockedToday ?? (s.stats && s.stats.fakeGreenBlocked) ?? 0) || 0;
+      const warnedToday = Number(fg.warnedToday ?? (s.stats && s.stats.fakeGreenWarned) ?? 0) || 0;
+      const allowedToday = Number(fg.allowedOnceToday ?? (s.stats && s.stats.fakeGreenAllowedOnce) ?? 0) || 0;
       const fgDisabled = cfg.fakeGreenGuard === false || fg.enabled === false;
+      const allowOnce = fg.allowOnce === true || cfg.fakeGreenAllowOnce === true;
+      // 最近一次真实拦截（未被放行）才算「当前命中」；超上限降级告警(blocked:false)不再掩盖今日拦截统计
+      const lastBlocked = blocks.find(r => r && r.blocked === true && !r.allowed) || (lastRec && lastRec.blocked === true && !lastRec.allowed ? lastRec : null);
+      const lastBlockedTs = lastBlocked && Number(lastBlocked.t) ? Number(lastBlocked.t) : 0;
+      const lastRecTs = lastRec && Number(lastRec.t) ? Number(lastRec.t) : 0;
+      const recentHit = !!(lastBlockedTs && (Date.now() - lastBlockedTs) < 10 * 60 * 1000)
+        || !!(lastRec && lastRec.blocked === true && !lastRec.allowed && lastRecTs && (Date.now() - lastRecTs) < 10 * 60 * 1000);
+      const hit = !fgDisabled && !!(fg.hit || fg.blocked || recentHit);
+      const reason = (lastBlocked && lastBlocked.reason) || (lastRec && lastRec.reason) || fg.reason || '';
+      toggleFakeGreenWarn(hit, reason);
       const badge = q('#ac-fake-green-badge');
       if (badge) {
-        badge.textContent = hit ? '已命中' : (fgDisabled ? '未启用' : '待命中');
-        badge.className = 'tag ' + (hit ? 'err' : (fgDisabled ? '' : 'warn'));
+        if (fgDisabled) { badge.textContent = '未启用'; badge.className = 'tag'; }
+        else if (hit) { badge.textContent = '已命中'; badge.className = 'tag err'; }
+        else if (blockedToday > 0) { badge.textContent = `今日拦截 ${blockedToday}`; badge.className = 'tag err'; }
+        else if (warnedToday > 0 || allowedToday > 0) { badge.textContent = `今日告警 ${warnedToday} · 单次放行 ${allowedToday}`; badge.className = 'tag warn'; }
+        else { badge.textContent = '待命中'; badge.className = 'tag warn'; }
+      }
+      const statsEl = q('#ac-fake-green-stats');
+      if (statsEl) {
+        const lastTime = lastRec && lastRec.t ? new Date(Number(lastRec.t)).toLocaleString() : '-';
+        const lastState = lastRec ? (lastRec.allowed ? '已放行' : (lastRec.blocked ? '已拦截' : '超限告警')) : '暂无记录';
+        statsEl.textContent = `今日拦截 ${blockedToday} · 告警 ${warnedToday} · 单次放行 ${allowedToday} · 最近：${lastState}${reason ? '（' + reason + '）' : ''} · ${lastTime}` + (allowOnce ? ' · 下次命中将单次放行' : '');
+      }
+      const listEl = q('#ac-fake-green-list');
+      if (listEl) {
+        if (!blocks.length) {
+          listEl.innerHTML = '<div class="dim" style="font-size:11.5px">暂无假绿拦截/放行记录</div>';
+        } else {
+          listEl.innerHTML = blocks.slice(0, 5).map(r => {
+            const t = r && r.t ? new Date(Number(r.t)).toLocaleString() : '-';
+            const st = r && r.allowed ? '已放行' : (r && r.blocked ? '已拦截' : '超限告警');
+            const cls = r && r.allowed ? 'ok' : (r && r.blocked ? 'err' : 'warn');
+            return `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:11.5px">
+              <span><span class="tag ${cls}" style="font-size:10px;padding:0 5px">${st}</span> ${esc(r.reason || '')}${r.count ? ` ×${r.count}` : ''}</span>
+              <span class="dim" style="white-space:nowrap">${esc(t)}</span>
+            </div>`;
+          }).join('');
+        }
       }
       if (fgT) {
         if (typeof fg.enabled === 'boolean') fgT.checked = fg.enabled;
@@ -307,6 +348,7 @@
       }
     } catch (e) {}
   }
+  window.refreshContextHud = refreshContextHud;
   refreshContextHud();
   setInterval(refreshContextHud, 15000);
 
@@ -363,7 +405,11 @@
       if (fgT && typeof v === 'boolean') fgT.checked = v;
     } catch (e) {}
   }
-  q('#btn-fake-green-refresh')?.addEventListener('click', async () => { await loadFakeGreenCfg(); await refreshContextHud(); });
+  q('#btn-fake-green-refresh')?.addEventListener('click', async () => {
+    await loadFakeGreenCfg();
+    await refreshContextHud();
+    if (typeof toast === 'function') toast('已刷新假绿守卫状态');
+  });
   q('#btn-fg-allow-once')?.addEventListener('click', async () => {
     try {
       let res = null;
@@ -487,7 +533,7 @@
       const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
       return [
         '【哈基米工程队 / HaGemi Crew 诊断信息】',
-        '- 版本：v2.1.0',
+        '- 版本：v2.2.0',
         `- 外观与语言：theme=${theme}, lang=${lang}`,
         `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
         `- 平台 UA：${navigator.userAgent}`,
@@ -505,7 +551,7 @@
       }
     });
     document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
-      const subj = encodeURIComponent('[HaGemi Crew v2.1.0] 问题反馈 / 功能建议');
+      const subj = encodeURIComponent('[HaGemi Crew v2.2.0] 问题反馈 / 功能建议');
       const body = encodeURIComponent(buildDiagText());
       openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
     });

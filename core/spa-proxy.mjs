@@ -48,6 +48,7 @@ export function createSpaProxy(options = {}) {
     bus = null,
     router = null,
     adapter = null,
+    writeRuntime = true, // 测试/临时实例可传 false，避免覆写真实 runtime.json
   } = options;
 
   // 自动续跑真实引擎地址（原 auto-continue 插件 dashboard，默认固定端口 18797）
@@ -230,7 +231,7 @@ async function handleApi(req, res, url) {
           }
           const ext = extname(poFull);
           const mime = MIME_TYPES[ext] || (ext === '.ico' ? 'image/x-icon' : ext === '.woff2' ? 'font/woff2' : 'application/octet-stream');
-          res.writeHead(200, { 'Content-Type': mime, ...(ext === '.html' ? { 'Cache-Control': 'no-store' } : {}) });
+          res.writeHead(200, { 'Content-Type': mime, ...(['.html', '.js', '.mjs', '.css'].includes(ext) ? { 'Cache-Control': 'no-store' } : {}) });
           res.end(readFileSync(poFull));
           return;
         }
@@ -266,7 +267,7 @@ async function handleApi(req, res, url) {
         if (!existsSync(full) || !statSync(full).isFile()) {
           const index = resolve(spaDir, indexFile);
           if (existsSync(index)) {
-            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
             res.end(readFileSync(index));
             return;
           }
@@ -276,7 +277,7 @@ async function handleApi(req, res, url) {
         }
         const ext = extname(full);
         const mime = MIME_TYPES[ext] || 'application/octet-stream';
-        res.writeHead(200, { 'Content-Type': mime, ...(ext === '.html' ? { 'Cache-Control': 'no-store' } : {}) });
+        res.writeHead(200, { 'Content-Type': mime, ...(['.html', '.js', '.mjs', '.css'].includes(ext) ? { 'Cache-Control': 'no-store' } : {}) });
         res.end(readFileSync(full));
         } catch (err) {
           log('REQ-ERROR', err?.message || String(err));
@@ -297,19 +298,23 @@ async function handleApi(req, res, url) {
       server.listen(port, '127.0.0.1', () => {
         actualPort = server.address().port;
         log('START', `127.0.0.1:${actualPort} instance=${instanceId}`);
-        // 落盘 runtime.json 供外部探活与端口发现使用
-        try {
-          const runtimePath = join(spaDir, 'runtime.json');
-          writeFileSync(runtimePath, JSON.stringify({
-            port: actualPort,
-            instanceId,
-            pid: process.pid,
-            bind: '127.0.0.1',
-            startedAt: new Date().toISOString(),
-          }, null, 2), 'utf8');
-          log('RUNTIME-JSON', `port=${actualPort} written`);
-        } catch (e) {
-          log('RUNTIME-JSON-FAIL', e.message);
+        // 落盘 runtime.json 供外部探活与端口发现使用（测试可传 writeRuntime:false 禁止写入）
+        if (writeRuntime !== false) {
+          try {
+            const runtimePath = join(spaDir, 'runtime.json');
+            writeFileSync(runtimePath, JSON.stringify({
+              port: actualPort,
+              instanceId,
+              pid: process.pid,
+              bind: '127.0.0.1',
+              startedAt: new Date().toISOString(),
+            }, null, 2), 'utf8');
+            log('RUNTIME-JSON', `port=${actualPort} written`);
+          } catch (e) {
+            log('RUNTIME-JSON-FAIL', e.message);
+          }
+        } else {
+          log('RUNTIME-JSON', 'skipped (writeRuntime=false)');
         }
         res({ port: actualPort, instanceId });
       });

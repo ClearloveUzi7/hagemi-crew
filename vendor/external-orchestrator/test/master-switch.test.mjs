@@ -169,7 +169,8 @@ test("PreInvocation Hook: 总开关休眠时对外接模型也静默跳过", asy
     const hookInput = {
       conversationId: "conv-master-switch-test",
       initialNumSteps: 1,
-      modelName: "models/openai/mock-1--medium"
+      modelName: "auto",
+      lastUserInput: "请重构这两个模块并补充单元测试"
     };
 
     // 休眠态：即使外接模型 + perTurnReinforce=true 也返回 {}
@@ -184,7 +185,7 @@ test("PreInvocation Hook: 总开关休眠时对外接模型也静默跳过", asy
     assert.equal(activeRes.code, 0);
     const parsed = JSON.parse(activeRes.out);
     assert.ok(Array.isArray(parsed.injectSteps) && parsed.injectSteps.length === 1);
-    assert.match(parsed.injectSteps[0].systemMessage.systemMessage, /苍蓝协奏台/);
+    assert.match(parsed.injectSteps[0].systemMessage.systemMessage, /哈基米/);
   } finally {
     rmTmp(dir);
   }

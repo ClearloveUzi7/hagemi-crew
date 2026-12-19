@@ -53,7 +53,23 @@
         pmode: '工作陪伴：技术结论严谨，仅首尾带人格口吻；全沉浸：全程完全代入人设。'
       },
       modes: { casual: '🛋️ 自由闲聊', debate: '⚔️ 圆桌辩论', warroom: '🏗️ 项目研讨会', brainstorm: '🎭 灵感脑暴' },
-      billingOffload: '计入主脑省流', billingDirect: '仅记外接消耗'
+      billingOffload: '计入主脑省流', billingDirect: '仅记外接消耗',
+      voteBtn: '🗳️ 投票', voteTitle: '发起全员结构化投票', voteTopicPh: '输入投票议题（如：是否采用方案 A？）', voteRun: '开始投票',
+      voteSupport: '赞成', voteOppose: '反对', voteAbstain: '弃权', voteCardTitle: '圆桌投票', voteConfidence: '信心',
+      voteDone: '全员投票完成', voting: '全员正在投票…', noVoteTopic: '请先输入投票议题',
+      podcastBtn: '🎧 听圆桌', podcastOn: '播客模式已开启：新发言将自动朗读', podcastOff: '播客模式已关闭',
+      snippetBtn: '📎 挂代码', snippetTitle: '挂入工作区代码切片 / git diff', snippetPathPh: '工作区相对路径，如 assets/chatroom.js',
+      snippetStart: '起始行', snippetLines: '行数', snippetFile: '挂入文件切片', snippetDiff: '挂入 git diff',
+      snippetAttached: '已挂入工作区切片：', snippetFail: '挂入代码切片失败',
+      budgetChipTitle: '房间 Token 预算（点击调高预算或重置计数）', budgetCapLabel: '累计预算上限 (tokens，0 = 不限)',
+      budgetSave: '保存预算', budgetReset: '重置已用计数', budgetResetDone: '已重置本房间累计 Token 计数',
+      budgetSaved: '已更新房间预算上限', budgetExhaustedHint: '已达上限：点此调高预算或重置计数',
+      forkBtn: '🌿 分叉', forkTitleSuffix: ' (分叉)', forkedNotify: '已从该消息分叉出平行房间',
+      saveRuleMsg: '🛡️ 入避坑库', deleteConfirm: '彻底删除该房间？删除后无法从界面找回。',
+      autoStoppedBudget: '已达房间预算上限，提前停止',
+      exportDone: '已导出 Markdown', exportFailed: '导出失败：', exportEmpty: '导出内容为空',
+      loadFailed: '聊天室加载失败', loadFailedPrefix: '聊天室加载失败：', openRoomFailed: '打开房间失败：', renderFailedPrefix: '渲染失败：', retry: '重试',
+      triggerLabels: { mention: '被 @点名', blind: '首轮盲答', topic: '命中话题关键词', follow: '交叉反驳接力', round: '轮值补位' }
     },
     en: {
       rooms: 'Chatrooms', templates: '1-Click Templates', newRoom: '+ Blank Room',
@@ -107,7 +123,23 @@
         pmode: 'Companion keeps tech analysis crisp; Immersive stays 100% in character.'
       },
       modes: { casual: '🛋️ Casual Lounge', debate: '⚔️ Council Debate', warroom: '🏗️ Project War Room', brainstorm: '🎭 Brainstorm' },
-      billingOffload: 'Counts as Main-Model Savings', billingDirect: 'Direct External Usage'
+      billingOffload: 'Counts as Main-Model Savings', billingDirect: 'Direct External Usage',
+      voteBtn: '🗳️ Vote', voteTitle: 'Structured vote for all members', voteTopicPh: 'Vote topic (e.g. Adopt Plan A?)', voteRun: 'Start Vote',
+      voteSupport: 'Support', voteOppose: 'Oppose', voteAbstain: 'Abstain', voteCardTitle: 'Roundtable Vote', voteConfidence: 'Confidence',
+      voteDone: 'Vote finished', voting: 'All members are voting…', noVoteTopic: 'Please enter a vote topic',
+      podcastBtn: '🎧 Listen', podcastOn: 'Podcast mode on: new replies will be read aloud', podcastOff: 'Podcast mode off',
+      snippetBtn: '📎 Snippet', snippetTitle: 'Attach workspace code snippet / git diff', snippetPathPh: 'Workspace-relative path, e.g. assets/chatroom.js',
+      snippetStart: 'Start line', snippetLines: 'Lines', snippetFile: 'Attach File Slice', snippetDiff: 'Attach git diff',
+      snippetAttached: 'Attached workspace snippet: ', snippetFail: 'Failed to attach snippet',
+      budgetChipTitle: 'Room token budget (click to raise budget or reset counter)', budgetCapLabel: 'Budget cap (tokens, 0 = unlimited)',
+      budgetSave: 'Save Budget', budgetReset: 'Reset Counter', budgetResetDone: 'Room token counter reset',
+      budgetSaved: 'Room budget cap updated', budgetExhaustedHint: 'Limit reached: raise budget or reset counter here',
+      forkBtn: '🌿 Fork', forkTitleSuffix: ' (Fork)', forkedNotify: 'Forked a parallel room from this message',
+      saveRuleMsg: '🛡️ To Rules', deleteConfirm: 'Permanently delete this room? This cannot be undone in UI.',
+      autoStoppedBudget: 'Stopped early: room budget reached',
+      exportDone: 'Markdown exported', exportFailed: 'Export failed: ', exportEmpty: 'Export returned empty content',
+      loadFailed: 'Failed to load chatroom', loadFailedPrefix: 'Failed to load chatroom: ', openRoomFailed: 'Failed to open room: ', renderFailedPrefix: 'Render failed: ', retry: 'Retry',
+      triggerLabels: { mention: '@mentioned', blind: 'Blind R1', topic: 'Topic keyword', follow: 'Cross-rebuttal', round: 'Round-robin' }
     }
   };
 
@@ -137,6 +169,16 @@
     const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
     if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
     return j;
+  }
+  function renderFatal(err) {
+    const el = state.root;
+    if (!el) return;
+    const msg = esc(err?.message || String(err || ''));
+    el.innerHTML = `<div class="cr-col cr-fatal">
+      <div class="cr-fatal-title">${esc(t('loadFailed'))}</div>
+      <div class="cr-fatal-msg">${msg}</div>
+      <button type="button" class="cr-mini-btn" style="padding:5px 14px" onclick="window.HaGemiChatroom && window.HaGemiChatroom.refresh()">${esc(t('retry'))}</button>
+    </div>`;
   }
 
   const state = {
@@ -174,7 +216,12 @@
     avatarLibrary: null,
     expandedMembers: {},
     delegatedBound: false,
-    lastSeenCounts: (() => { try { return JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}'); } catch { return {}; } })(),
+    lastSeenCounts: (() => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem('cr_last_seen_v1') || '{}');
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      } catch { return {}; }
+    })(),
     unreadTimer: null,
     snapshot: null,
     selectedMentions: new Set(),
@@ -184,7 +231,13 @@
     atStartPos: -1,
     rightTab: 'members',
     sse: null,
-    statusText: ''
+    statusText: '',
+    budgetMenuOpen: false,
+    snippetMenuOpen: false,
+    voteMenuOpen: false,
+    podcastOn: false,
+    blindRevealAnim: false,
+    blindRevealTimer: null
   };
 
   function closeSse() {
@@ -256,6 +309,10 @@
             updateStatusStrip();
           } else if ((data.type === 'user_message' || data.type === 'member_message') && data.message) {
             appendOrReplaceMessage(data.message);
+            if (data.type === 'member_message' && data.message.role !== 'user' && data.message.senderType !== 'vote') {
+              const memIdx = Math.max(0, (state.room?.members || []).findIndex(x => (x.memberId || x.id) === data.message.memberId));
+              window.HaGemiTheater?.speakMessage?.(data.message.content, memIdx);
+            }
           } else if (
             data.type === 'blind_reveal' || data.type === 'blind_revealed' ||
             data.type === 'round_done' || data.type === 'converged' ||
@@ -265,6 +322,7 @@
             data.type === 'member_pass' || data.type === 'member_error' ||
             data.type === 'message_regenerated'
           ) {
+            if (data.type === 'blind_reveal' || data.type === 'blind_revealed') state.blindRevealAnim = true;
             if (data.type === 'converged') notify(isEn() ? 'All members passed — discussion converged.' : '全员 [PASS]，观点已收敛，可点击一键总结');
             if (data.type === 'round_done' || data.type === 'aborted' || data.type === 'round_aborted' || data.type === 'summary_done' || data.type === 'summary_created') {
               state.statusText = '';
@@ -332,7 +390,8 @@
     const bodyEl = row.querySelector('.cr-msg-body');
     if (bodyEl) {
       const content = data.content || '';
-      bodyEl.innerHTML = content ? formatMessageBody(content) : '<span class="cr-typing-dots"><span></span><span></span><span></span></span>';
+      const cleanContent = window.HaGemiTheater?.extractMood ? window.HaGemiTheater.extractMood(content).cleanText : content;
+      bodyEl.innerHTML = cleanContent ? formatMessageBody(cleanContent) : '<span class="cr-typing-dots"><span></span><span></span><span></span></span>';
     }
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }
@@ -412,33 +471,46 @@
   }
 
   async function loadOverview() {
-    await loadProviders();
-    await loadAvatarLibrary();
-    const res = await api('/api/chatrooms');
-    state.rooms = res.rooms || [];
-    state.templates = res.templates || [];
-    state.personas = res.personas || [];
-    state.modePresets = res.modePresets || {};
-    if (res.userProfile) state.userProfile = res.userProfile;
-    if (res.hostProfile) state.hostProfile = res.hostProfile;
-    if (res.modelHealth) state.modelHealth = res.modelHealth;
-    if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
-      state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
-      closeSse();
+    try {
+      await loadProviders();
+      await loadAvatarLibrary();
+      const res = await api('/api/chatrooms');
+      state.rooms = res.rooms || [];
+      state.templates = res.templates || [];
+      state.personas = res.personas || [];
+      state.modePresets = res.modePresets || {};
+      if (res.userProfile) state.userProfile = res.userProfile;
+      if (res.hostProfile) state.hostProfile = res.hostProfile;
+      if (res.modelHealth) state.modelHealth = res.modelHealth;
+      if (state.activeRoomId && !state.rooms.some(r => r.id === state.activeRoomId)) {
+        state.activeRoomId = null; state.room = null; state.messages = []; state.summaries = [];
+        closeSse();
+      }
+      if (!state.activeRoomId && state.rooms.length) {
+        try {
+          await loadRoomDetail(state.rooms[0].id, false);
+        } catch (detailErr) {
+          console.error('[chatroom] loadRoomDetail failed', detailErr);
+          notify(t('openRoomFailed') + (detailErr?.message || String(detailErr)), 'err');
+          state.room = null; state.messages = []; state.summaries = [];
+          render();
+        }
+      } else {
+        render();
+      }
+      startUnreadPoller();
+    } catch (err) {
+      console.error('[chatroom] loadOverview failed', err);
+      notify(t('loadFailedPrefix') + (err?.message || String(err)), 'err');
+      renderFatal(err);
     }
-    if (!state.activeRoomId && state.rooms.length) {
-      await loadRoomDetail(state.rooms[0].id, false);
-    } else {
-      render();
-    }
-    startUnreadPoller();
   }
 
   async function loadRoomDetail(roomId, quiet) {
     if (!roomId) return;
     const prevId = state.activeRoomId;
-    state.activeRoomId = roomId;
     const res = await api('/api/chatrooms/' + encodeURIComponent(roomId));
+    state.activeRoomId = roomId;
     state.room = res.room;
     state.messages = res.messages || [];
     state.summaries = res.summaries || [];
@@ -458,6 +530,13 @@
     } catch {}
     if (prevId !== roomId) {
       state.selectedMentions.clear();
+      state.rulesMenuOpen = false;
+      state.filterMenuOpen = false;
+      state.budgetMenuOpen = false;
+      state.snippetMenuOpen = false;
+      state.voteMenuOpen = false;
+      state.blindRevealAnim = false;
+      window.HaGemiTheater?.stopSpeaking?.();
       connectSse(roomId);
       render();
       const box = state.root && state.root.querySelector('#cr-messages');
@@ -563,7 +642,13 @@
     state.statusText = isEn() ? 'HaGemi members are chatting on their own (3 rounds)…' : '🔥 哈基米们正在自由热聊（连聊 3 轮，随时可点暂停）…';
     updateStatusStrip();
     try {
-      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-chat', { method: 'POST', body: JSON.stringify({ rounds: 3 }) });
+      const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-chat', { method: 'POST', body: JSON.stringify({ rounds: 3 }) });
+      const r = res?.result || {};
+      if (r.stoppedByBudget) {
+        notify(isEn()
+          ? `${t('autoStoppedBudget')}${r.usedTokens ? ` (${r.usedTokens}/${r.budgetTokens})` : ''}`
+          : `已达房间预算上限，提前停止${r.usedTokens ? `（${r.usedTokens} / ${r.budgetTokens} tokens）` : ''}，可在顶栏调高预算或重置计数`, 'err');
+      }
       await loadRoomDetail(state.room.id, false);
     } catch (e) { notify(e.message, 'err'); }
     finally { state.statusText = ''; updateStatusStrip(); }
@@ -596,13 +681,23 @@
     if (!state.room) return;
     try {
       const r = await fetch('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/export-md');
+      if (!r.ok) {
+        const errTxt = await r.text().catch(() => '');
+        throw new Error(t('exportFailed') + ('HTTP ' + r.status) + (errTxt ? ' ' + errTxt.slice(0, 120) : ''));
+      }
       const md = await r.text();
+      if (!md || !md.trim()) throw new Error(t('exportEmpty'));
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `chatroom-${state.room.id}.md`;
+      a.href = url;
+      const safeTitle = String(state.room.title || state.room.id || 'chatroom').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'chatroom';
+      a.download = `${safeTitle}.md`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch {} }, 1500);
+      notify(`${t('exportDone')}：${a.download}`);
     } catch (e) { notify(e.message, 'err'); }
   }
 
@@ -774,6 +869,71 @@
     listEl.innerHTML = buildRoomsHtml();
   }
 
+  function formatTriggerReason(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (!isEn()) return s;
+    const map = {
+      '被 @点名': '@mentioned',
+      '首轮盲答': 'Blind R1',
+      '命中话题关键词': 'Topic keyword',
+      '轮值补位': 'Round-robin',
+      '交叉反驳接力': 'Cross-rebuttal'
+    };
+    return map[s] || s;
+  }
+
+  function buildVoteCardHtml(m) {
+    let data = null;
+    try { data = JSON.parse(String(m.content || '{}')); } catch { data = null; }
+    const topic = data?.topic || (isEn() ? 'Roundtable Vote' : '圆桌投票');
+    const results = Array.isArray(data?.results) ? data.results : [];
+    const cnt = { support: 0, oppose: 0, abstain: 0 };
+    for (const r of results) { if (cnt[r?.stance] !== undefined) cnt[r.stance] += 1; else cnt.abstain += 1; }
+    const stanceLabel = (s) => s === 'support' ? t('voteSupport') : s === 'oppose' ? t('voteOppose') : t('voteAbstain');
+    const stanceIcon = (s) => s === 'support' ? '✅' : s === 'oppose' ? '❌' : '⚪';
+    const rows = results.map(r => {
+      const conf = Math.max(1, Math.min(5, Number(r?.confidence) || 1));
+      const cls = ['support', 'oppose'].includes(r?.stance) ? r.stance : 'abstain';
+      return `<div class="cr-vote-row">
+        <span class="cr-vote-name">${esc(r?.displayName || r?.memberId || '?')}</span>
+        <span class="cr-vote-stance ${cls}">${stanceIcon(r?.stance)} ${esc(stanceLabel(r?.stance))}</span>
+        <span class="cr-vote-conf" title="${esc(t('voteConfidence'))} ${conf}/5">${'<i class="on"></i>'.repeat(conf)}${'<i></i>'.repeat(5 - conf)}</span>
+        <span class="cr-vote-reason" title="${esc(r?.reason || '')}">${esc(r?.reason || '')}</span>
+      </div>`;
+    }).join('');
+    return `<div class="cr-msg-row other cr-vote-row-wrap" style="--role-col:#6366f1">
+      <div class="cr-msg-col" style="width:100%">
+        <div class="cr-msg-namebar"><span class="cr-msg-sender">🗳️ ${esc(t('voteCardTitle'))}</span><span class="cr-msg-meta">${m.round ? 'R' + esc(String(m.round)) : ''}</span></div>
+        <div class="cr-msg cr-vote-card">
+          <div class="cr-vote-topic">${esc(topic)}</div>
+          <div class="cr-vote-tally">
+            <span class="cr-vote-stance support">✅ ${esc(t('voteSupport'))} ${cnt.support}</span>
+            <span class="cr-vote-stance oppose">❌ ${esc(t('voteOppose'))} ${cnt.oppose}</span>
+            <span class="cr-vote-stance abstain">⚪ ${esc(t('voteAbstain'))} ${cnt.abstain}</span>
+          </div>
+          <div class="cr-vote-rows">${rows || '<div style="font-size:11px;color:var(--sub)">—</div>'}</div>
+          <div class="cr-msg-actions">
+            <button class="cr-mini-btn" data-cr-copy="${esc(m.id)}">${esc(t('copyBtn'))}</button>
+            <button class="cr-mini-btn" data-cr-fork="${esc(m.id)}">${esc(t('forkBtn'))}</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function triggerBlindRevealAnim(box) {
+    if (!state.blindRevealAnim || !box) return;
+    const els = box.querySelectorAll('.cr-msg.blind-revealing');
+    if (els.length) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        els.forEach(el => el.classList.remove('blind-revealing'));
+      }));
+    }
+    clearTimeout(state.blindRevealTimer);
+    state.blindRevealTimer = setTimeout(() => { state.blindRevealAnim = false; }, 900);
+  }
+
   function buildMessagesHtml(r) {
     if (!r) return `<div class="cr-empty">${esc(t('placeholder'))}</div>`;
     const fTxt = String(state.msgFilterText || '').trim().toLowerCase();
@@ -787,6 +947,11 @@
     let prevKey = null;
     let prevPassed = false;
     return list.map(m => {
+      if (m.senderType === 'vote') {
+        prevKey = '__VOTE__';
+        prevPassed = false;
+        return buildVoteCardHtml(m);
+      }
       const isUser = m.role === 'user' || m.senderType === 'user';
       const memObj = !isUser ? (r.members || []).find(x => (x.memberId || x.id) === m.memberId) : null;
       const pObj = memObj ? state.personas.find(x => x.id === memObj.personaId) : null;
@@ -803,8 +968,13 @@
       prevKey = senderKey;
       prevPassed = false;
       const blindSealed = m.visibility === 'blind' && !r.state?.blindRevealed;
-      const stateCls = blindSealed ? 'blind blind-sealed' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '');
-      const bodyTxt = blindSealed ? t('blindSealed') : (m.content || '');
+      const revealAnim = state.blindRevealAnim && m.visibility === 'blind' && !blindSealed ? ' blind-revealing' : '';
+      const stateCls = blindSealed ? 'blind blind-sealed' : (m.status === 'error' || m.status === 'timeout' ? 'error' : '') + revealAnim;
+      const rawBody = blindSealed ? t('blindSealed') : (m.content || '');
+      const moodInfo = (!blindSealed && window.HaGemiTheater?.extractMood) ? window.HaGemiTheater.extractMood(rawBody) : { mood: '', emoji: '', cleanText: rawBody };
+      const bodyTxt = moodInfo.cleanText;
+      const moodBadge = moodInfo.emoji ? `<span class="cr-mood-badge" title="${esc(moodInfo.mood)}">${moodInfo.emoji}</span>` : '';
+      const triggerTag = (!isUser && m.triggerReason) ? `<span class="cr-trigger-tag" title="${esc(formatTriggerReason(m.triggerReason))}">🎯 ${esc(formatTriggerReason(m.triggerReason))}</span>` : '';
       const mProv = m.modelInfo?.providerId || m.providerId || m.model?.providerId || '';
       const mMod = m.modelInfo?.model || (typeof m.model === 'string' ? m.model : m.model?.model) || '';
       const modelTag = mMod ? (mProv ? `${mProv}/${mMod}` : mMod) : '';
@@ -853,6 +1023,8 @@
                 <button class="cr-mini-btn" data-cr-copy="${esc(m.id)}">${esc(t('copyBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-pin-mem="${esc(m.id)}">${esc(t('pinBtn'))}</button>
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
+                ${!isUser ? `<button class="cr-mini-btn" data-cr-to-rule="${esc(m.id)}">${esc(t('saveRuleMsg'))}</button>` : ''}
+                <button class="cr-mini-btn" data-cr-fork="${esc(m.id)}">${esc(t('forkBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
               </div>`;
       return `
@@ -861,7 +1033,9 @@
           <div class="cr-msg-col">
             ${grouped ? '' : `<div class="cr-msg-namebar">
               <span class="cr-msg-sender">${esc(senderLabel)}</span>
+              ${moodBadge}
               ${personaBadge}
+              ${triggerTag}
               <span class="cr-msg-meta">${esc(metaText)}</span>
             </div>`}
             <div class="cr-msg ${stateCls}" title="${esc(metaText)}">
@@ -879,6 +1053,7 @@
     if (!box || !state.room) return;
     const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 90;
     box.innerHTML = buildMessagesHtml(state.room);
+    triggerBlindRevealAnim(box);
     if (forceScroll || nearBottom) {
       box.scrollTop = box.scrollHeight;
     }
@@ -887,6 +1062,7 @@
 
   function render() {
     if (!state.root) return;
+    try {
     // 在完整重绘前保存聊天滚动位置与用户正在输入的内容、光标与焦点，彻底防止跳顶与打断输入！
     const prevMsgBox = state.root.querySelector('#cr-messages');
     const savedScroll = prevMsgBox ? {
@@ -933,7 +1109,21 @@
       const spkLabel = (rules.speakersPerRound === 0 || rules.speakersPerRound === undefined) ? t('spkAll') : String(rules.speakersPerRound);
       const pMode = rules.personaMode || ((r.mode === 'casual' || r.mode === 'brainstorm') ? 'immersive' : 'companion');
       const rulesSummary = `${lenLabel} · ${spkLabel} · ${pMode === 'companion' ? t('pmCompanion') : t('pmImmersive')}${rules.intimate ? ' · 🔒' : ''}`;
-      const budgetTxt = `💰 ${esc(t('budgetLabel'))}: <b>${Math.round(((r.state?.totalInputTokens || 0) + (r.state?.totalOutputTokens || 0)) / 100) / 10}k</b> / ${Number(rules.roomBudgetTokens ?? 60000) > 0 ? Math.round(Number(rules.roomBudgetTokens ?? 60000) / 1000) + 'k' : '∞'}`;
+      const budgetBridge = window.HaGemiChatBridge?.budgetInfo ? window.HaGemiChatBridge.budgetInfo(r) : null;
+      const usedTok = budgetBridge ? budgetBridge.used : (Number(r.state?.totalInputTokens || 0) + Number(r.state?.totalOutputTokens || 0));
+      const bCapRaw = rules.roomBudgetTokens;
+      const bCapNum = bCapRaw === undefined || bCapRaw === null ? 60000 : Number(bCapRaw);
+      const bCapEnabled = Number.isFinite(bCapNum) && bCapNum > 0;
+      const bPct = budgetBridge ? budgetBridge.pct : (bCapEnabled ? Math.min(100, Math.round((usedTok / bCapNum) * 100)) : 0);
+      const bOver = budgetBridge ? budgetBridge.over : (bCapEnabled && usedTok >= bCapNum);
+      const bCol = budgetBridge ? budgetBridge.col : (bOver ? 'var(--err)' : bPct >= 80 ? 'var(--warn)' : 'var(--ok)');
+      const fmtK = (n) => Number(n) >= 1000 ? (Math.round(Number(n) / 100) / 10) + 'k' : String(Math.round(Number(n) || 0));
+      const budgetChip = `<button type="button" class="cr-budget-chip ${bOver ? 'over' : ''}" id="cr-btn-budget" title="${esc(t('budgetChipTitle'))}">
+          <span class="cr-budget-ico">💰</span>
+          <span class="cr-budget-num">${fmtK(usedTok)} / ${bCapEnabled ? fmtK(bCapNum) : '∞'}</span>
+          <span class="cr-budget-track"><span class="cr-budget-fill" style="width:${bPct}%;background:${bCol}"></span></span>
+        </button>`;
+      const budgetTxt = `💰 ${esc(t('budgetLabel'))}: <b>${fmtK(usedTok)}</b> / ${bCapEnabled ? fmtK(bCapNum) : '∞'}${bOver ? ` · <span style="color:var(--err)">${esc(t('budgetExhaustedHint'))}</span>` : ''}`;
 
       const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}"><span class="cr-chip-glyph" style="background:var(--brand-grad)">📢</span><span>@${esc(t('mentionAll'))}</span></button>`;
       const mentionChips = allChip + (r.members || []).filter(m => !m.muted).map(m => {
@@ -949,30 +1139,35 @@
 
       centerHtml = `
         <div class="cr-unified-bar" style="--ambient-col:${esc(roomAccent)}">
-          <div class="cr-bar-left">
-            <div class="room-title-wrap">
-              <div class="room-title-main">
-                <b title="${esc(r.title)}">${esc(r.title)}</b>
-                <select id="cr-mode-sel" class="inp cr-mode-sel">
-                  ${Object.entries(modes).map(([k, v]) => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
-                </select>
-                <span class="cr-mode-tag">${esc(billingTxt)}</span>
-              </div>
-              <div class="room-subtitle">${esc(`${activeMembers.length} ${isEn() ? 'HaGemi on stage' : '位哈基米在场'}`)}</div>
+          <div class="cr-bar-main">
+            <div class="room-title-main">
+              <b title="${esc(r.title)}">${esc(r.title)}</b>
+              <select id="cr-mode-sel" class="inp cr-mode-sel">
+                ${Object.entries(modes).map(([k, v]) => `<option value="${k}" ${r.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+              </select>
+              <span class="cr-mode-tag">${esc(billingTxt)}</span>
             </div>
+            <span class="room-subtitle inline">${esc(`${activeMembers.length} ${isEn() ? 'HaGemi on stage' : '位哈基米在场'}`)}</span>
+            <span class="cr-bar-spacer"></span>
+            ${budgetChip}
             <button type="button" class="cr-avatar-stack-btn ${state.rtOpen ? 'open' : ''}" id="cr-btn-rt-toggle" title="${esc(t('rtTitle'))}">
               <span class="cr-stack-imgs">${stackHtml}</span>
               <span class="cr-stack-label">${esc(t('rtBtn'))} ${state.rtOpen ? '▴' : '▾'}</span>
             </button>
           </div>
-          <div class="cr-bar-actions">
-            <button class="cr-icon-btn" id="cr-btn-rules-menu" title="${esc(t('rulesBtn'))}">${esc(t('rulesBtn'))}<span class="cr-rules-sum">${esc(rulesSummary)}</span> ▾</button>
-            <button class="cr-icon-btn" id="cr-btn-filter-menu" title="${esc(t('filterTitle'))}">🔍 ${esc(t('filterBtn'))}</button>
-            <button class="cr-icon-btn primary" id="cr-btn-sum">${esc(t('summarize'))}</button>
-            <button class="cr-icon-btn" id="cr-btn-next">${esc(t('nextRound'))}</button>
-            <button class="cr-icon-btn" id="cr-btn-autochat">${esc(t('autoChat'))}</button>
-            <button class="cr-icon-btn danger" id="cr-btn-abort">${esc(t('pause'))}</button>
-            <button class="cr-icon-btn" id="cr-btn-md" title="${esc(t('exportMd'))}">📄 MD</button>
+          <div class="cr-bar-actions-row">
+            <div class="cr-bar-actions">
+              <button class="cr-icon-btn" id="cr-btn-rules-menu" title="${esc(t('rulesBtn'))}">${esc(t('rulesBtn'))}<span class="cr-rules-sum">${esc(rulesSummary)}</span> ▾</button>
+              <button class="cr-icon-btn" id="cr-btn-filter-menu" title="${esc(t('filterTitle'))}">🔍 ${esc(t('filterBtn'))}</button>
+              <button class="cr-icon-btn" id="cr-btn-snippet-menu" title="${esc(t('snippetTitle'))}">${esc(t('snippetBtn'))}</button>
+              <button class="cr-icon-btn" id="cr-btn-vote-menu" title="${esc(t('voteTitle'))}">${esc(t('voteBtn'))}</button>
+              <button class="cr-icon-btn ${state.podcastOn ? 'active' : ''}" id="cr-btn-podcast" title="${esc(t('podcastBtn'))}" aria-pressed="${state.podcastOn ? 'true' : 'false'}">${esc(t('podcastBtn'))}</button>
+              <button class="cr-icon-btn primary" id="cr-btn-sum">${esc(t('summarize'))}</button>
+              <button class="cr-icon-btn" id="cr-btn-next">${esc(t('nextRound'))}</button>
+              <button class="cr-icon-btn" id="cr-btn-autochat">${esc(t('autoChat'))}</button>
+              <button class="cr-icon-btn danger" id="cr-btn-abort">${esc(t('pause'))}</button>
+              <button class="cr-icon-btn" id="cr-btn-md" title="${esc(t('exportMd'))}">📄 MD</button>
+            </div>
           </div>
           <div class="cr-rules-popover ${state.rulesMenuOpen ? 'open' : ''}" id="cr-rules-popover">
             <div class="cr-rules-grid">
@@ -1017,6 +1212,37 @@
               ${(r.members || []).map(m => `<option value="${esc(m.memberId || m.id)}" ${state.msgFilterMember === (m.memberId || m.id) ? 'selected' : ''}>${esc(m.displayName || m.memberId)}</option>`).join('')}
             </select>
             <div class="cr-budget-line">${budgetTxt}</div>
+          </div>
+          <div class="cr-popover cr-budget-popover ${state.budgetMenuOpen ? 'open' : ''}" id="cr-budget-popover">
+            <div class="cr-pop-title">💰 ${esc(t('budgetLabel'))}</div>
+            <div class="cr-budget-line">${budgetTxt}</div>
+            <label class="cr-pop-row">
+              <span>${esc(t('budgetCapLabel'))}</span>
+              <input type="number" id="cr-budget-cap" class="inp" min="0" step="1000" value="${bCapEnabled ? bCapNum : 0}" style="width:106px" />
+            </label>
+            <div class="cr-pop-actions">
+              <button type="button" class="btn ghost" id="cr-btn-budget-reset">${esc(t('budgetReset'))}</button>
+              <button type="button" class="btn primary" id="cr-btn-budget-save">${esc(t('budgetSave'))}</button>
+            </div>
+          </div>
+          <div class="cr-popover cr-snippet-popover ${state.snippetMenuOpen ? 'open' : ''}" id="cr-snippet-popover">
+            <div class="cr-pop-title">${esc(t('snippetTitle'))}</div>
+            <input type="text" id="cr-snippet-path" class="inp" placeholder="${esc(t('snippetPathPh'))}" />
+            <div class="cr-pop-row">
+              <label>${esc(t('snippetStart'))} <input type="number" id="cr-snippet-start" class="inp" min="1" value="1" style="width:70px" /></label>
+              <label>${esc(t('snippetLines'))} <input type="number" id="cr-snippet-lines" class="inp" min="10" max="150" value="120" style="width:70px" /></label>
+            </div>
+            <div class="cr-pop-actions">
+              <button type="button" class="btn ghost" id="cr-btn-snippet-diff">${esc(t('snippetDiff'))}</button>
+              <button type="button" class="btn primary" id="cr-btn-snippet-file">${esc(t('snippetFile'))}</button>
+            </div>
+          </div>
+          <div class="cr-popover cr-vote-popover ${state.voteMenuOpen ? 'open' : ''}" id="cr-vote-popover">
+            <div class="cr-pop-title">${esc(t('voteTitle'))}</div>
+            <input type="text" id="cr-vote-topic" class="inp" placeholder="${esc(t('voteTopicPh'))}" />
+            <div class="cr-pop-actions">
+              <button type="button" class="btn primary" id="cr-btn-vote-run">${esc(t('voteRun'))}</button>
+            </div>
           </div>
         </div>
         <div class="cr-rt-drawer ${state.rtOpen ? 'open' : ''}" id="cr-rt-drawer">
@@ -1381,6 +1607,7 @@
       </div>
     `;
     bindEvents();
+    triggerBlindRevealAnim(state.root.querySelector('#cr-messages'));
     // 恢复聊天滚动位置（切换右侧页签绝不跳回顶部）
     if (savedScroll) {
       const nextBox = state.root.querySelector('#cr-messages');
@@ -1396,6 +1623,11 @@
           try { nextTa.setSelectionRange(savedInput.start, savedInput.end); } catch {}
         }
       }
+    }
+    } catch (err) {
+      console.error('[chatroom] render failed', err);
+      notify(t('renderFailedPrefix') + (err?.message || String(err)), 'err');
+      renderFatal(err);
     }
   }
 
@@ -1419,6 +1651,7 @@
     }));
     root.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (!window.confirm(t('deleteConfirm'))) return;
       await api('/api/chatrooms/' + encodeURIComponent(b.dataset.crDel), { method: 'DELETE' });
       await loadOverview();
     }));
@@ -1572,6 +1805,81 @@
     root.querySelector('#cr-btn-abort')?.addEventListener('click', abortCurrent);
     root.querySelector('#cr-btn-sum')?.addEventListener('click', doSummarize);
     root.querySelector('#cr-btn-md')?.addEventListener('click', exportMd);
+    const closeAllMenus = () => {
+      state.rulesMenuOpen = false; state.filterMenuOpen = false;
+      state.budgetMenuOpen = false; state.snippetMenuOpen = false; state.voteMenuOpen = false;
+      root.querySelectorAll('.cr-popover, #cr-rules-popover, #cr-filter-popover').forEach(p => p.classList.remove('open'));
+    };
+    const togglePop = (key, sel) => {
+      const wasOpen = state[key];
+      closeAllMenus();
+      state[key] = !wasOpen;
+      root.querySelector(sel)?.classList.toggle('open', state[key]);
+    };
+    root.querySelector('#cr-btn-budget')?.addEventListener('click', () => togglePop('budgetMenuOpen', '#cr-budget-popover'));
+    root.querySelector('#cr-btn-snippet-menu')?.addEventListener('click', () => togglePop('snippetMenuOpen', '#cr-snippet-popover'));
+    root.querySelector('#cr-btn-vote-menu')?.addEventListener('click', () => togglePop('voteMenuOpen', '#cr-vote-popover'));
+    root.querySelector('#cr-btn-podcast')?.addEventListener('click', () => {
+      const th = window.HaGemiTheater;
+      if (!th) return notify(isEn() ? 'Web Speech API unavailable' : '当前浏览器不支持语音播报', 'err');
+      const next = !th.isPodcastOn();
+      th.setPodcastEnabled(next);
+      state.podcastOn = next;
+      notify(next ? t('podcastOn') : t('podcastOff'));
+      const btn = root.querySelector('#cr-btn-podcast');
+      if (btn) { btn.classList.toggle('active', next); btn.setAttribute('aria-pressed', next ? 'true' : 'false'); }
+    });
+    root.querySelector('#cr-btn-budget-save')?.addEventListener('click', async () => {
+      if (!state.room) return;
+      const raw = Number(root.querySelector('#cr-budget-cap')?.value);
+      const cap = Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+      state.budgetMenuOpen = false;
+      try {
+        await saveRoomPatch({ rules: { ...(state.room?.rules || {}), roomBudgetTokens: cap } });
+        notify(t('budgetSaved'));
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    root.querySelector('#cr-btn-budget-reset')?.addEventListener('click', async () => {
+      if (!state.room) return;
+      state.budgetMenuOpen = false;
+      try {
+        await saveRoomPatch({ resetBudget: true });
+        notify(t('budgetResetDone'));
+      } catch (e) { notify(e.message, 'err'); }
+    });
+    const attachSnippet = (fallbackName, body) => api('/api/chatrooms/workspace-snippet', { method: 'POST', body: JSON.stringify(body) }).then((res) => {
+      if (!res?.content || !String(res.content).trim()) throw new Error(t('exportEmpty'));
+      state.pendingAttachments.push({ name: res.name || fallbackName || 'snippet', size: String(res.content).length, content: String(res.content) });
+      state.snippetMenuOpen = false;
+      notify(t('snippetAttached') + (res.name || fallbackName || ''));
+      render();
+    }).catch((e) => notify(`${t('snippetFail')}：${e.message}`, 'err'));
+    root.querySelector('#cr-btn-snippet-file')?.addEventListener('click', () => {
+      const filePath = root.querySelector('#cr-snippet-path')?.value?.trim() || '';
+      if (!filePath) return notify(t('snippetPathPh'), 'err');
+      const startLine = Math.max(1, Number(root.querySelector('#cr-snippet-start')?.value) || 1);
+      const maxLines = Math.min(150, Math.max(10, Number(root.querySelector('#cr-snippet-lines')?.value) || 120));
+      attachSnippet('snippet', { filePath, startLine, maxLines });
+    });
+    root.querySelector('#cr-btn-snippet-diff')?.addEventListener('click', () => {
+      attachSnippet('git-diff-stat.txt', { kind: 'git-diff' });
+    });
+    root.querySelector('#cr-btn-vote-run')?.addEventListener('click', async () => {
+      if (!state.room) return;
+      const topic = root.querySelector('#cr-vote-topic')?.value?.trim() || '';
+      if (!topic) return notify(t('noVoteTopic'), 'err');
+      const btn = root.querySelector('#cr-btn-vote-run');
+      if (btn) btn.disabled = true;
+      state.statusText = t('voting');
+      updateStatusStrip();
+      try {
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/vote', { method: 'POST', body: JSON.stringify({ topic }) });
+        state.voteMenuOpen = false;
+        notify(t('voteDone'));
+        await loadRoomDetail(state.room.id, false);
+      } catch (e) { notify(e.message, 'err'); }
+      finally { state.statusText = ''; updateStatusStrip(); }
+    });
     root.querySelector('#cr-btn-rt-toggle')?.addEventListener('click', () => {
       state.rtOpen = !state.rtOpen;
       const drawer = root.querySelector('#cr-rt-drawer');
@@ -1597,8 +1905,9 @@
       state.filterMenuOpen = !state.filterMenuOpen;
       root.querySelector('#cr-filter-popover')?.classList.toggle('open', state.filterMenuOpen);
       if (state.filterMenuOpen) {
-        state.rulesMenuOpen = false;
+        state.rulesMenuOpen = false; state.budgetMenuOpen = false; state.snippetMenuOpen = false; state.voteMenuOpen = false;
         root.querySelector('#cr-rules-popover')?.classList.remove('open');
+        root.querySelectorAll('.cr-popover').forEach(p => p.classList.remove('open'));
       }
     });
     root.querySelectorAll('[data-cr-av-toggle]').forEach(btn => btn.addEventListener('click', () => {
@@ -1977,11 +2286,15 @@
     root.querySelector('#cr-btn-to-cockpit')?.addEventListener('click', () => {
       const latest = state.summaries[state.summaries.length - 1];
       if (!latest) return;
-      const txt = `[来自哈基米聊天室: ${state.room?.title || ''}]\nTL;DR: ${latest.tldr || ''}\n行动项:\n` + (latest.actionItems || []).map(a => '- ' + (typeof a === 'string' ? a : a.title)).join('\n');
-      const taskInp = document.getElementById('flow-task') || document.getElementById('dispatch-task');
-      if (taskInp) taskInp.value = txt;
-      if (typeof window.switchPerspective === 'function') window.switchPerspective('cockpit');
-      notify(isEn() ? 'Filled into Execution Console' : '已将讨论纪要填入执行控制台');
+      const txt = `TL;DR: ${latest.tldr || ''}\n${t('actions')}:\n` + (latest.actionItems || []).map(a => '- ' + (typeof a === 'string' ? a : (a.title || a.action || ''))).join('\n');
+      if (window.HaGemiChatBridge?.sendSummaryToCockpit) {
+        window.HaGemiChatBridge.sendSummaryToCockpit(txt, state.room?.title || '');
+      } else {
+        const taskInp = document.getElementById('flow-task') || document.getElementById('dispatch-task');
+        if (taskInp) taskInp.value = txt;
+        if (typeof window.switchPerspective === 'function') window.switchPerspective('cockpit');
+        notify(isEn() ? 'Filled into Execution Console' : '已将讨论纪要填入执行控制台');
+      }
     });
     root.querySelector('#cr-btn-to-rule')?.addEventListener('click', async () => {
       const latest = state.summaries[state.summaries.length - 1];
@@ -2005,7 +2318,9 @@
         state.rulesMenuOpen = !state.rulesMenuOpen;
         if (state.rulesMenuOpen) {
           state.filterMenuOpen = false;
+          state.budgetMenuOpen = false; state.snippetMenuOpen = false; state.voteMenuOpen = false;
           state.root.querySelector('#cr-filter-popover')?.classList.remove('open');
+          state.root.querySelectorAll('.cr-popover').forEach(p => p.classList.remove('open'));
         }
         const pop = state.root.querySelector('#cr-rules-popover');
         if (pop) pop.classList.toggle('open', state.rulesMenuOpen);
@@ -2021,6 +2336,13 @@
         const pop = state.root.querySelector('#cr-filter-popover');
         if (pop) pop.classList.remove('open');
       }
+      ['budgetMenuOpen::#cr-budget-popover::#cr-btn-budget', 'snippetMenuOpen::#cr-snippet-popover::#cr-btn-snippet-menu', 'voteMenuOpen::#cr-vote-popover::#cr-btn-vote-menu'].forEach((spec) => {
+        const [key, popSel, btnSel] = spec.split('::');
+        if (state[key] && !target.closest(popSel) && !target.closest(btnSel)) {
+          state[key] = false;
+          state.root.querySelector(popSel)?.classList.remove('open');
+        }
+      });
       const roomItem = target.closest('[data-cr-room]');
       if (roomItem && !target.closest('[data-cr-del]') && !target.closest('[data-cr-pin]')) {
         loadRoomDetail(roomItem.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
@@ -2040,6 +2362,7 @@
       const delRoomBtn = target.closest('[data-cr-del]');
       if (delRoomBtn) {
         e.stopPropagation();
+        if (!window.confirm(t('deleteConfirm'))) return;
         await api('/api/chatrooms/' + encodeURIComponent(delRoomBtn.dataset.crDel), { method: 'DELETE' });
         await loadOverview();
         return;
@@ -2098,12 +2421,38 @@
         } catch (err) { notify(err.message, 'err'); }
         return;
       }
+      const forkBtn = target.closest('[data-cr-fork]');
+      if (forkBtn && state.room) {
+        try {
+          const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/fork', {
+            method: 'POST',
+            body: JSON.stringify({ msgId: forkBtn.dataset.crFork, title: `${state.room.title || ''}${t('forkTitleSuffix')}` })
+          });
+          notify(t('forkedNotify'));
+          await loadOverview();
+          if (res?.room?.id) await loadRoomDetail(res.room.id, false);
+        } catch (err) { notify(err.message, 'err'); }
+        return;
+      }
+      const toRuleBtn = target.closest('[data-cr-to-rule]');
+      if (toRuleBtn) {
+        const msg = (state.messages || []).find(m => m.id === toRuleBtn.dataset.crToRule);
+        if (msg && window.HaGemiChatBridge?.saveMessageToAvoidRules) {
+          await window.HaGemiChatBridge.saveMessageToAvoidRules(msg.content, msg.senderName || msg.memberName || msg.memberId || '');
+        }
+        return;
+      }
     });
   }
 
   window.HaGemiChatroom = {
-    mount(el) { state.root = el; ensureDelegatedListeners(); loadOverview().catch(e => notify(e.message, 'err')); },
-    refresh() { if (state.root) loadOverview().catch(() => {}); },
+    mount(el) { state.root = el; ensureDelegatedListeners(); loadOverview(); },
+    refresh() { if (state.root) loadOverview(); },
+    async reloadActive() {
+      if (!state.root) return;
+      if (state.activeRoomId) await loadRoomDetail(state.activeRoomId, false);
+      else await loadOverview();
+    },
     setLang(lang) { state.lang = lang === 'en' ? 'en' : 'zh'; if (state.root) render(); },
     getState() { return { room: state.room, messages: state.messages, personas: state.personas, rightTab: state.rightTab, isEn: isEn() }; },
     addPendingAttachment(att) { if (!att) return; state.pendingAttachments.push(att); render(); },

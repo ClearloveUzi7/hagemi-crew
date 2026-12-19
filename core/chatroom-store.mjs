@@ -288,6 +288,33 @@ export const BUILTIN_PERSONAS = [
 ];
 
 // ---------------------------------------------------------------------------
+// 内置人设默认哈基米立绘映射（直连 branding/ 现有 442 张立绘，零新增图片体积）
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_BUILTIN_AVATARS = Object.freeze({
+  "persona-architect": "/branding/engineering/engineering-software-architect.jpg",
+  "persona-skeptic": "/branding/engineering/engineering-code-reviewer.jpg",
+  "persona-operator": "/branding/engineering/engineering-sre.jpg",
+  "persona-pragmatist": "/branding/engineering/engineering-rapid-prototyper.jpg",
+  "persona-devil-advocate": "/branding/engineering/engineering-threat-detection-engineer.jpg",
+  "persona-economist": "/branding/engineering/engineering-finops-engineer.jpg",
+  "persona-synthesizer": "/branding/engineering/engineering-multi-agent-systems-architect.jpg",
+  "persona-gemini-catgirl": "/branding/engineering/engineering-ai-engineer.jpg",
+  "persona-snarky-friend": "/branding/marketing/marketing-social-media-strategist.jpg",
+  "persona-warm-listener": "/branding/support/support-support-responder.jpg",
+  "persona-wild-dreamer": "/branding/design/design-whimsy-injector.jpg",
+  "persona-encyclopedia": "/branding/academic/academic-historian.jpg",
+  "persona-zen-philosopher": "/branding/academic/academic-psychologist.jpg"
+});
+
+export function hydratePersonaAvatar(persona) {
+  if (!persona || typeof persona !== "object") return persona;
+  if (persona.avatarUrl) return persona;
+  const mapped = DEFAULT_BUILTIN_AVATARS[persona.id];
+  return mapped ? { ...persona, avatarUrl: mapped } : persona;
+}
+
+// ---------------------------------------------------------------------------
 // 一键开房模板
 // ---------------------------------------------------------------------------
 
@@ -403,13 +430,15 @@ export class ChatroomStore {
     if (!Array.isArray(this._personas.personas)) this._personas = { personas: [] };
     const byId = new Map(this._personas.personas.map((p) => [p?.id, p]));
     for (const p of BUILTIN_PERSONAS) {
+      const mappedAvatar = DEFAULT_BUILTIN_AVATARS[p.id] || "";
       const ex = byId.get(p.id);
       if (!ex) {
-        this._personas.personas.push({ ...p });
+        this._personas.personas.push({ ...p, ...(mappedAvatar ? { avatarUrl: mappedAvatar } : {}) });
       } else {
-        // 补齐内置人格新增的 avatar / color 字段，不覆盖已有自定义内容
+        // 补齐内置人格新增的 avatar / color / avatarUrl 字段，不覆盖用户已自定义的内容
         if (!ex.avatar && p.avatar) ex.avatar = p.avatar;
         if (!ex.color && p.color) ex.color = p.color;
+        if (!ex.avatarUrl && mappedAvatar) ex.avatarUrl = mappedAvatar;
       }
     }
     this._persistPersonas();
@@ -526,9 +555,11 @@ export class ChatroomStore {
       pinnedAt: input.pinned ? (input.pinnedAt || now) : null,
       lastMessageAt: input.lastMessageAt || now,
       rules: { ...preset.rules, ...(input.rules || {}) },
-      billingMode: preset.billingMode,
+      billingMode: input.billingMode || preset.billingMode,
       members: Array.isArray(input.members) ? input.members : [],
       contextRefs: Array.isArray(input.contextRefs) ? input.contextRefs : [],
+      lorebook: Array.isArray(input.lorebook) ? input.lorebook : [],
+      ...(input.forkedFrom && typeof input.forkedFrom === "object" ? { forkedFrom: input.forkedFrom } : {}),
       workspacePath: input.workspacePath || process.cwd(),
       state: { round: 0, status: "idle", turnSeq: 0 },
       createdAt: input.createdAt || now,
@@ -605,6 +636,33 @@ export class ChatroomStore {
     this._persistIndex();
     try { fs.rmSync(this._roomDir(roomId), { recursive: true, force: true }); } catch {}
     return existed;
+  }
+
+  /**
+   * 平行宇宙分叉：从源房间的任意一条消息处（含该条）截取历史，复制为一个新房间。
+   * 不影响源房间；新房间保留成员、规则、账单模式与世界书。
+   */
+  forkRoomFromMessage(sourceRoomId, pivotMsgId = "", customTitle = "") {
+    const src = this.getRoom(sourceRoomId);
+    if (!src) throw new Error(`未找到房间：${sourceRoomId}`);
+    const allMsgs = this.listMessages(sourceRoomId);
+    const idx = pivotMsgId ? allMsgs.findIndex((m) => m?.id === pivotMsgId) : allMsgs.length - 1;
+    const kept = idx >= 0 ? allMsgs.slice(0, idx + 1) : allMsgs;
+    const forked = this.createRoom({
+      title: customTitle || `${src.title || src.id} (分叉)`,
+      mode: src.mode,
+      rules: { ...(src.rules || {}) },
+      billingMode: src.billingMode,
+      members: (src.members || []).map((m) => ({ ...m })),
+      lorebook: Array.isArray(src.lorebook) ? src.lorebook.map((e) => ({ ...e })) : [],
+      workspacePath: src.workspacePath,
+      forkedFrom: { roomId: sourceRoomId, pivotMsgId: pivotMsgId || null, at: new Date().toISOString() }
+    });
+    for (const m of kept) {
+      const { id: _oldId, createdAt: _oldCreatedAt, ...rest } = m || {};
+      this.appendMessage(forked.id, rest);
+    }
+    return { room: forked, copiedMessages: kept.length };
   }
 
   _upsertIndexEntry(room) {
@@ -843,11 +901,15 @@ export class ChatroomStore {
   // ---------------- 人格 ----------------
 
   listPersonas() {
-    return (this._personas.personas || []).map((p) => ({ ...p }));
+    return (this._personas.personas || []).map((p) => hydratePersonaAvatar({ ...p }));
   }
 
   getPersona(personaId) {
-    return (this._personas.personas || []).find((p) => p?.id === personaId) || null;
+    const found = (this._personas.personas || []).find((p) => p?.id === personaId) || null;
+    if (found && !found.avatarUrl && DEFAULT_BUILTIN_AVATARS[found.id]) {
+      found.avatarUrl = DEFAULT_BUILTIN_AVATARS[found.id];
+    }
+    return found;
   }
 
   addPersona(persona) {

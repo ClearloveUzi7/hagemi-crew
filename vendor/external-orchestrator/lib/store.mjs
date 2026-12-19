@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { writeJsonAtomic, readJsonSafe, withFileLock } from "./fs-atomic.mjs";
 import { normalizeStabilityTier, normalizeComplianceTag } from "./response-guard.mjs";
 import { normalizeReasoningEffort, normalizeModelReasoningEffortMap } from "./reasoning-effort.mjs";
+import { normalizeReinforceMode } from "./reinforce-mode.mjs";
 
 export const PROVIDER_PRESETS = [
   {
@@ -265,6 +266,209 @@ function normalizePricing(raw, fallback = null) {
   return { inputPer1M, outputPer1M, cachedInputPer1M, currency };
 }
 
+const ANALYTICS_LEDGER_VERSION = 1;
+const HOUR_MS = 3600000;
+
+function emptyLedgerTotals() {
+  return {
+    runs: 0, completedRuns: 0, failedRuns: 0, loopStoppedRuns: 0, budgetStoppedRuns: 0,
+    resumedRuns: 0, rolledBackRuns: 0, overDelegatedRuns: 0, anomalyFallbacksTotal: 0,
+    blockedWritesTotal: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0,
+    cachedTokensTotal: 0, savedMainTokens: 0, totalSteps: 0, totalDurationMs: 0,
+    costCNY: 0, costUSD: 0
+  };
+}
+
+function emptyAnalyticsLedger() {
+  return {
+    version: ANALYTICS_LEDGER_VERSION,
+    updatedAt: Date.now(),
+    totals: emptyLedgerTotals(),
+    buckets: {},
+    projects: {},
+    channels: {}
+  };
+}
+
+function ledgerInt(obj, key, delta) {
+  const d = Number(delta || 0);
+  if (!d) return;
+  const next = Math.round(Number(obj[key] || 0) + d);
+  obj[key] = next > 0 ? next : 0;
+}
+
+function ledgerCost(obj, key, delta) {
+  const d = Number(delta || 0);
+  if (!d) return;
+  const next = Number(obj[key] || 0) + d;
+  obj[key] = next > 1e-9 ? next : 0;
+}
+
+/**
+ * 按单条 run 的增量（sign = +1 / -1）更新持久化小时聚合账本。
+ * 只要 runs/index.json 仍然保留最近 200 条，历史小时/项目/渠道聚合就不会因轮转被删掉。
+ */
+function applyRunDeltaToLedger(ledger, run, sign, providerMap) {
+  if (!ledger || !run || typeof run !== "object" || !sign) return;
+  if (!ledger.totals || typeof ledger.totals !== "object") ledger.totals = emptyLedgerTotals();
+  if (!ledger.buckets || typeof ledger.buckets !== "object") ledger.buckets = {};
+  if (!ledger.projects || typeof ledger.projects !== "object") ledger.projects = {};
+  if (!ledger.channels || typeof ledger.channels !== "object") ledger.channels = {};
+
+  const s = sign > 0 ? 1 : -1;
+  const status = String(run.status || "");
+  const isCompleted = status === "completed";
+  const isFailed = status === "failed" || status === "error";
+  const isLoopStopped = status === "loop_stopped";
+  const isBudgetStopped = status === "budget_stopped";
+  const isResumed = Boolean(run.resumedFrom);
+  const isRolledBack = Boolean(run.rolledBackAt);
+  const isOverDelegated = Boolean(run.overDelegated);
+  const anomalyFallbacks = Math.max(0, Math.round(Number(run.anomalyFallbackCount || 0) || 0));
+  const blockedWrites = Math.max(0, Math.round(Number(run.blockedWritesCount || 0) || 0));
+
+  const pTok = Math.max(0, Math.round(Number(run.usage?.promptTokens || 0) || 0));
+  const cTok = Math.max(0, Math.round(Number(run.usage?.completionTokens || 0) || 0));
+  const tTok = Math.max(0, Math.round(Number(run.usage?.totalTokens || (pTok + cTok)) || 0));
+  const cachedTok = Math.min(pTok, Math.max(0, Math.round(Number(run.usage?.cachedTokens || run.usage?.cache_read_input_tokens || 0) || 0)));
+  const savedTok = Math.round(tTok * 0.75);
+  const steps = Math.max(0, Math.round(Number(run.steps || 0) || 0));
+  const durationMs = Math.max(0, Math.round(Number(run.durationMs || 0) || 0));
+
+  const pid = String(run.providerId || "unknown");
+  const model = String(run.model || "unknown");
+  const prov = providerMap ? providerMap.get(pid) : null;
+  const pricing = normalizePricing(prov?.pricing);
+  const cachedPrice = pricing.cachedInputPer1M ?? pricing.inputPer1M;
+  const runCost = ((pTok - cachedTok) / 1e6) * pricing.inputPer1M
+    + (cachedTok / 1e6) * cachedPrice
+    + (cTok / 1e6) * pricing.outputPer1M;
+  const costKey = pricing.currency === "USD" ? "costUSD" : "costCNY";
+
+  const tot = ledger.totals;
+  ledgerInt(tot, "runs", s);
+  if (isCompleted) ledgerInt(tot, "completedRuns", s);
+  if (isFailed) ledgerInt(tot, "failedRuns", s);
+  if (isLoopStopped) ledgerInt(tot, "loopStoppedRuns", s);
+  if (isBudgetStopped) ledgerInt(tot, "budgetStoppedRuns", s);
+  if (isResumed) ledgerInt(tot, "resumedRuns", s);
+  if (isRolledBack) ledgerInt(tot, "rolledBackRuns", s);
+  if (isOverDelegated) ledgerInt(tot, "overDelegatedRuns", s);
+  ledgerInt(tot, "anomalyFallbacksTotal", s * anomalyFallbacks);
+  ledgerInt(tot, "blockedWritesTotal", s * blockedWrites);
+  ledgerInt(tot, "promptTokens", s * pTok);
+  ledgerInt(tot, "completionTokens", s * cTok);
+  ledgerInt(tot, "totalTokens", s * tTok);
+  ledgerInt(tot, "cachedTokensTotal", s * cachedTok);
+  ledgerInt(tot, "savedMainTokens", s * savedTok);
+  ledgerInt(tot, "totalSteps", s * steps);
+  ledgerInt(tot, "totalDurationMs", s * durationMs);
+  ledgerCost(tot, costKey, s * runCost);
+
+  const rawTs = Number(run.startedAt || run.finishedAt || 0);
+  if (rawTs > 0) {
+    const hourTs = Math.floor(rawTs / HOUR_MS) * HOUR_MS;
+    const bucketKey = String(hourTs);
+    let b = ledger.buckets[bucketKey];
+    if (!b && s > 0) {
+      b = {
+        ts: hourTs, runs: 0, completedRuns: 0, failedRuns: 0, loopStoppedRuns: 0, budgetStoppedRuns: 0,
+        promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0,
+        savedMainTokens: 0, totalDurationMs: 0, costCNY: 0, costUSD: 0
+      };
+      ledger.buckets[bucketKey] = b;
+    }
+    if (b) {
+      ledgerInt(b, "runs", s);
+      if (isCompleted) ledgerInt(b, "completedRuns", s);
+      if (isFailed) ledgerInt(b, "failedRuns", s);
+      if (isLoopStopped) ledgerInt(b, "loopStoppedRuns", s);
+      if (isBudgetStopped) ledgerInt(b, "budgetStoppedRuns", s);
+      ledgerInt(b, "promptTokens", s * pTok);
+      ledgerInt(b, "completionTokens", s * cTok);
+      ledgerInt(b, "totalTokens", s * tTok);
+      ledgerInt(b, "cachedTokens", s * cachedTok);
+      ledgerInt(b, "savedMainTokens", s * savedTok);
+      ledgerInt(b, "totalDurationMs", s * durationMs);
+      ledgerCost(b, costKey, s * runCost);
+      if (Number(b.runs || 0) <= 0) delete ledger.buckets[bucketKey];
+    }
+  }
+
+  const projectPath = String(run.cwd || "").trim() || "unknown";
+  let proj = ledger.projects[projectPath];
+  if (!proj && s > 0) {
+    const seg = projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+    proj = {
+      projectPath,
+      projectName: projectPath === "unknown" ? "unknown" : (seg.length ? seg[seg.length - 1] : projectPath),
+      runs: 0, completed: 0, failed: 0, overDelegated: 0, totalDurationMs: 0,
+      promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0,
+      savedMainTokens: 0, costCNY: 0, costUSD: 0
+    };
+    ledger.projects[projectPath] = proj;
+  }
+  if (proj) {
+    ledgerInt(proj, "runs", s);
+    if (isCompleted) ledgerInt(proj, "completed", s);
+    if (isFailed) ledgerInt(proj, "failed", s);
+    if (isOverDelegated) ledgerInt(proj, "overDelegated", s);
+    ledgerInt(proj, "totalDurationMs", s * durationMs);
+    ledgerInt(proj, "promptTokens", s * pTok);
+    ledgerInt(proj, "completionTokens", s * cTok);
+    ledgerInt(proj, "totalTokens", s * tTok);
+    ledgerInt(proj, "cachedTokens", s * cachedTok);
+    ledgerInt(proj, "savedMainTokens", s * savedTok);
+    ledgerCost(proj, costKey, s * runCost);
+    if (Number(proj.runs || 0) <= 0) delete ledger.projects[projectPath];
+  }
+
+  const channelKey = `${pid}::${model}`;
+  let ch = ledger.channels[channelKey];
+  if (!ch && s > 0) {
+    ch = {
+      providerId: pid,
+      providerName: String(run.providerName || prov?.name || pid),
+      model,
+      currency: pricing.currency,
+      runs: 0, completed: 0, failed: 0, loopStopped: 0, fallbackUsed: 0,
+      anomalyFallbacks: 0, rolledBack: 0, overDelegated: 0,
+      totalSteps: 0, totalDurationMs: 0,
+      promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0,
+      estimatedCost: 0
+    };
+    ledger.channels[channelKey] = ch;
+  }
+  if (ch) {
+    if (run.providerName && !ch.providerName) ch.providerName = String(run.providerName);
+    ledgerInt(ch, "runs", s);
+    if (isCompleted) ledgerInt(ch, "completed", s);
+    if (isFailed) ledgerInt(ch, "failed", s);
+    if (isLoopStopped) ledgerInt(ch, "loopStopped", s);
+    if (run.fallbackUsed) ledgerInt(ch, "fallbackUsed", s);
+    ledgerInt(ch, "anomalyFallbacks", s * anomalyFallbacks);
+    if (isRolledBack) ledgerInt(ch, "rolledBack", s);
+    if (isOverDelegated) ledgerInt(ch, "overDelegated", s);
+    ledgerInt(ch, "totalSteps", s * steps);
+    ledgerInt(ch, "totalDurationMs", s * durationMs);
+    ledgerInt(ch, "promptTokens", s * pTok);
+    ledgerInt(ch, "completionTokens", s * cTok);
+    ledgerInt(ch, "totalTokens", s * tTok);
+    ledgerInt(ch, "cachedTokens", s * cachedTok);
+    ledgerCost(ch, "estimatedCost", s * runCost);
+    if (Number(ch.runs || 0) <= 0) delete ledger.channels[channelKey];
+  }
+}
+
+function buildAnalyticsLedgerFromRuns(runs, providerMap) {
+  const ledger = emptyAnalyticsLedger();
+  for (const run of (Array.isArray(runs) ? runs : [])) {
+    if (run && typeof run === "object") applyRunDeltaToLedger(ledger, run, 1, providerMap);
+  }
+  ledger.updatedAt = Date.now();
+  return ledger;
+}
+
 function normalizeAvoidWhen(raw, fallback = []) {
   const src = raw !== undefined ? raw : fallback;
   if (typeof src === "string") {
@@ -398,6 +602,7 @@ export class OrchestratorStore {
     this.runsDir = path.join(this.dataDir, "runs");
     this.runsIndexPath = path.join(this.runsDir, "index.json");
     this.runsIndexLockPath = path.join(this.runsDir, "index.json.lock");
+    this.analyticsLedgerPath = path.join(this.dataDir, "analytics-ledger.json");
     this.configLockPath = path.join(this.dataDir, "config.json.lock");
     this.breakerLockPath = path.join(this.dataDir, "breaker-state.json.lock");
     this.budgetPath = path.join(this.dataDir, "budget.json");
@@ -419,6 +624,51 @@ export class OrchestratorStore {
     if (!fs.existsSync(this.activeRunsPath)) {
       atomicWriteJson(this.activeRunsPath, []);
     }
+  }
+
+  _readAnalyticsLedger() {
+    try {
+      if (!fs.existsSync(this.analyticsLedgerPath)) return null;
+      const raw = readJsonSafe(this.analyticsLedgerPath, null);
+      if (!raw || typeof raw !== "object" || raw.version !== ANALYTICS_LEDGER_VERSION || !raw.buckets || typeof raw.buckets !== "object") return null;
+      if (!raw.totals || typeof raw.totals !== "object") raw.totals = emptyLedgerTotals();
+      if (!raw.projects || typeof raw.projects !== "object") raw.projects = {};
+      if (!raw.channels || typeof raw.channels !== "object") raw.channels = {};
+      return raw;
+    } catch { return null; }
+  }
+
+  _writeAnalyticsLedger(ledger) {
+    try {
+      ledger.version = ANALYTICS_LEDGER_VERSION;
+      ledger.updatedAt = Date.now();
+      atomicWriteJson(this.analyticsLedgerPath, ledger);
+    } catch {}
+  }
+
+  _ensureAnalyticsLedger(indexRuns, providerMap) {
+    const existing = this._readAnalyticsLedger();
+    if (existing) return existing;
+    const cfg = this.readRawConfig();
+    const pm = providerMap || new Map(cfg.providers.map((p) => [p.id, p]));
+    const ledger = buildAnalyticsLedgerFromRuns(indexRuns, pm);
+    this._writeAnalyticsLedger(ledger);
+    return ledger;
+  }
+
+  _applyLedgerDelta(indexSnapshotBefore, removedEntries = [], addedEntries = [], providerMap = null) {
+    try {
+      const pm = providerMap || new Map(this.readRawConfig().providers.map((p) => [p.id, p]));
+      const ledger = this._readAnalyticsLedger()
+        || buildAnalyticsLedgerFromRuns(indexSnapshotBefore || [], pm);
+      for (const old of removedEntries) {
+        if (old && typeof old === "object") applyRunDeltaToLedger(ledger, old, -1, pm);
+      }
+      for (const nu of addedEntries) {
+        if (nu && typeof nu === "object") applyRunDeltaToLedger(ledger, nu, 1, pm);
+      }
+      this._writeAnalyticsLedger(ledger);
+    } catch {}
   }
 
   readRawConfig() {
@@ -732,12 +982,21 @@ export class OrchestratorStore {
         allowOutsideWorkspace: w.allowOutsideWorkspace !== undefined
           ? Boolean(w.allowOutsideWorkspace)
           : cfg.worker.allowOutsideWorkspace,
-        perTurnReinforce: w.reinforceMode !== undefined
-          ? w.reinforceMode !== "off"
-          : (w.perTurnReinforce !== undefined ? Boolean(w.perTurnReinforce) : cfg.worker.perTurnReinforce !== false),
-        reinforceMode: ["off", "smart", "always", "dual", "invincible", "supreme"].includes(w.reinforceMode)
-          ? w.reinforceMode
-          : (w.perTurnReinforce === false ? "off" : (cfg.worker.reinforceMode || "smart")),
+        perTurnReinforce: (() => {
+          const m = w.reinforceMode !== undefined
+            ? normalizeReinforceMode(w.reinforceMode, w.perTurnReinforce)
+            : (w.perTurnReinforce === false
+              ? "off"
+              : normalizeReinforceMode(cfg.worker.reinforceMode, cfg.worker.perTurnReinforce));
+          return m !== "off";
+        })(),
+        reinforceMode: (() => {
+          return w.reinforceMode !== undefined
+            ? normalizeReinforceMode(w.reinforceMode, w.perTurnReinforce)
+            : (w.perTurnReinforce === false
+              ? "off"
+              : normalizeReinforceMode(cfg.worker.reinforceMode, cfg.worker.perTurnReinforce));
+        })(),
         resumeTtlSec: Number.isFinite(Number(w.resumeTtlSec))
           ? Math.max(60, Math.min(7200, Math.round(Number(w.resumeTtlSec))))
           : (cfg.worker.resumeTtlSec || 900),
@@ -1181,20 +1440,26 @@ export class OrchestratorStore {
     withFileLock(this.runsIndexLockPath, () => {
       const latestIndex = readJsonSafe(this.runsIndexPath, []);
       if (!Array.isArray(latestIndex)) return;
+      const indexBefore = latestIndex.map((item) => (item ? { ...item } : item));
+      const changedBefore = [];
+      const changedAfter = [];
       let indexChanged = false;
       for (const item of latestIndex) {
         if (!item || !staleMap.has(item.id)) continue;
         const info = staleMap.get(item.id);
         if (item.status === "running") {
+          changedBefore.push({ ...item });
           item.status = "error";
           item.finishedAt = info.finishedAt;
           item.durationMs = Math.max(0, info.finishedAt - (Number(item.startedAt) || info.finishedAt));
           item.error = item.error || info.reason;
+          changedAfter.push(item);
           indexChanged = true;
         }
       }
       if (indexChanged) {
         atomicWriteJson(this.runsIndexPath, latestIndex);
+        this._applyLedgerDelta(indexBefore, changedBefore, changedAfter);
       }
     });
 
@@ -1284,19 +1549,25 @@ export class OrchestratorStore {
     withFileLock(this.runsIndexLockPath, () => {
       const index = readJsonSafe(this.runsIndexPath, []);
       if (Array.isArray(index)) {
+        const indexBefore = index.map((item) => (item ? { ...item } : item));
+        const changedBefore = [];
+        const changedAfter = [];
         let indexChanged = false;
         for (const item of index) {
           if (item && item.id === id && item.status === "running") {
+            changedBefore.push({ ...item });
             item.status = "error";
             item.finishedAt = now;
             item.durationMs = Math.max(0, now - (Number(item.startedAt) || now));
             item.error = errMsg;
+            changedAfter.push(item);
             indexChanged = true;
             updated = true;
           }
         }
         if (indexChanged) {
           atomicWriteJson(this.runsIndexPath, index);
+          this._applyLedgerDelta(indexBefore, changedBefore, changedAfter);
         }
       }
     });
@@ -1532,6 +1803,14 @@ export class OrchestratorStore {
       const kept = filtered.slice(0, 200);
       dropped = filtered.slice(200);
       atomicWriteJson(this.runsIndexPath, kept);
+      // 同步持久化小时聚合账本（先减同 id 旧条目，再加新条目；被 200 条上限裁掉的历史不扣减）
+      try {
+        const providerMap = new Map(this.readRawConfig().providers.map((p) => [p.id, p]));
+        const ledger = this._readAnalyticsLedger() || buildAnalyticsLedgerFromRuns(index, providerMap);
+        if (existingEntry) applyRunDeltaToLedger(ledger, existingEntry, -1, providerMap);
+        applyRunDeltaToLedger(ledger, summaryEntry, 1, providerMap);
+        this._writeAnalyticsLedger(ledger);
+      } catch {}
     });
     for (const old of dropped) {
       if (old?.id) {
@@ -1620,9 +1899,11 @@ export class OrchestratorStore {
       if (!Array.isArray(index)) return { count: 0 };
       let count = 0;
       const kept = [];
+      const removed = [];
       for (const item of index) {
         if (item && idSet.has(item.id)) {
           count++;
+          removed.push(item);
           try {
             fs.unlinkSync(path.join(this.runsDir, `${item.id}.json`));
           } catch {}
@@ -1631,6 +1912,9 @@ export class OrchestratorStore {
         }
       }
       atomicWriteJson(this.runsIndexPath, kept);
+      if (removed.length) {
+        this._applyLedgerDelta(index, removed, []);
+      }
       return { count };
     });
   }
@@ -1658,6 +1942,7 @@ export class OrchestratorStore {
         }
       }
       atomicWriteJson(this.runsIndexPath, []);
+      try { if (fs.existsSync(this.analyticsLedgerPath)) fs.unlinkSync(this.analyticsLedgerPath); } catch {}
       return { cleared: true };
     });
   }
@@ -1676,218 +1961,108 @@ export class OrchestratorStore {
     const index = readJsonSafe(this.runsIndexPath, []);
     const runs = Array.isArray(index) ? index.filter(Boolean) : [];
     const providerMap = new Map(cfg.providers.map((p) => [p.id, p]));
-
-    const totals = {
-      totalRuns: runs.length,
-      completedRuns: 0,
-      failedRuns: 0,
-      loopStoppedRuns: 0,
-      budgetStoppedRuns: 0,
-      resumedRuns: 0,
-      rolledBackRuns: 0,
-      overDelegatedRuns: 0,
-      anomalyFallbacksTotal: 0,
-      blockedWritesTotal: 0,
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      cachedTokensTotal: 0,
-      cacheHitRate: 0,
-      estimatedCostCNY: 0,
-      estimatedCostUSD: 0,
-      estimatedSavedMainTokens: 0
-    };
-
-    const byChannel = new Map();
-
-    for (const r of runs) {
-      const status = String(r.status || "");
-      if (status === "completed") totals.completedRuns++;
-      else if (status === "failed" || status === "error") totals.failedRuns++;
-      else if (status === "loop_stopped") totals.loopStoppedRuns++;
-      else if (status === "budget_stopped") totals.budgetStoppedRuns++;
-      if (r.resumedFrom) totals.resumedRuns++;
-      if (r.rolledBackAt) totals.rolledBackRuns++;
-      if (r.overDelegated) totals.overDelegatedRuns++;
-      totals.anomalyFallbacksTotal += Number(r.anomalyFallbackCount || 0);
-      totals.blockedWritesTotal += Number(r.blockedWritesCount || 0);
-
-      const pTok = Number(r.usage?.promptTokens || 0);
-      const cTok = Number(r.usage?.completionTokens || 0);
-      const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
-      const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
-      totals.promptTokens += pTok;
-      totals.completionTokens += cTok;
-      totals.totalTokens += tTok;
-      totals.cachedTokensTotal += cachedTok;
-      // 外部模型帮主脑卸载的输入/工具输出上下文估算（保守按总 Token 的 75% 折算主脑节省上下文）
-      totals.estimatedSavedMainTokens += Math.round(tTok * 0.75);
-
-      const pid = String(r.providerId || "unknown");
-      const model = String(r.model || "unknown");
-      const key = `${pid}::${model}`;
-      const prov = providerMap.get(pid);
-      const pricing = normalizePricing(prov?.pricing);
-      const cachedPrice = pricing.cachedInputPer1M ?? pricing.inputPer1M;
-      const runCost = ((pTok - cachedTok) / 1e6) * pricing.inputPer1M
-        + (cachedTok / 1e6) * cachedPrice
-        + (cTok / 1e6) * pricing.outputPer1M;
-      if (pricing.currency === "USD") {
-        totals.estimatedCostUSD += runCost;
-      } else {
-        totals.estimatedCostCNY += runCost;
-      }
-
-      if (!byChannel.has(key)) {
-        byChannel.set(key, {
-          providerId: pid,
-          providerName: r.providerName || prov?.name || pid,
-          model,
-          currency: pricing.currency,
-          pricing,
-          stabilityTier: normalizeStabilityTier(prov?.stabilityTier, "standard"),
-          complianceTag: normalizeComplianceTag(prov?.complianceTag, "balanced"),
-          runs: 0,
-          completed: 0,
-          failed: 0,
-          loopStopped: 0,
-          fallbackUsed: 0,
-          anomalyFallbacks: 0,
-          rolledBack: 0,
-          overDelegated: 0,
-          totalSteps: 0,
-          totalDurationMs: 0,
-          promptTokens: 0,
-          completionTokens: 0,
-          totalTokens: 0,
-          cachedTokens: 0,
-          estimatedCost: 0
-        });
-      }
-      const stat = byChannel.get(key);
-      stat.runs++;
-      if (status === "completed") stat.completed++;
-      else if (status === "failed" || status === "error") stat.failed++;
-      else if (status === "loop_stopped") stat.loopStopped++;
-      if (r.fallbackUsed) stat.fallbackUsed++;
-      stat.anomalyFallbacks += Number(r.anomalyFallbackCount || 0);
-      if (r.rolledBackAt) stat.rolledBack++;
-      if (r.overDelegated) stat.overDelegated++;
-      stat.totalSteps += Number(r.steps || 0);
-      stat.totalDurationMs += Number(r.durationMs || 0);
-      stat.promptTokens += pTok;
-      stat.completionTokens += cTok;
-      stat.totalTokens += tTok;
-      stat.cachedTokens += cachedTok;
-      stat.estimatedCost += runCost;
-    }
-
-    const channels = Array.from(byChannel.values())
-      .map((s) => ({
-        ...s,
-        successRate: s.runs > 0 ? Math.round((s.completed / s.runs) * 1000) / 10 : 0,
-        avgSteps: s.runs > 0 ? Math.round((s.totalSteps / s.runs) * 10) / 10 : 0,
-        avgDurationMs: s.runs > 0 ? Math.round(s.totalDurationMs / s.runs) : 0,
-        cacheHitRate: s.promptTokens > 0 ? Math.round((s.cachedTokens / s.promptTokens) * 1000) / 10 : 0,
-        estimatedCost: Math.round(s.estimatedCost * 10000) / 10000
-      }))
-      .sort((a, b) => b.runs - a.runs);
-
-    totals.estimatedCostCNY = Math.round(totals.estimatedCostCNY * 10000) / 10000;
-    totals.estimatedCostUSD = Math.round(totals.estimatedCostUSD * 10000) / 10000;
-    totals.cacheHitRate = totals.promptTokens > 0
-      ? Math.round((totals.cachedTokensTotal / totals.promptTokens) * 1000) / 10
-      : 0;
-
-    // 将 cwd 归一化为「项目路径 + 项目名」，缺省统一落到 unknown
+    // 持久化小时聚合账本：即使 runs/index.json 只保留最近 200 条，历史省流数据也不会丢失
+    const ledger = this._ensureAnalyticsLedger(runs, providerMap);
+    const lt = ledger.totals || {};
     const pickProjectPath = (raw) => String(raw || "").trim() || "unknown";
     const pickProjectName = (p) => {
       if (p === "unknown") return "unknown";
-      const seg = p.replace(/[\\\\/]+$/, "").split(/[\\\\/]/).filter(Boolean);
+      const seg = p.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
       return seg.length ? seg[seg.length - 1] : p;
     };
     const round2 = (n) => Math.round(n * 100) / 100;
     const round4 = (n) => Math.round(n * 10000) / 10000;
 
-    const byProjectMap = new Map();
+    const totals = {
+      totalRuns: Math.max(0, Math.round(Number(lt.runs || 0) || 0)),
+      completedRuns: Math.max(0, Math.round(Number(lt.completedRuns || 0) || 0)),
+      failedRuns: Math.max(0, Math.round(Number(lt.failedRuns || 0) || 0)),
+      loopStoppedRuns: Math.max(0, Math.round(Number(lt.loopStoppedRuns || 0) || 0)),
+      budgetStoppedRuns: Math.max(0, Math.round(Number(lt.budgetStoppedRuns || 0) || 0)),
+      resumedRuns: Math.max(0, Math.round(Number(lt.resumedRuns || 0) || 0)),
+      rolledBackRuns: Math.max(0, Math.round(Number(lt.rolledBackRuns || 0) || 0)),
+      overDelegatedRuns: Math.max(0, Math.round(Number(lt.overDelegatedRuns || 0) || 0)),
+      anomalyFallbacksTotal: Math.max(0, Math.round(Number(lt.anomalyFallbacksTotal || 0) || 0)),
+      blockedWritesTotal: Math.max(0, Math.round(Number(lt.blockedWritesTotal || 0) || 0)),
+      promptTokens: Math.max(0, Math.round(Number(lt.promptTokens || 0) || 0)),
+      completionTokens: Math.max(0, Math.round(Number(lt.completionTokens || 0) || 0)),
+      totalTokens: Math.max(0, Math.round(Number(lt.totalTokens || 0) || 0)),
+      cachedTokensTotal: Math.max(0, Math.round(Number(lt.cachedTokensTotal || 0) || 0)),
+      cacheHitRate: 0,
+      estimatedCostCNY: round4(Number(lt.costCNY || 0) || 0),
+      estimatedCostUSD: round4(Number(lt.costUSD || 0) || 0),
+      estimatedSavedMainTokens: Math.max(0, Math.round(Number(lt.savedMainTokens || 0) || 0))
+    };
+    totals.cacheHitRate = totals.promptTokens > 0
+      ? Math.round((totals.cachedTokensTotal / totals.promptTokens) * 1000) / 10
+      : 0;
 
-    for (const r of runs) {
-      const status = String(r.status || "");
-      const projectPath = pickProjectPath(r.cwd);
-      const pTok = Number(r.usage?.promptTokens || 0);
-      const cTok = Number(r.usage?.completionTokens || 0);
-      const tTok = Number(r.usage?.totalTokens || (pTok + cTok));
-      const cachedTok = Math.min(pTok, Math.max(0, Number(r.usage?.cachedTokens || r.usage?.cache_read_input_tokens || 0)));
-
-      const pid = String(r.providerId || "unknown");
+    const channels = Object.values(ledger.channels || {}).map((raw) => {
+      const pid = String(raw?.providerId || "unknown");
       const prov = providerMap.get(pid);
-      const pricing = normalizePricing(prov?.pricing);
-      const cachedPrice = pricing.cachedInputPer1M ?? pricing.inputPer1M;
-      const runCost = ((pTok - cachedTok) / 1e6) * pricing.inputPer1M
-        + (cachedTok / 1e6) * cachedPrice
-        + (cTok / 1e6) * pricing.outputPer1M;
-      const isUSD = pricing.currency === "USD";
+      const pricing = normalizePricing(prov?.pricing, { currency: raw?.currency || "CNY" });
+      const runsN = Math.max(0, Math.round(Number(raw?.runs || 0) || 0));
+      const completedN = Math.max(0, Math.round(Number(raw?.completed || 0) || 0));
+      const promptTokens = Math.max(0, Math.round(Number(raw?.promptTokens || 0) || 0));
+      const cachedTokens = Math.max(0, Math.round(Number(raw?.cachedTokens || 0) || 0));
+      const totalSteps = Math.max(0, Math.round(Number(raw?.totalSteps || 0) || 0));
+      const totalDurationMs = Math.max(0, Math.round(Number(raw?.totalDurationMs || 0) || 0));
+      return {
+        providerId: pid,
+        providerName: prov?.name || raw?.providerName || pid,
+        model: String(raw?.model || "unknown"),
+        currency: raw?.currency || pricing.currency,
+        pricing,
+        stabilityTier: normalizeStabilityTier(prov?.stabilityTier, "standard"),
+        complianceTag: normalizeComplianceTag(prov?.complianceTag, "balanced"),
+        runs: runsN,
+        completed: completedN,
+        failed: Math.max(0, Math.round(Number(raw?.failed || 0) || 0)),
+        loopStopped: Math.max(0, Math.round(Number(raw?.loopStopped || 0) || 0)),
+        fallbackUsed: Math.max(0, Math.round(Number(raw?.fallbackUsed || 0) || 0)),
+        anomalyFallbacks: Math.max(0, Math.round(Number(raw?.anomalyFallbacks || 0) || 0)),
+        rolledBack: Math.max(0, Math.round(Number(raw?.rolledBack || 0) || 0)),
+        overDelegated: Math.max(0, Math.round(Number(raw?.overDelegated || 0) || 0)),
+        totalSteps,
+        totalDurationMs,
+        promptTokens,
+        completionTokens: Math.max(0, Math.round(Number(raw?.completionTokens || 0) || 0)),
+        totalTokens: Math.max(0, Math.round(Number(raw?.totalTokens || 0) || 0)),
+        cachedTokens,
+        estimatedCost: round4(Number(raw?.estimatedCost || 0) || 0),
+        successRate: runsN > 0 ? Math.round((completedN / runsN) * 1000) / 10 : 0,
+        avgSteps: runsN > 0 ? Math.round((totalSteps / runsN) * 10) / 10 : 0,
+        avgDurationMs: runsN > 0 ? Math.round(totalDurationMs / runsN) : 0,
+        cacheHitRate: promptTokens > 0 ? Math.round((cachedTokens / promptTokens) * 1000) / 10 : 0
+      };
+    }).sort((a, b) => b.runs - a.runs);
 
-      if (!byProjectMap.has(projectPath)) {
-        byProjectMap.set(projectPath, {
-          projectPath,
-          projectName: pickProjectName(projectPath),
-          runs: 0,
-          completed: 0,
-          failed: 0,
-          overDelegated: 0,
-          totalDurationMs: 0,
-          promptTokens: 0,
-          completionTokens: 0,
-          totalTokens: 0,
-          cachedTokens: 0,
-          savedMainTokens: 0,
-          costCNY: 0,
-          costUSD: 0
-        });
-      }
-      const proj = byProjectMap.get(projectPath);
-      proj.runs++;
-      if (status === "completed") proj.completed++;
-      else if (status === "failed" || status === "error") proj.failed++;
-      if (r.overDelegated) proj.overDelegated++;
-      proj.totalDurationMs += Number(r.durationMs || 0);
-      proj.promptTokens += pTok;
-      proj.completionTokens += cTok;
-      proj.totalTokens += tTok;
-      proj.cachedTokens += cachedTok;
-      proj.savedMainTokens += Math.round(tTok * 0.75);
-      if (isUSD) proj.costUSD += runCost;
-      else proj.costCNY += runCost;
-    }
-
-    const byProject = Array.from(byProjectMap.values())
-      .map((p) => ({
-        projectPath: p.projectPath,
-        projectName: p.projectName,
-        runs: p.runs,
-        completed: p.completed,
-        failed: p.failed,
-        overDelegated: p.overDelegated,
-        totalDurationMs: p.totalDurationMs,
-        promptTokens: p.promptTokens,
-        completionTokens: p.completionTokens,
-        totalTokens: p.totalTokens,
-        cachedTokens: p.cachedTokens,
-        savedMainTokens: p.savedMainTokens,
-        savedSharePct: totals.totalTokens > 0
-          ? round2((p.totalTokens / totals.totalTokens) * 100)
-          : 0,
-        cacheHitRate: p.promptTokens > 0
-          ? round2((p.cachedTokens / p.promptTokens) * 100)
-          : 0,
-        successRate: p.runs > 0
-          ? round2((p.completed / p.runs) * 100)
-          : 0,
-        estimatedCostCNY: round4(p.costCNY),
-        estimatedCostUSD: round4(p.costUSD)
-      }))
-      .sort((a, b) => b.savedMainTokens - a.savedMainTokens);
+    const byProject = Object.values(ledger.projects || {}).map((raw) => {
+      const runsN = Math.max(0, Math.round(Number(raw?.runs || 0) || 0));
+      const completedN = Math.max(0, Math.round(Number(raw?.completed || 0) || 0));
+      const promptTokens = Math.max(0, Math.round(Number(raw?.promptTokens || 0) || 0));
+      const cachedTokens = Math.max(0, Math.round(Number(raw?.cachedTokens || 0) || 0));
+      const totalTokens = Math.max(0, Math.round(Number(raw?.totalTokens || 0) || 0));
+      return {
+        projectPath: String(raw?.projectPath || "unknown"),
+        projectName: String(raw?.projectName || "unknown"),
+        runs: runsN,
+        completed: completedN,
+        failed: Math.max(0, Math.round(Number(raw?.failed || 0) || 0)),
+        overDelegated: Math.max(0, Math.round(Number(raw?.overDelegated || 0) || 0)),
+        totalDurationMs: Math.max(0, Math.round(Number(raw?.totalDurationMs || 0) || 0)),
+        promptTokens,
+        completionTokens: Math.max(0, Math.round(Number(raw?.completionTokens || 0) || 0)),
+        totalTokens,
+        cachedTokens,
+        savedMainTokens: Math.max(0, Math.round(Number(raw?.savedMainTokens || 0) || 0)),
+        savedSharePct: totals.totalTokens > 0 ? round2((totalTokens / totals.totalTokens) * 100) : 0,
+        cacheHitRate: promptTokens > 0 ? round2((cachedTokens / promptTokens) * 100) : 0,
+        successRate: runsN > 0 ? round2((completedN / runsN) * 100) : 0,
+        estimatedCostCNY: round4(Number(raw?.costCNY || 0) || 0),
+        estimatedCostUSD: round4(Number(raw?.costUSD || 0) || 0)
+      };
+    }).sort((a, b) => b.savedMainTokens - a.savedMainTokens);
 
     // ---- bySession：显式会话 ID 优先；无 ID 时按「同 cwd + 相邻运行时间差 <= 30 分钟」自动聚合 ----
     const SESSION_GAP_MS = 30 * 60 * 1000;
@@ -2067,6 +2242,36 @@ export class OrchestratorStore {
       .filter((x) => x.ts > 0)
       .sort((a, b) => a.ts - b.ts);
 
+    // 持久化小时聚合走势：覆盖全部历史（不受 runs/index.json 200 条上限影响）
+    const hourlyTimeline = Object.values(ledger.buckets || {})
+      .filter((b) => b && Number(b.ts) > 0)
+      .map((b) => {
+        const bRuns = Math.max(0, Math.round(Number(b.runs || 0) || 0));
+        const bCompleted = Math.max(0, Math.round(Number(b.completedRuns || 0) || 0));
+        const pTok = Math.max(0, Math.round(Number(b.promptTokens || 0) || 0));
+        const cTok = Math.max(0, Math.round(Number(b.completionTokens || 0) || 0));
+        const tTok = Math.max(0, Math.round(Number(b.totalTokens || (pTok + cTok)) || 0));
+        const cachedTok = Math.min(pTok, Math.max(0, Math.round(Number(b.cachedTokens || 0) || 0)));
+        return {
+          ts: Number(b.ts),
+          runs: bRuns,
+          completed: bCompleted,
+          okCount: bCompleted,
+          failed: Math.max(0, Math.round(Number(b.failedRuns || 0) || 0)),
+          ok: bRuns > 0 && bCompleted >= bRuns,
+          promptTokens: pTok,
+          completionTokens: cTok,
+          totalTokens: tTok,
+          cachedTokens: cachedTok,
+          savedMainTokens: Math.max(0, Math.round(Number(b.savedMainTokens || 0) || 0)),
+          durationMs: Math.max(0, Math.round(Number(b.totalDurationMs || 0) || 0)),
+          estimatedCostCNY: round4(Number(b.costCNY || 0) || 0),
+          estimatedCostUSD: round4(Number(b.costUSD || 0) || 0)
+        };
+      })
+      .filter((x) => x.ts > 0)
+      .sort((a, b) => a.ts - b.ts);
+
     return {
       totals,
       channels,
@@ -2074,6 +2279,8 @@ export class OrchestratorStore {
       bySession,
       insights,
       timeline,
+      hourlyTimeline,
+      ledgerUpdatedAt: Number(ledger.updatedAt || 0) || 0,
       generatedAt: Date.now()
     };
   }

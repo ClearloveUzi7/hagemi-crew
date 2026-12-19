@@ -265,6 +265,8 @@ export async function assemble(options = {}) {
         recursive: true,
         filter: (src) => {
           if (src.includes(`${sep}.git`) || src.endsWith('.git')) return false;
+          // 排除上游目录里本地 npm install 产生的 node_modules（体积大且运行时不需要）
+          if (src.includes(`${sep}node_modules`) || src.endsWith(`${sep}node_modules`)) return false;
           const rel = relative(vendorSrc, src);
           const top = rel.split(sep)[0];
           // local-git 上游统一由下方带裁剪过滤的 COPY-LOCAL-VENDOR 复制，避免整份带入 tests/docs/备份
