@@ -475,6 +475,76 @@ test("exportRoomMarkdown 输出纪要与消息流", () => {
   assert.ok(md.includes("回答一"));
 });
 
+test("exportRoomMarkdown 清洗 think/mood、保留换行并过滤空消息与盲答", () => {
+  const dir = tmpDir();
+  const store = new ChatroomStore({ dataDir: dir });
+  store.createRoom({
+    id: "r2", title: "深夜房", mode: "casual",
+    members: [{ memberId: "m1", displayName: "甲", color: "#fff" }, { memberId: "m2", displayName: "乙" }]
+  });
+  store.appendMessage("r2", {
+    role: "user", senderName: "群主小明", content: "第一行\n第二行", round: 1
+  });
+  store.appendMessage("r2", {
+    role: "assistant", memberId: "m1", memberName: "甲", personaName: "冷静分析师",
+    content: "<!-- mood:sharp --><think>SECRET_REASONING</think>最终回答\n保留换行", round: 1,
+    modelInfo: { providerId: "prov", model: "m-x" }, usage: { outputTokens: 42 },
+    replyTo: { senderName: "群主小明", snippet: "第一行" },
+    attachments: [{ name: "plan.pdf", size: 2048, dataUrl: "data:application/pdf;base64,AAAA" }]
+  });
+  store.appendMessage("r2", { role: "assistant", memberId: "m2", memberName: "乙", content: "   ", round: 1 });
+  store.appendMessage("r2", { role: "assistant", memberId: "m2", memberName: "乙", status: "passed", content: "", round: 1 });
+  store.appendMessage("r2", { role: "assistant", memberId: "m1", memberName: "甲", content: "盲答原文不该出现", visibility: "blind", round: 1 });
+  const md = store.exportRoomMarkdown("r2");
+  assert.ok(md.includes("# 深夜房"));
+  assert.ok(md.includes("**群主小明**"));
+  assert.ok(md.includes("第一行\n第二行"));
+  assert.ok(md.includes("最终回答\n保留换行"));
+  assert.ok(!md.includes("用户**"));
+  assert.ok(!md.includes("SECRET_REASONING</think>"));
+  assert.ok(md.includes("<summary>💭 深度思考过程</summary>"));
+  assert.ok(md.includes("SECRET_REASONING"));
+  assert.ok(!md.includes("<!-- mood:sharp -->"));
+  assert.ok(md.includes("**甲**（冷静分析师）"));
+  assert.ok(md.includes("prov/m-x"));
+  assert.ok(md.includes("42 tok"));
+  assert.ok(md.includes("> ↩ **群主小明**：第一行"));
+  assert.ok(md.includes("📎 附件：plan.pdf (2KB)"));
+  assert.ok(!md.includes("data:application/pdf"));
+  assert.ok(md.includes("⏭ **乙** · 已跳过"));
+  assert.ok(!md.includes("盲答原文不该出现"));
+  assert.ok(md.includes("🔒 盲答已封存"));
+  assert.ok(md.includes("### 第 1 轮"));
+  assert.equal((md.match(/\*\*乙\*\*/g) || []).length, 1);
+});
+
+test("exportRoomMarkdown 投票转可读文本并支持英文标签", () => {
+  const dir = tmpDir();
+  const store = new ChatroomStore({ dataDir: dir });
+  store.createRoom({ id: "r3", title: "Vote Room", mode: "roundtable" });
+  store.appendMessage("r3", {
+    senderType: "vote", role: "system", round: 2,
+    content: JSON.stringify({
+      topic: "选方案",
+      results: [
+        { displayName: "甲", stance: "support", confidence: 4 },
+        { displayName: "乙", stance: "oppose", confidence: 2 },
+        { displayName: "丙", stance: "abstain" }
+      ]
+    })
+  });
+  const md = store.exportRoomMarkdown("r3");
+  assert.ok(md.includes("**🗳️ 圆桌投票**：选方案"));
+  assert.ok(md.includes("甲：✅ 支持（置信 4/5）"));
+  assert.ok(md.includes("乙：❌ 反对（置信 2/5）"));
+  assert.ok(md.includes("丙：⚪ 弃权（置信 1/5）"));
+  assert.ok(!md.includes('"stance"'));
+  const en = store.exportRoomMarkdown("r3", { lang: "en" });
+  assert.ok(en.includes("## Transcript"));
+  assert.ok(en.includes("**🗳️ Roundtable Vote**: 选方案"));
+  assert.ok(en.includes("甲: ✅ Support (confidence 4/5)"));
+});
+
 test("roomId 非法字符被归一化（目录名安全）", () => {
   const dir = tmpDir();
   const store = new ChatroomStore({ dataDir: dir });

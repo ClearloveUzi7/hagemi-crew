@@ -369,8 +369,13 @@ $('#btn-recipe-3-check')?.addEventListener('click', async () => {
   toast('熔断器巡检正常：' + (r.fuse?.allowed !== false ? '通道畅通（未触发熔断）' : '已熔断拦截'));
   await refreshHealth();
 });
-$('#btn-recipe-4')?.addEventListener('click', () => switchPerspective('guard'));
-$('#btn-recipe-6-trace')?.addEventListener('click', () => switchPerspective('guard'));
+$('#btn-recipe-4')?.addEventListener('click', () => {
+  switchPerspective('experts');
+  const ta = $('#rule-content');
+  if (ta) {
+    try { ta.scrollIntoView({ behavior: 'smooth', block: 'center' }); ta.focus(); } catch {}
+  }
+});
 
 /* ===== 域 4.5：Gemini & 反重力提示词优化交互逻辑（含自定义检查规则 + 对比试跑 + 快照回退） ===== */
 let PO_ROUND = 0;

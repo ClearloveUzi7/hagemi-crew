@@ -862,10 +862,15 @@ $('#btn-create-team')?.addEventListener('click', async () => {
 });
 
 // 教程页子标签切换（新手教程 | 进阶教程）
-$$('#guide-subtabs .view-tab').forEach(b => b.addEventListener('click', () => {
-  const sub = b.dataset.gsub;
-  $$('#guide-subtabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
-  $('#gsub-beginner').style.display = sub === 'beginner' ? 'block' : 'none';
-  $('#gsub-advanced').style.display = sub === 'advanced' ? 'block' : 'none';
-}));
+// 帮助抽屉 DOM 位于脚本加载点之后，使用事件委托避免绑定早于 DOM 导致失效
+document.addEventListener('click', (e) => {
+  const b = e.target && typeof e.target.closest === 'function' ? e.target.closest('#guide-subtabs .view-tab') : null;
+  if (!b) return;
+  const sub = b.dataset.gsub || '';
+  document.querySelectorAll('#guide-subtabs .view-tab').forEach(x => x.classList.toggle('active', x === b));
+  const beginner = document.getElementById('gsub-beginner');
+  const advanced = document.getElementById('gsub-advanced');
+  if (beginner) beginner.style.display = sub === 'beginner' ? 'block' : 'none';
+  if (advanced) advanced.style.display = sub === 'advanced' ? 'block' : 'none';
+});
 

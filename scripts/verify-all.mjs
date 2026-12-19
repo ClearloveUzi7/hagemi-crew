@@ -8,6 +8,7 @@ const steps = [
   ["syntax-check", ["scripts/syntax-check.mjs"]],
   ["audit-i18n", ["scripts/audit-en-chinese.mjs"]],
   ["assemble-dry", ["core/assemble.mjs", "--dry-run"]],
+  ["plugin-sync", ["scripts/check-plugin-sync.mjs"]],
   [
     "unit-tests",
     [

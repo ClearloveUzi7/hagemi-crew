@@ -290,8 +290,11 @@ async function refreshModelsHub() {
     if (ost && ost.ok) {
       const mBtn = $('#btn-orch-master-toggle');
       if (mBtn) {
+        const en = window.HagemiUtil ? window.HagemiUtil.isEn() : (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
         mBtn.dataset.enabled = ost.masterEnabled ? '1' : '0';
-        mBtn.textContent = ost.masterEnabled ? '● 调度总开关：已开启' : '○ 调度总开关：已暂停';
+        mBtn.textContent = ost.masterEnabled
+          ? (en ? '● Dispatch Master: ON' : '● 调度总开关：已开启')
+          : (en ? '○ Dispatch Master: PAUSED' : '○ 调度总开关：已暂停');
         mBtn.className = 'btn ' + (ost.masterEnabled ? 'ok' : 'err');
       }
       const rSel = $('#sel-orch-reinforce-mode');
@@ -2075,10 +2078,10 @@ $('#btn-orch-master-toggle')?.addEventListener('click', async () => {
       cur = !!(st && st.masterEnabled);
     }
     await API.orchMasterSwitch(!cur);
-    toast(!cur ? '已开启模型调度总开关' : '已暂停模型调度总开关');
+    toast(!cur ? T('已开启模型调度总开关', 'Dispatch master switch enabled') : T('已暂停模型调度总开关', 'Dispatch master switch paused'));
     refreshModelsHub();
   } catch (e) {
-    toast('切换总开关失败：' + (e && e.message ? e.message : ''), 'err');
+    toast(T('切换总开关失败：', 'Failed to toggle master switch: ') + (e && e.message ? e.message : ''), 'err');
   }
 });
 $('#btn-orbit-clean-demos')?.addEventListener('click', async () => {
@@ -2615,20 +2618,29 @@ $('#btn-test-provider').addEventListener('click', async () => {
   }
   function setVal(id, v){ var el = $id(id); if (el && document.activeElement !== el) el.value = (v == null ? "" : v); }
   function loadBudgetCfg(){
-    return jf("/api/orch/state").catch(function(){ return jf("/api/orch/settings"); }).catch(function(){ return {}; }).then(function(d){
+    return jf("/api/orch/state").catch(function(){ return {}; }).then(function(d){
       var w = d.worker || (d.config && d.config.worker) || (d.settings && d.settings.worker) || (d.data && d.data.worker) || {};
-      setVal("orch-budget-hour-tokens", w.budgetMaxTokensPerHour); setVal("orch-budget-fail-cap", w.budgetFailCap);
+      setVal("orch-budget-hour-tokens", w.budgetMaxTokensPerHour);
+      setVal("orch-budget-fail-cap", w.budgetMaxConsecutiveFailures ?? w.budgetFailCap);
     });
   }
   function saveBudget(){
     var hourEl = $id("orch-budget-hour-tokens"), capEl = $id("orch-budget-fail-cap"), st = $id("orch-budget-status");
-    var hour = Number((hourEl && hourEl.value) || 0) || 0; var cap = Number((capEl && capEl.value) || 0) || 0;
-    return jf("/api/orch/settings").catch(function(){ return {}; }).then(function(g){
-      var cur = (g && (g.settings || g.config)) || g || {};
-      var worker = Object.assign({}, cur.worker || {}, { budgetMaxTokensPerHour: hour, budgetFailCap: cap });
-      var body = Object.assign({}, cur, { worker: worker });
-      return jf("/api/orch/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    }).then(function(){ if (st) st.textContent = T("预算已保存", "Budget saved"); }).catch(function(e){ if (st) st.textContent = T("保存失败：", "Save failed: ") + e.message; });
+    var hour = Number((hourEl && hourEl.value) || 0) || 0;
+    var cap = Number((capEl && capEl.value) || 0) || 0;
+    return jf("/api/orch/state").catch(function(){ return {}; }).then(function(g){
+      var cur = (g && (g.config || g.settings)) || g || {};
+      var worker = Object.assign({}, cur.worker || {}, { budgetMaxTokensPerHour: hour, budgetMaxConsecutiveFailures: cap });
+      return jf("/api/orch/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ worker: worker })
+      });
+    }).then(function(){
+      if (st) st.textContent = T("预算已保存", "Budget saved");
+    }).catch(function(e){
+      if (st) st.textContent = T("保存失败：", "Save failed: ") + e.message;
+    });
   }
   function resetBudget(){
     var st = $id("orch-budget-status");

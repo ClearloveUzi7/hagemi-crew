@@ -1,9 +1,6 @@
 /* assets/modules/weekly-poster.js — 1-Click Weekly ROI & Health Poster PNG Exporter */
 (function () {
-  function isEn() {
-    if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en';
-    try { return localStorage.getItem('stitu_lang') === 'en'; } catch { return false; }
-  }
+  const isEn = () => (window.HagemiUtil ? window.HagemiUtil.isEn() : false);
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();

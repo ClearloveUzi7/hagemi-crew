@@ -26,7 +26,12 @@ window.HagemiApp = window.HagemiApp || (() => {
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function isEnLocale() {
+  if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en';
+  try { return localStorage.getItem('stitu_lang') === 'en'; } catch { return false; }
+}
 
 function toast(msg, kind = 'ok') {
   const el = document.createElement('div');
@@ -35,6 +40,8 @@ function toast(msg, kind = 'ok') {
   $('#toast').appendChild(el);
   setTimeout(() => el.remove(), 3600);
 }
+
+window.HagemiUtil = { esc, toast, isEn: isEnLocale };
 
 
 /* ===== 反重力深色 / 浅色主题切换 + 动态背景粒子引擎（深色星空 / 浅色雪花） ===== */
@@ -46,31 +53,48 @@ function applyTheme(theme) {
   localStorage.setItem('stitu_theme', theme);
   document.documentElement.classList.remove('dark', 'light');
   document.documentElement.classList.add(theme);
-  $('#btn-toggle-theme').textContent = theme === 'dark' ? '☀ 浅色' : '☾ 深色';
+  const en = isEnLocale();
+  $('#btn-toggle-theme').textContent = theme === 'dark'
+    ? (en ? '☀ Light' : '☀ 浅色')
+    : (en ? '☾ Dark' : '☾ 深色');
   resetParticles();
   if (typeof syncPromptOptimizerFrame === 'function') syncPromptOptimizerFrame();
   if (window.HagemiApp) window.HagemiApp.emit('theme:changed', theme);
 }
 $('#btn-toggle-theme').addEventListener('click', () => {
   applyTheme(CUR_THEME === 'dark' ? 'light' : 'dark');
-  toast(CUR_THEME === 'light' ? '已切换至反重力浅色模式（雪花动效）' : '已切换至反重力深色模式（星空动效）');
+  const en = isEnLocale();
+  toast(CUR_THEME === 'light'
+    ? (en ? 'Switched to Glacier Ice Light theme' : '已切换至反重力浅色模式（雪花动效）')
+    : (en ? 'Switched to Deep Space Dark theme' : '已切换至反重力深色模式（星空动效）'));
 });
 
 function updateFxButton() {
   const canvas = $('#ambient-canvas');
+  const en = isEnLocale();
   if (FX_ENABLED) {
     canvas.classList.remove('hidden');
-    $('#btn-toggle-fx').textContent = '✦ 动效:开';
+    $('#btn-toggle-fx').textContent = en ? '✦ FX: ON' : '✦ 动效:开';
   } else {
     canvas.classList.add('hidden');
-    $('#btn-toggle-fx').textContent = '✦ 动效:关';
+    $('#btn-toggle-fx').textContent = en ? '✦ FX: OFF' : '✦ 动效:关';
   }
 }
 $('#btn-toggle-fx').addEventListener('click', () => {
   FX_ENABLED = !FX_ENABLED;
   localStorage.setItem('stitu_fx', FX_ENABLED ? '1' : '0');
   updateFxButton();
-  toast(FX_ENABLED ? '已开启背景动态氛围' : '已关闭背景动态氛围');
+  const en = isEnLocale();
+  toast(FX_ENABLED
+    ? (en ? 'Background ambient FX enabled' : '已开启背景动态氛围')
+    : (en ? 'Background ambient FX disabled' : '已关闭背景动态氛围'));
+});
+
+window.HagemiApp.on('lang:changed', () => {
+  const en = isEnLocale();
+  const themeBtn = $('#btn-toggle-theme');
+  if (themeBtn) themeBtn.textContent = CUR_THEME === 'dark' ? (en ? '☀ Light' : '☀ 浅色') : (en ? '☾ Dark' : '☾ 深色');
+  updateFxButton();
 });
 
 const UI_SCALE_KEY = 'stitu_ui_scale';
@@ -96,15 +120,15 @@ function applyUiScale(pct) {
 window.applyUiScale = applyUiScale;
 $('#btn-zoom-out')?.addEventListener('click', () => {
   const next = applyUiScale(CUR_UI_SCALE - 10);
-  toast(`界面缩放：${next}%`);
+  toast(isEnLocale() ? `UI scale: ${next}%` : `界面缩放：${next}%`);
 });
 $('#btn-zoom-reset')?.addEventListener('click', () => {
   const next = applyUiScale(100);
-  toast(`界面缩放已恢复默认：${next}%`);
+  toast(isEnLocale() ? `UI scale reset to ${next}%` : `界面缩放已恢复默认：${next}%`);
 });
 $('#btn-zoom-in')?.addEventListener('click', () => {
   const next = applyUiScale(CUR_UI_SCALE + 10);
-  toast(`界面缩放：${next}%`);
+  toast(isEnLocale() ? `UI scale: ${next}%` : `界面缩放：${next}%`);
 });
 
 const canvasEl = $('#ambient-canvas');
@@ -384,8 +408,16 @@ const API = {
   providerSave: (payload) => API.j('/api/providers', { method: 'POST', body: JSON.stringify(payload) }),
 };
 
+function closeGuideDrawer() {
+  const drawer = document.getElementById('guide-drawer');
+  const backdrop = document.getElementById('guide-drawer-backdrop');
+  if (drawer) drawer.style.display = 'none';
+  if (backdrop) backdrop.style.display = 'none';
+}
+
 function switchPerspective(name) {
   if (!name) return;
+  if (typeof window.closeGuideDrawer === 'function') window.closeGuideDrawer();
   $$('.view-tab[data-perspective]').forEach(b => b.classList.toggle('active', b.dataset.perspective === name));
   $$('.perspective').forEach(p => p.classList.toggle('active', p.id === 'persp-' + name));
   if (name === 'models') refreshModelsHub();
@@ -410,6 +442,8 @@ $$('.view-tab[data-perspective]').forEach(b => b.addEventListener('click', () =>
     const backdrop = document.getElementById('guide-drawer-backdrop');
     const open = () => { if (drawer) drawer.style.display = 'block'; if (backdrop) backdrop.style.display = 'block'; };
     const close = () => { if (drawer) drawer.style.display = 'none'; if (backdrop) backdrop.style.display = 'none'; };
+    window.closeGuideDrawer = close;
+    window.openGuideDrawer = open;
     document.getElementById('btn-guide-drawer')?.addEventListener('click', () => {
       const visible = drawer && drawer.style.display === 'block';
       if (visible) close(); else { open(); if (typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) window.checkSystemUpdate(false, { silent: true }); }

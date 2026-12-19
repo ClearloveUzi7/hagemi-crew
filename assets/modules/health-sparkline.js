@@ -1,10 +1,7 @@
 /* assets/modules/health-sparkline.js — Provider Health Badge & Inline SVG Sparkline */
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  function isEn() {
-    if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en';
-    try { return localStorage.getItem('stitu_lang') === 'en'; } catch { return false; }
-  }
+  const esc = (s) => (window.HagemiUtil ? window.HagemiUtil.esc(s) : String(s ?? ''));
+  const isEn = () => (window.HagemiUtil ? window.HagemiUtil.isEn() : false);
 
   function renderSparklineSvg(latencies = [], state = 'healthy') {
     if (!Array.isArray(latencies) || !latencies.length) return '<span style="font-size:10.5px;color:var(--dim)">—</span>';

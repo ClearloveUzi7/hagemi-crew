@@ -273,7 +273,10 @@ export class ProviderHealthTracker {
     }
   }
 
-  /** 按健康分权重从候选渠道中灰度择优（支持自动降权） */
+  /**
+   * 按健康分权重从候选渠道中灰度择优（支持自动降权）。
+   * @experimental 预留给后续执行层路由（external-orchestrator）共用；当前 model-probe 采用分层排序 + 25% 灰度探活，未调用此方法。
+   */
   pickCandidate(candidates = [], rand = Math.random()) {
     if (!Array.isArray(candidates) || !candidates.length) return null;
     const idOf = (c) => (typeof c === 'string' ? c : (c?.providerId || c?.id || c?.provider || ''));

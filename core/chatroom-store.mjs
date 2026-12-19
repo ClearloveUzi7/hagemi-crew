@@ -1308,36 +1308,203 @@ export class ChatroomStore {
 
   // ---------------- 导出 ----------------
 
-  /** 导出某个房间的 Markdown 转录（纪要 + 消息流） */
-  exportRoomMarkdown(roomId) {
+  /** 导出某个房间的 Markdown 转录（纪要 + 消息流），忠实对应当前聊天室 UI 可见内容 */
+  exportRoomMarkdown(roomId, opts = {}) {
     const room = this.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
-    const messages = this.listMessages(roomId);
+    const isEn = String(opts?.lang || "").toLowerCase().startsWith("en");
+    const sep = isEn ? ": " : "：";
+    const bar = isEn ? " | " : "｜";
+    const L = isEn
+      ? {
+          mode: "Mode", status: "Status", round: "Round", created: "Created", exported: "Exported",
+          members: "Members", messageCount: "Messages", summaries: "Summary",
+          consensus: "Consensus", disagreement: "Disagreement", action: "Action",
+          transcript: "Transcript", roundTitle: (n) => `### Round ${n}`,
+          passed: "Passed", sealed: "🔒 Blind answer sealed", host: "Host", hagemi: "HaGemi",
+          mentions: "Mentions", attachment: "Attachment",
+          thinkLabel: "💭 Deep Thinking", vote: "🗳️ Roundtable Vote", voteSupport: "✅ Support",
+          voteOppose: "❌ Oppose", voteAbstain: "⚪ Abstain", confidence: "confidence",
+          noContent: (s) => `⚠️ [${s}]`
+        }
+      : {
+          mode: "模式", status: "状态", round: "轮次", created: "创建", exported: "导出时间",
+          members: "成员", messageCount: "消息数", summaries: "纪要",
+          consensus: "共识", disagreement: "分歧", action: "行动",
+          transcript: "讨论记录", roundTitle: (n) => `### 第 ${n} 轮`,
+          passed: "已跳过", sealed: "🔒 盲答已封存", host: "群主", hagemi: "哈基米",
+          mentions: "提及", attachment: "附件",
+          thinkLabel: "💭 深度思考过程", vote: "🗳️ 圆桌投票", voteSupport: "✅ 支持",
+          voteOppose: "❌ 反对", voteAbstain: "⚪ 弃权", confidence: "置信",
+          noContent: (s) => `⚠️ [${s}]`
+        };
+
+    const memberById = new Map();
+    for (const mem of (Array.isArray(room.members) ? room.members : [])) {
+      const mk = mem?.memberId || mem?.id;
+      if (mk) memberById.set(String(mk), mem);
+    }
+    const memberNameOf = (mem) => mem?.displayName || mem?.name || mem?.memberId || mem?.id || "";
+
+    const cleanRaw = (raw) => String(raw ?? "").replace(/\r\n?/g, "\n");
+    const extractContent = (raw) => {
+      let text = cleanRaw(raw);
+      text = text.replace(/<!--\s*mood\s*:\s*[a-z]+\s*-->/gi, "");
+      const thinkBlocks = [];
+      text = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, t) => {
+        const v = String(t || "").trim();
+        if (v) thinkBlocks.push(v);
+        return "";
+      });
+      const openMatch = /<think>/i.exec(text);
+      if (openMatch && openMatch.index >= 0) {
+        const tail = text.slice(openMatch.index + openMatch[0].length).trim();
+        if (tail) thinkBlocks.push(tail);
+        text = text.slice(0, openMatch.index);
+      }
+      return { body: text.trim(), thinkBlocks };
+    };
+    const fmtTime = (ts) => {
+      if (!ts) return "";
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return "";
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const modelTagOf = (m) => {
+      const prov = m.modelInfo?.providerId || m.providerId || (typeof m.model === "object" ? m.model?.providerId : "") || "";
+      const mod = m.modelInfo?.model || (typeof m.model === "string" ? m.model : (m.model?.model || "")) || "";
+      return mod ? (prov ? `${prov}/${mod}` : mod) : "";
+    };
+    const renderVote = (m) => {
+      let data = null;
+      try { data = JSON.parse(String(m.content || "{}")); } catch { data = null; }
+      if (!data || typeof data !== "object" || !Array.isArray(data.results)) return "";
+      const out = [];
+      const topic = data.topic || (isEn ? "Roundtable Vote" : "圆桌投票");
+      out.push(`**${L.vote}**${sep}${topic}`);
+      for (const r of data.results) {
+        const conf = Math.max(1, Math.min(5, Number(r?.confidence) || 1));
+        const name = r?.displayName || r?.memberId || "?";
+        const stance = r?.stance === "support" ? L.voteSupport : (r?.stance === "oppose" ? L.voteOppose : L.voteAbstain);
+        const confTxt = isEn ? ` (${L.confidence} ${conf}/5)` : `（${L.confidence} ${conf}/5）`;
+        out.push(`- ${name}${sep}${stance}${confTxt}`);
+      }
+      return out.join("\n");
+    };
+
     const summaries = this.listSummaries(roomId);
+    const messages = this.listMessages(roomId);
+    const transcript = [];
+    let lastRound = null;
+    let exportedMessages = 0;
+
+    for (const m of messages) {
+      if (!m) continue;
+      if (m.senderType === "vote") {
+        const voteText = renderVote(m);
+        if (voteText) {
+          if (m.round !== lastRound) {
+            lastRound = m.round ?? null;
+            if (m.round) transcript.push(L.roundTitle(m.round), "");
+          }
+          transcript.push(voteText, "");
+          exportedMessages++;
+          continue;
+        }
+      }
+      const isUser = m.role === "user" || m.senderType === "user";
+      const memObj = !isUser && m.memberId ? memberById.get(String(m.memberId)) : null;
+      const who = isUser
+        ? (m.senderName || L.host)
+        : (m.memberName || m.senderName || memberNameOf(memObj) || m.memberId || L.hagemi);
+      const round = m.round ?? null;
+      const pushRoundIfNeeded = () => {
+        if (round === lastRound) return;
+        lastRound = round;
+        if (round) transcript.push(L.roundTitle(round), "");
+      };
+      if (m.status === "passed") {
+        pushRoundIfNeeded();
+        transcript.push(`⏭ **${who}** · ${L.passed}`, "");
+        exportedMessages++;
+        continue;
+      }
+      const blindSealed = m.visibility === "blind" && !room.state?.blindRevealed;
+      const extracted = blindSealed ? { body: L.sealed, thinkBlocks: [] } : extractContent(m.content);
+      const atts = Array.isArray(m.attachments) ? m.attachments.filter(Boolean) : [];
+      if (!extracted.body && !extracted.thinkBlocks.length && atts.length === 0) {
+        if (m.status === "error" || m.status === "timeout") {
+          pushRoundIfNeeded();
+          transcript.push(`**${who}** · ${L.noContent(m.status)}`, "");
+          exportedMessages++;
+        }
+        continue;
+      }
+      pushRoundIfNeeded();
+      const meta = [];
+      const persona = m.personaName || memObj?.personaName || "";
+      const personaDiff = persona && persona !== who ? persona : "";
+      const timeStr = fmtTime(m.createdAt);
+      const modelTag = modelTagOf(m);
+      const outTok = m.usage?.outputTokens || m.usage?.completionTokens || 0;
+      if (timeStr) meta.push(timeStr);
+      if (modelTag) meta.push(modelTag);
+      if (outTok) meta.push(`${outTok} tok`);
+      transcript.push(`**${who}**${personaDiff ? `（${personaDiff}）` : ""}${meta.length ? ` · ${meta.join(" · ")}` : ""}`, "");
+      if (m.replyTo) {
+        const snip = String(m.replyTo.snippet || "").replace(/\s+/g, " ").trim();
+        transcript.push(`> ↩ **${m.replyTo.senderName || "?"}**${sep}${snip}`);
+      }
+      const mentionList = Array.isArray(m.mentionNames) && m.mentionNames.length
+        ? m.mentionNames
+        : (Array.isArray(m.mentions) ? m.mentions.map((id) => {
+            if (id === "__all__" || id === "__ALL__" || id === "all") return isEn ? "All" : "全员";
+            const fm = memberById.get(String(id));
+            return fm ? (memberNameOf(fm) || String(id)) : String(id);
+          }) : []);
+      if (mentionList.length) transcript.push(`${L.mentions}${sep}${mentionList.map((n) => `@${n}`).join(" ")}`);
+      for (const a of atts) {
+        const name = a?.name || (a?.type === "image" ? "image" : "file");
+        const kb = Math.max(1, Math.round((Number(a?.size) || 0) / 1024));
+        transcript.push(`📎 ${L.attachment}${sep}${name} (${kb}KB)`);
+      }
+      if (m.replyTo || mentionList.length || atts.length) transcript.push("");
+      if (extracted.body) transcript.push(extracted.body, "");
+      for (const tb of extracted.thinkBlocks) {
+        transcript.push("<details>", `<summary>${L.thinkLabel}</summary>`, "", tb, "", "</details>", "");
+      }
+      exportedMessages++;
+    }
+
     const lines = [
       `# ${room.title || room.id}`,
       "",
-      `- 模式：${room.mode}｜状态：${room.state?.status || "idle"}｜轮次：${room.state?.round || 0}`,
-      `- 创建：${new Date(room.createdAt || Date.now()).toISOString()}`,
-      ""
+      `- ${L.mode}${sep}${room.mode || "-"}${bar}${L.status}${sep}${room.state?.status || "idle"}${bar}${L.round}${sep}${room.state?.round || 0}`,
+      `- ${L.created}${sep}${new Date(room.createdAt || Date.now()).toISOString()}`,
+      `- ${L.exported}${sep}${new Date().toISOString()}`
     ];
+    const memberNames = (Array.isArray(room.members) ? room.members : []).map(memberNameOf).filter(Boolean);
+    if (memberNames.length) lines.push(`- ${L.members}${sep}${memberNames.join(isEn ? ", " : "、")}`);
+    lines.push(`- ${L.messageCount}${sep}${exportedMessages}`, "");
     if (summaries.length > 0) {
-      lines.push("## 纪要");
+      lines.push(`## ${L.summaries}`, "");
       for (const s of summaries) {
-        lines.push(`- **TL;DR**：${s.tldr || ""}`);
-        if (Array.isArray(s.consensus)) for (const c of s.consensus) lines.push(`  - 共识：${c}`);
-        if (Array.isArray(s.disagreements)) for (const d of s.disagreements) lines.push(`  - 分歧：${d}`);
-        if (Array.isArray(s.actionItems)) for (const a of s.actionItems) lines.push(`  - 行动：${a.owner ? `${a.owner} → ` : ""}${a.action || ""}`);
+        if (!s) continue;
+        lines.push(`- **TL;DR**${sep}${s.tldr || ""}`);
+        if (Array.isArray(s.consensus)) for (const c of s.consensus) lines.push(`  - ${L.consensus}${sep}${c}`);
+        if (Array.isArray(s.disagreements)) for (const d of s.disagreements) lines.push(`  - ${L.disagreement}${sep}${d}`);
+        if (Array.isArray(s.actionItems)) for (const a of s.actionItems) {
+          const owner = a && typeof a === "object" ? a.owner : "";
+          const action = a && typeof a === "object" ? (a.action || "") : String(a || "");
+          lines.push(`  - ${L.action}${sep}${owner ? `${owner} → ` : ""}${action}`);
+        }
       }
       lines.push("");
     }
-    lines.push("## 讨论记录");
-    for (const m of messages) {
-      const who = m.role === "user" ? "用户" : (m.memberName || m.memberId || "成员");
-      lines.push(`**${who}**（${m.round ?? "-"} 轮）：${String(m.content || "").replace(/\n+/g, " ")}`);
-      lines.push("");
-    }
-    return lines.join("\n");
+    lines.push(`## ${L.transcript}`, "");
+    lines.push(...transcript);
+    return lines.join("\n").trimEnd() + "\n";
   }
 }
 

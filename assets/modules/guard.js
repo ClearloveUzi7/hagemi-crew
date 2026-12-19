@@ -566,35 +566,13 @@ $('#btn-add-rule').addEventListener('click', async () => {
   loadRules();
 });
 
-/* ===== Ctrl+K 命令面板（统一由 cmd-palette.js 提供；此处仅保留兜底与 Esc 协调） ===== */
-function openCmdk() {
-  if (window.HaGemiCmdK && typeof window.HaGemiCmdK.open === 'function') {
-    window.HaGemiCmdK.open();
-    return;
-  }
-  $('#cmdk-modal')?.classList.add('open');
-}
-function closeCmdk() {
-  if (window.HaGemiCmdK && typeof window.HaGemiCmdK.isOpen === 'function' && window.HaGemiCmdK.isOpen()) {
-    window.HaGemiCmdK.close();
-    return;
-  }
-  $('#cmdk-modal')?.classList.remove('open');
-}
-
-$('#btn-open-cmdk')?.addEventListener('click', openCmdk);
+/* ===== 全局 Escape 弹窗关闭协调（Ctrl+K 与 #btn-open-cmdk 由 cmd-palette.js 独占管理） ===== */
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-    if (window.HaGemiCmdK) return;
-    e.preventDefault();
-    openCmdk();
-  }
-  if (e.key === 'Escape') {
-    if (window.HaGemiCmdK?.isOpen?.() || window.HaGemiOnboarding?.isOpen?.()) return;
-    closeCmdk();
-    $('#expert-drawer')?.classList.remove('open');
-    $('#skill-detail-modal')?.classList.remove('open');
-    $('#orch-provider-modal')?.classList.remove('open');
-  }
+  if (e.key !== 'Escape') return;
+  if (window.HaGemiCmdK?.isOpen?.() || window.HaGemiOnboarding?.isOpen?.()) return;
+  if (typeof window.closeGuideDrawer === 'function') window.closeGuideDrawer();
+  $('#expert-drawer')?.classList.remove('open');
+  $('#skill-detail-modal')?.classList.remove('open');
+  $('#orch-provider-modal')?.classList.remove('open');
 });
 

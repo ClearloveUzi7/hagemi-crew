@@ -18,7 +18,6 @@
     'btn-recipe-2-gate': { t: '查看安全检查', d: '预览哪些操作会停下来等你确认（写文件 / 执行命令等）。' },
     'btn-recipe-3-check': { t: '检查防死循环', d: '读取当前健康度，确认防死循环与省额度保护是否正常。' },
     'btn-recipe-4': { t: '去保存避坑规则', d: '跳到规则区，把这次的排错经验存成避坑规则。' },
-    'btn-recipe-6-trace': { t: '查看执行记录', d: '打开执行链，按步骤回看每一步做了什么。' },
 
     'btn-recommend': { t: '推荐哈基米', d: '根据任务描述，从 442 位哈基米里推荐最合适的。' },
     'btn-direct-dispatch-jump': { t: '跳过评审直接执行', d: '不做哈基米评审，直接跳到执行步骤自己填参数。' },
@@ -533,7 +532,7 @@
       const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
       return [
         '【哈基米工程队 / HaGemi Crew 诊断信息】',
-        '- 版本：v2.3.0',
+        '- 版本：v2.3.1',
         `- 外观与语言：theme=${theme}, lang=${lang}`,
         `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
         `- 平台 UA：${navigator.userAgent}`,
@@ -551,7 +550,7 @@
       }
     });
     document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
-      const subj = encodeURIComponent('[HaGemi Crew v2.3.0] 问题反馈 / 功能建议');
+      const subj = encodeURIComponent('[HaGemi Crew v2.3.1] 问题反馈 / 功能建议');
       const body = encodeURIComponent(buildDiagText());
       openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
     });

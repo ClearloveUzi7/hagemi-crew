@@ -5,11 +5,8 @@
   let chosenTier = 'smart';
   let lastFocus = null;
 
-  function isEn() {
-    if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en';
-    try { return localStorage.getItem('stitu_lang') === 'en'; } catch { return false; }
-  }
-  const notify = (m, k) => { if (typeof window.toast === 'function') window.toast(m, k || 'ok'); };
+  const isEn = () => (window.HagemiUtil ? window.HagemiUtil.isEn() : false);
+  const notify = (m, k) => { if (window.HagemiUtil) window.HagemiUtil.toast(m, k || 'ok'); else if (typeof window.toast === 'function') window.toast(m, k || 'ok'); };
 
   const PRESETS = {
     deepseek: { id: 'deepseek', name: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
@@ -261,6 +258,12 @@
 
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', maybeAutoOpen);
   else maybeAutoOpen();
+
+  try {
+    window.HagemiApp?.on?.('lang:changed', () => {
+      if (isOpen()) renderBody();
+    });
+  } catch {}
 
   window.HaGemiOnboarding = { open: openWizard, close: closeWizard, isOpen };
 })();

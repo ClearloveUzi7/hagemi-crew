@@ -54,46 +54,7 @@ export function scanVisibleChineseAcrossViews() {
   return report;
 }
 
-export const BROWSER_SCAN_SNIPPET = `(function () {
-  const CJK = /[\\u4e00-\\u9fff]/;
-  const views = ${JSON.stringify(VIEWS)};
-  const isVisible = (el) => {
-    let cur = el;
-    while (cur && cur.nodeType === 1) {
-      const st = getComputedStyle(cur);
-      if (st.display === 'none' || st.visibility === 'hidden' || st.visibility === 'collapse') return false;
-      cur = cur.parentElement;
-    }
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  };
-  const report = {};
-  for (const v of views) {
-    if (typeof window.switchPerspective === 'function') window.switchPerspective(v);
-    const leaks = [];
-    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walk.nextNode())) {
-      const txt = (node.nodeValue || '').trim();
-      if (!txt || !CJK.test(txt)) continue;
-      const el = node.parentElement;
-      if (!el || ['SCRIPT', 'STYLE', 'CODE'].includes(el.tagName)) continue;
-      if (!isVisible(el)) continue;
-      leaks.push({ kind: 'text', id: el.id || '', cls: String(el.className || '').slice(0, 40), sample: txt.slice(0, 50) });
-    }
-    document.querySelectorAll('[placeholder], [title], [aria-label]').forEach((el) => {
-      if (['SCRIPT', 'STYLE'].includes(el.tagName) || !isVisible(el)) return;
-      for (const attr of ['placeholder', 'title', 'aria-label']) {
-        const val = el.getAttribute(attr) || '';
-        if (!CJK.test(val)) continue;
-        leaks.push({ kind: attr, id: el.id || '', cls: String(el.className || '').slice(0, 40), sample: val.slice(0, 50) });
-      }
-    });
-    report[v] = leaks;
-  }
-  console.table(Object.entries(report).map(([view, list]) => ({ view, leakCount: list.length })));
-  return report;
-})();`;
+export const BROWSER_SCAN_SNIPPET = `(${scanVisibleChineseAcrossViews.toString()})();`;
 
 const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isCli) {

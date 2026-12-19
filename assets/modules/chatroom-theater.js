@@ -12,8 +12,10 @@
   }
 
   function cleanForSpeech(text) {
-    return String(text || '')
-      .replace(/```[\s\S]*?```/g, '（此处为代码块）')
+    const s = String(text || '');
+    const codePlaceholder = /[\u4e00-\u9fa5]/.test(s) ? '（此处为代码块）' : ' (code block omitted) ';
+    return s
+      .replace(/```[\s\S]*?```/g, codePlaceholder)
       .replace(/<think>[\s\S]*?<\/think>/g, '')
       .replace(/<!--[\s\S]*?-->/g, '')
       .replace(/[#>*_`~]/g, '')

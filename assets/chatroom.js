@@ -67,7 +67,7 @@
       forkBtn: '🌿 分叉', forkTitleSuffix: ' (分叉)', forkedNotify: '已从该消息分叉出平行房间',
       saveRuleMsg: '🛡️ 入避坑库', deleteConfirm: '彻底删除该房间？删除后无法从界面找回。',
       autoStoppedBudget: '已达房间预算上限，提前停止',
-      exportDone: '已导出 Markdown', exportFailed: '导出失败：', exportEmpty: '导出内容为空',
+      exportDone: '已导出 Markdown', exportFailed: '导出失败：', exportEmpty: '导出内容为空', exportDownloadHint: '（浏览器默认下载目录）',
       loadFailed: '聊天室加载失败', loadFailedPrefix: '聊天室加载失败：', openRoomFailed: '打开房间失败：', renderFailedPrefix: '渲染失败：', retry: '重试',
       triggerLabels: { mention: '被 @点名', blind: '首轮盲答', topic: '命中话题关键词', follow: '交叉反驳接力', round: '轮值补位' }
     },
@@ -137,7 +137,7 @@
       forkBtn: '🌿 Fork', forkTitleSuffix: ' (Fork)', forkedNotify: 'Forked a parallel room from this message',
       saveRuleMsg: '🛡️ To Rules', deleteConfirm: 'Permanently delete this room? This cannot be undone in UI.',
       autoStoppedBudget: 'Stopped early: room budget reached',
-      exportDone: 'Markdown exported', exportFailed: 'Export failed: ', exportEmpty: 'Export returned empty content',
+      exportDone: 'Markdown exported', exportFailed: 'Export failed: ', exportEmpty: 'Export returned empty content', exportDownloadHint: ' (browser download folder)',
       loadFailed: 'Failed to load chatroom', loadFailedPrefix: 'Failed to load chatroom: ', openRoomFailed: 'Failed to open room: ', renderFailedPrefix: 'Render failed: ', retry: 'Retry',
       triggerLabels: { mention: '@mentioned', blind: 'Blind R1', topic: 'Topic keyword', follow: 'Cross-rebuttal', round: 'Round-robin' }
     }
@@ -679,25 +679,49 @@
 
   async function exportMd() {
     if (!state.room) return;
+    const roomId = state.room.id;
+    const safeTitle = String(state.room.title || roomId || 'chatroom').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'chatroom';
+    const fileName = `${safeTitle}.md`;
+    const sep = isEn() ? ': ' : '：';
+    let fileHandle = null;
+    // 必须在任何 await 之前调用文件选择器，保留用户手势激活，让用户自选保存路径与文件名
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }]
+        });
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        fileHandle = null;
+      }
+    }
     try {
-      const r = await fetch('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/export-md');
+      const lang = isEn() ? 'en' : 'zh';
+      const r = await fetch('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md?lang=' + lang);
       if (!r.ok) {
         const errTxt = await r.text().catch(() => '');
         throw new Error(t('exportFailed') + ('HTTP ' + r.status) + (errTxt ? ' ' + errTxt.slice(0, 120) : ''));
       }
       const md = await r.text();
       if (!md || !md.trim()) throw new Error(t('exportEmpty'));
+      if (fileHandle) {
+        const writable = await fileHandle.createWritable();
+        await writable.write(md);
+        await writable.close();
+        notify(`${t('exportDone')}${sep}${fileHandle.name || fileName}`);
+        return;
+      }
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const safeTitle = String(state.room.title || state.room.id || 'chatroom').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'chatroom';
-      a.download = `${safeTitle}.md`;
+      a.download = fileName;
       a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch {} }, 1500);
-      notify(`${t('exportDone')}：${a.download}`);
+      notify(`${t('exportDone')}${sep}${a.download}${t('exportDownloadHint')}`);
     } catch (e) { notify(e.message, 'err'); }
   }
 

@@ -549,7 +549,8 @@ export async function handleChatroomRoutes(ctx) {
             send(200, { ok: true, notes }); return true;
           }
           if (action === 'export-md' && req.method === 'GET') {
-            const md = crStore.exportRoomMarkdown(roomId);
+            const lang = String(new URL('http://localhost' + url).searchParams.get('lang') || '').trim().toLowerCase();
+            const md = crStore.exportRoomMarkdown(roomId, { lang: lang.startsWith('en') ? 'en' : 'zh' });
             res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
             res.end(md);
             return true;

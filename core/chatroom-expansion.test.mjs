@@ -241,7 +241,10 @@ test("chatroom-bridge.budgetInfo：读取 state 累计 + rules.roomBudgetTokens 
   const unlimited = br.budgetInfo({ rules: { roomBudgetTokens: 0 }, state: { totalInputTokens: 999999 } });
   assert.equal(unlimited.enabled, false);
   assert.equal(unlimited.over, false);
-  assert.equal(br.renderBudgetMeter({ rules: { roomBudgetTokens: 0 }, state: {} }), "");
+  assert.equal(unlimited.cap, 0);
+  assert.equal(unlimited.pct, 0);
+  assert.equal(unlimited.used, 999999);
+  assert.equal(br.renderBudgetMeter, undefined);
 });
 
 test("handleChatroomRoutes 不劫持非聊天室 API 且不被 URL path 遮蔽 node:path", async () => {

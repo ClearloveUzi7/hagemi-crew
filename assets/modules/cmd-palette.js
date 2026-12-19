@@ -6,13 +6,11 @@
   let filtered = [];
   let lastFocus = null;
 
-  function isEn() {
-    if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en';
-    try { return localStorage.getItem('stitu_lang') === 'en'; } catch { return false; }
-  }
+  const isEn = () => (window.HagemiUtil ? window.HagemiUtil.isEn() : false);
 
   const notify = (msg, kind) => {
-    if (typeof window.toast === 'function') window.toast(msg, kind || 'ok');
+    if (window.HagemiUtil) window.HagemiUtil.toast(msg, kind || 'ok');
+    else if (typeof window.toast === 'function') window.toast(msg, kind || 'ok');
   };
 
   function switchTab(name) {
