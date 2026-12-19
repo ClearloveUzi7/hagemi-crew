@@ -265,3 +265,90 @@ test("handleChatroomRoutes 不劫持非聊天室 API 且不被 URL path 遮蔽 n
   assert.equal(handled, false);
   assert.equal(bundleLoaded, false);
 });
+
+test("导出 Markdown 目录选择与保存路由：fs/dirs、fs/mkdir、POST export-md", async () => {
+  const { handleChatroomRoutes } = await import("./routes/chatroom.mjs");
+  const root = tmpDir();
+  const saveDir = path.join(root, "chosen dir");
+  fs.mkdirSync(saveDir);
+  fs.mkdirSync(path.join(saveDir, "sub-a"));
+  fs.mkdirSync(path.join(saveDir, "sub-b"));
+  const calls = [];
+  const makeCtx = ({ method, path: p, url, body }) => ({
+    req: { method },
+    res: {},
+    path: p,
+    url: url || p,
+    send(status, payload) { calls.push({ status, payload }); },
+    readBody: async () => body || {},
+    spaDir: process.cwd(),
+    adapter: null,
+    traceId: "t",
+    getChatroomBundle: async () => ({
+      crStore: {
+        getRoom: (id) => (id === "room1" ? { id: "room1", title: "测试房" } : null),
+        exportRoomMarkdown: (id, opts) => `# ${id}\n\n${opts?.lang || "zh"}\n`,
+      },
+    }),
+  });
+
+  let handled = await handleChatroomRoutes(makeCtx({
+    method: "GET",
+    path: "/api/chatrooms/fs/dirs",
+    url: `/api/chatrooms/fs/dirs?path=${encodeURIComponent(saveDir)}`,
+  }));
+  assert.equal(handled, true);
+  let r = calls.pop();
+  assert.equal(r.status, 200);
+  assert.equal(r.payload.path, saveDir);
+  assert.deepEqual(r.payload.dirs.map((d) => d.name), ["sub-a", "sub-b"]);
+  assert.ok(Array.isArray(r.payload.shortcuts));
+
+  handled = await handleChatroomRoutes(makeCtx({
+    method: "POST",
+    path: "/api/chatrooms/fs/mkdir",
+    body: { path: saveDir, name: "new-folder" },
+  }));
+  assert.equal(handled, true);
+  r = calls.pop();
+  assert.equal(r.status, 200);
+  assert.ok(fs.statSync(path.join(saveDir, "new-folder")).isDirectory());
+
+  handled = await handleChatroomRoutes(makeCtx({
+    method: "POST",
+    path: "/api/chatrooms/room1/export-md",
+    body: { dir: saveDir, fileName: "我的纪要", lang: "zh" },
+  }));
+  assert.equal(handled, true);
+  r = calls.pop();
+  assert.equal(r.status, 200);
+  assert.equal(r.payload.path, path.join(saveDir, "我的纪要.md"));
+  assert.equal(fs.readFileSync(path.join(saveDir, "我的纪要.md"), "utf8"), "# room1\n\nzh\n");
+
+  handled = await handleChatroomRoutes(makeCtx({
+    method: "POST",
+    path: "/api/chatrooms/room1/export-md",
+    body: { dir: saveDir, fileName: "我的纪要", lang: "en" },
+  }));
+  r = calls.pop();
+  assert.equal(r.status, 409);
+
+  handled = await handleChatroomRoutes(makeCtx({
+    method: "POST",
+    path: "/api/chatrooms/room1/export-md",
+    body: { dir: saveDir, fileName: "我的纪要", lang: "en", overwrite: true },
+  }));
+  r = calls.pop();
+  assert.equal(r.status, 200);
+  assert.equal(fs.readFileSync(path.join(saveDir, "我的纪要.md"), "utf8"), "# room1\n\nen\n");
+
+  handled = await handleChatroomRoutes(makeCtx({
+    method: "POST",
+    path: "/api/chatrooms/room1/export-md",
+    body: { dir: saveDir, fileName: "../../evil", lang: "zh" },
+  }));
+  r = calls.pop();
+  assert.equal(r.status, 200);
+  assert.equal(path.dirname(r.payload.path), saveDir);
+  assert.ok(r.payload.path.endsWith(".md"));
+});

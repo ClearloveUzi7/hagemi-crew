@@ -3,9 +3,59 @@
  * 哈基米聊天室独立路由处理器（Wave 2.1 从 core/spa-proxy.mjs 拆出）。
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { callSingleProvider } from '../../vendor/external-orchestrator/lib/llm-client.mjs';
 import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, personaToCard } from '../character-card.mjs';
+
+// ---------- Markdown 导出目录选择辅助 ----------
+function expandHomePath(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  if (s === '~') return os.homedir();
+  if (s.startsWith('~/') || s.startsWith('~\\')) return path.join(os.homedir(), s.slice(2));
+  return s;
+}
+
+function getExportShortcuts() {
+  const home = os.homedir();
+  const out = [{ key: 'home', path: home }];
+  const candidates = [
+    ['desktop', ['Desktop', '桌面']],
+    ['documents', ['Documents', '文档']],
+    ['downloads', ['Downloads', '下载']],
+  ];
+  for (const [key, names] of candidates) {
+    for (const name of names) {
+      const p = path.join(home, name);
+      try {
+        if (fs.statSync(p).isDirectory()) { out.push({ key, path: p }); break; }
+      } catch {}
+    }
+  }
+  return out;
+}
+
+function getExportDrives() {
+  if (process.platform !== 'win32') return [];
+  const drives = [];
+  for (let code = 67; code <= 90; code++) {
+    const drive = `${String.fromCharCode(code)}:\\`;
+    try {
+      if (fs.statSync(drive).isDirectory()) drives.push(drive);
+    } catch {}
+  }
+  return drives;
+}
+
+function resolveExistingDir(input) {
+  const raw = expandHomePath(input) || os.homedir();
+  const abs = path.resolve(raw);
+  let st;
+  try { st = fs.statSync(abs); } catch { return { ok: false, error: 'directory not found' }; }
+  if (!st.isDirectory()) return { ok: false, error: 'not a directory' };
+  return { ok: true, dir: abs };
+}
 
 export async function handleChatroomRoutes(ctx) {
   const { req, res, path: urlPath, url, send, readBody, spaDir, adapter, traceId, getChatroomBundle } = ctx;
@@ -251,6 +301,57 @@ export async function handleChatroomRoutes(ctx) {
             const raw = fs.readFileSync(abs, 'utf8');
             const sliced = raw.split(/\r?\n/).slice(startLine - 1, startLine - 1 + maxLines).join('\n').slice(0, 8192);
             send(200, { ok: true, name: `${path.basename(abs)}#L${startLine}`, content: sliced });
+            return true;
+          }
+          // Markdown 导出：目录浏览 / 新建文件夹（供前端自选保存目录）
+          if (sub === '/fs/dirs' && req.method === 'GET') {
+            const sp = new URL('http://localhost' + url).searchParams;
+            const resolved = resolveExistingDir(sp.get('path') || '');
+            if (!resolved.ok) { send(400, { ok: false, error: resolved.error, path: String(sp.get('path') || '') }); return true; }
+            const dir = resolved.dir;
+            const dirs = [];
+            let truncated = false;
+            try {
+              const entries = fs.readdirSync(dir, { withFileTypes: true });
+              for (const ent of entries) {
+                if (dirs.length >= 500) { truncated = true; break; }
+                const name = String(ent.name || '');
+                if (!name || name.startsWith('.')) continue;
+                let isDir = ent.isDirectory();
+                if (!isDir && ent.isSymbolicLink()) {
+                  try { isDir = fs.statSync(path.join(dir, name)).isDirectory(); } catch { isDir = false; }
+                }
+                if (isDir) dirs.push({ name, path: path.join(dir, name) });
+              }
+            } catch (e) {
+              send(400, { ok: false, error: `cannot read directory: ${e.message}`, path: dir }); return true;
+            }
+            dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+            const parentDir = path.dirname(dir);
+            send(200, {
+              ok: true,
+              path: dir,
+              parent: parentDir !== dir ? parentDir : null,
+              dirs,
+              truncated,
+              shortcuts: getExportShortcuts(),
+              drives: getExportDrives(),
+            });
+            return true;
+          }
+          if (sub === '/fs/mkdir' && req.method === 'POST') {
+            const body = await readBody(req);
+            const baseRes = resolveExistingDir(body?.path);
+            if (!baseRes.ok) { send(400, { ok: false, error: baseRes.error }); return true; }
+            const name = String(body?.name || '').trim();
+            if (!name || name === '.' || name === '..' || /[\\/:*?"<>|]/.test(name)) {
+              send(400, { ok: false, error: 'invalid folder name' }); return true;
+            }
+            const target = path.join(baseRes.dir, name);
+            if (path.dirname(target) !== baseRes.dir) { send(400, { ok: false, error: 'invalid folder name' }); return true; }
+            if (fs.existsSync(target)) { send(409, { ok: false, error: 'folder already exists', path: target }); return true; }
+            try { fs.mkdirSync(target); } catch (e) { send(500, { ok: false, error: e.message }); return true; }
+            send(200, { ok: true, path: target });
             return true;
           }
           if (sub === '/abort-all' && req.method === 'POST') {
@@ -553,6 +654,31 @@ export async function handleChatroomRoutes(ctx) {
             const md = crStore.exportRoomMarkdown(roomId, { lang: lang.startsWith('en') ? 'en' : 'zh' });
             res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
             res.end(md);
+            return true;
+          }
+          if (action === 'export-md' && req.method === 'POST') {
+            const body = await readBody(req);
+            if (!crStore.getRoom(roomId)) { send(404, { ok: false, error: 'room not found' }); return true; }
+            const dirInput = String(body?.dir || '').trim();
+            if (!dirInput) { send(400, { ok: false, error: 'dir required' }); return true; }
+            const resolved = resolveExistingDir(dirInput);
+            if (!resolved.ok) { send(400, { ok: false, error: resolved.error }); return true; }
+            const lang = String(body?.lang || '').trim().toLowerCase();
+            let fileName = String(body?.fileName || '').trim() || `${roomId}.md`;
+            fileName = fileName.replace(/[\\/:*?"<>|]/g, '_').replace(/[\x00-\x1f]/g, '').replace(/[. ]+$/g, '');
+            if (!fileName || fileName === '.md') fileName = 'chatroom.md';
+            if (!/\.md$/i.test(fileName)) fileName += '.md';
+            if (fileName.length > 140) fileName = fileName.slice(0, 137) + '.md';
+            const fullPath = path.join(resolved.dir, fileName);
+            if (path.dirname(fullPath) !== resolved.dir) { send(400, { ok: false, error: 'invalid file name' }); return true; }
+            if (fs.existsSync(fullPath) && body?.overwrite !== true) {
+              send(409, { ok: false, error: 'file already exists', exists: true, path: fullPath });
+              return true;
+            }
+            const md = crStore.exportRoomMarkdown(roomId, { lang: lang.startsWith('en') ? 'en' : 'zh' });
+            if (!md || !String(md).trim()) { send(400, { ok: false, error: 'empty export' }); return true; }
+            try { fs.writeFileSync(fullPath, md, 'utf8'); } catch (e) { send(500, { ok: false, error: e.message }); return true; }
+            send(200, { ok: true, path: fullPath, dir: resolved.dir, fileName, bytes: Buffer.byteLength(md, 'utf8') });
             return true;
           }
           send(404, { ok: false, error: `unknown chatroom endpoint: ${sub}` }); return true;

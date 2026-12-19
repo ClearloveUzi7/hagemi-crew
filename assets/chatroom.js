@@ -68,6 +68,12 @@
       saveRuleMsg: '🛡️ 入避坑库', deleteConfirm: '彻底删除该房间？删除后无法从界面找回。',
       autoStoppedBudget: '已达房间预算上限，提前停止',
       exportDone: '已导出 Markdown', exportFailed: '导出失败：', exportEmpty: '导出内容为空', exportDownloadHint: '（浏览器默认下载目录）',
+      exportMdTitle: '📄 导出 Markdown', exportDirLabel: '保存目录', exportGo: '前往', exportUp: '⬆ 上级目录',
+      exportDesktop: '桌面', exportDocuments: '文档', exportDownloads: '下载', exportHome: '主目录',
+      exportFileName: '文件名', exportNewFolder: '+ 新建文件夹', exportNewFolderPh: '新文件夹名称', exportCreate: '创建',
+      exportCancel: '取消', exportSave: '保存', exportSaving: '保存中…', exportLoading: '读取目录中…',
+      exportEmptyDirs: '此目录下没有子文件夹', exportLoadDirsFail: '读取目录失败：', exportNoDir: '请先选择一个目录',
+      exportOverwriteConfirm: '目标文件已存在，是否覆盖？',
       loadFailed: '聊天室加载失败', loadFailedPrefix: '聊天室加载失败：', openRoomFailed: '打开房间失败：', renderFailedPrefix: '渲染失败：', retry: '重试',
       triggerLabels: { mention: '被 @点名', blind: '首轮盲答', topic: '命中话题关键词', follow: '交叉反驳接力', round: '轮值补位' }
     },
@@ -138,6 +144,12 @@
       saveRuleMsg: '🛡️ To Rules', deleteConfirm: 'Permanently delete this room? This cannot be undone in UI.',
       autoStoppedBudget: 'Stopped early: room budget reached',
       exportDone: 'Markdown exported', exportFailed: 'Export failed: ', exportEmpty: 'Export returned empty content', exportDownloadHint: ' (browser download folder)',
+      exportMdTitle: '📄 Export Markdown', exportDirLabel: 'Save to folder', exportGo: 'Go', exportUp: '⬆ Parent folder',
+      exportDesktop: 'Desktop', exportDocuments: 'Documents', exportDownloads: 'Downloads', exportHome: 'Home',
+      exportFileName: 'File name', exportNewFolder: '+ New Folder', exportNewFolderPh: 'New folder name', exportCreate: 'Create',
+      exportCancel: 'Cancel', exportSave: 'Save', exportSaving: 'Saving…', exportLoading: 'Loading folders…',
+      exportEmptyDirs: 'No subfolders here', exportLoadDirsFail: 'Failed to load folder: ', exportNoDir: 'Please choose a folder first',
+      exportOverwriteConfirm: 'The file already exists. Overwrite it?',
       loadFailed: 'Failed to load chatroom', loadFailedPrefix: 'Failed to load chatroom: ', openRoomFailed: 'Failed to open room: ', renderFailedPrefix: 'Render failed: ', retry: 'Retry',
       triggerLabels: { mention: '@mentioned', blind: 'Blind R1', topic: 'Topic keyword', follow: 'Cross-rebuttal', round: 'Round-robin' }
     }
@@ -677,14 +689,216 @@
     finally { state.statusText = ''; updateStatusStrip(); }
   }
 
+  let exportModalCleanup = null;
+  function closeExportModal() {
+    if (exportModalCleanup) { try { exportModalCleanup(); } catch {} exportModalCleanup = null; }
+    const old = document.getElementById('cr-export-modal');
+    if (old) old.remove();
+  }
+
+  function openExportDirModal({ roomId, fileName: defaultFileName }) {
+    closeExportModal();
+    const sep = isEn() ? ': ' : '：';
+    const SHORTCUT_LABEL = {
+      desktop: t('exportDesktop'), documents: t('exportDocuments'),
+      downloads: t('exportDownloads'), home: t('exportHome')
+    };
+    let currentDir = '';
+    let saving = false;
+    let loadSeq = 0;
+    let lastDirSaved = '';
+    try { lastDirSaved = localStorage.getItem('hagemi_export_dir') || ''; } catch {}
+
+    const overlay = document.createElement('div');
+    overlay.id = 'cr-export-modal';
+    overlay.className = 'cr-export-overlay';
+    overlay.innerHTML = `
+      <div class="cr-export-box" role="dialog" aria-modal="true" aria-label="${esc(t('exportMdTitle'))}">
+        <div class="cr-export-hdr">
+          <span class="cr-export-title">${esc(t('exportMdTitle'))}</span>
+          <button type="button" class="cr-export-x" id="cr-exp-close" title="${esc(t('exportCancel'))}">✕</button>
+        </div>
+        <div class="cr-export-body">
+          <div class="cr-exp-field">
+            <label class="cr-exp-label" for="cr-exp-path">${esc(t('exportDirLabel'))}</label>
+            <div class="cr-exp-path-row">
+              <input id="cr-exp-path" class="cr-exp-input" type="text" spellcheck="false" autocomplete="off" />
+              <button type="button" class="cr-mini-btn" id="cr-exp-go">${esc(t('exportGo'))}</button>
+            </div>
+          </div>
+          <div class="cr-exp-shortcuts" id="cr-exp-shortcuts"></div>
+          <div class="cr-exp-list" id="cr-exp-list"><div class="cr-exp-empty">${esc(t('exportLoading'))}</div></div>
+          <div class="cr-exp-mkdir" id="cr-exp-mkdir" style="display:none">
+            <input id="cr-exp-mkdir-name" class="cr-exp-input" type="text" maxlength="80" autocomplete="off" placeholder="${esc(t('exportNewFolderPh'))}" />
+            <button type="button" class="cr-mini-btn primary" id="cr-exp-mkdir-ok">${esc(t('exportCreate'))}</button>
+            <button type="button" class="cr-mini-btn" id="cr-exp-mkdir-cancel">${esc(t('exportCancel'))}</button>
+          </div>
+          <div class="cr-exp-field">
+            <label class="cr-exp-label" for="cr-exp-filename">${esc(t('exportFileName'))}</label>
+            <input id="cr-exp-filename" class="cr-exp-input" type="text" spellcheck="false" autocomplete="off" value="${esc(defaultFileName)}" />
+          </div>
+          <div class="cr-exp-error" id="cr-exp-error"></div>
+        </div>
+        <div class="cr-export-ftr">
+          <button type="button" class="cr-mini-btn" id="cr-exp-newdir">${esc(t('exportNewFolder'))}</button>
+          <span class="cr-export-spacer"></span>
+          <button type="button" class="cr-mini-btn" id="cr-exp-cancel">${esc(t('exportCancel'))}</button>
+          <button type="button" class="cr-mini-btn primary" id="cr-exp-save">${esc(t('exportSave'))}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    const q = (sel) => overlay.querySelector(sel);
+    const pathInput = q('#cr-exp-path');
+    const listEl = q('#cr-exp-list');
+    const shortcutsEl = q('#cr-exp-shortcuts');
+    const errorEl = q('#cr-exp-error');
+    const fileNameInput = q('#cr-exp-filename');
+    const mkdirBar = q('#cr-exp-mkdir');
+    const mkdirName = q('#cr-exp-mkdir-name');
+    const saveBtn = q('#cr-exp-save');
+    const setError = (msg) => { errorEl.textContent = msg || ''; };
+
+    function renderDirs(data) {
+      currentDir = data.path || '';
+      pathInput.value = currentDir;
+      const chips = [];
+      for (const s of (Array.isArray(data.shortcuts) ? data.shortcuts : [])) {
+        chips.push(`<button type="button" class="cr-exp-chip${s.path === currentDir ? ' active' : ''}" data-exp-nav="${esc(s.path)}">${esc(SHORTCUT_LABEL[s.key] || s.key)}</button>`);
+      }
+      for (const d of (Array.isArray(data.drives) ? data.drives : [])) {
+        chips.push(`<button type="button" class="cr-exp-chip${d === currentDir ? ' active' : ''}" data-exp-nav="${esc(d)}" title="${esc(d)}">${esc(d.replace(/\\$/, ''))}</button>`);
+      }
+      shortcutsEl.innerHTML = chips.join('');
+      const rows = [];
+      if (data.parent) {
+        rows.push(`<button type="button" class="cr-exp-row" data-exp-nav="${esc(data.parent)}"><span class="cr-exp-ico">↩</span><span class="cr-exp-name">${esc(t('exportUp'))}</span></button>`);
+      }
+      for (const d of (Array.isArray(data.dirs) ? data.dirs : [])) {
+        rows.push(`<button type="button" class="cr-exp-row" data-exp-nav="${esc(d.path)}"><span class="cr-exp-ico">📁</span><span class="cr-exp-name">${esc(d.name)}</span></button>`);
+      }
+      if (!rows.length) rows.push(`<div class="cr-exp-empty">${esc(t('exportEmptyDirs'))}</div>`);
+      if (data.truncated) rows.push(`<div class="cr-exp-empty">…</div>`);
+      listEl.innerHTML = rows.join('');
+      listEl.scrollTop = 0;
+    }
+
+    async function loadDir(dir) {
+      const seq = ++loadSeq;
+      setError('');
+      listEl.innerHTML = `<div class="cr-exp-empty">${esc(t('exportLoading'))}</div>`;
+      try {
+        const res = await api('/api/chatrooms/fs/dirs' + (dir ? ('?path=' + encodeURIComponent(dir)) : ''));
+        if (seq !== loadSeq) return;
+        renderDirs(res);
+      } catch (e) {
+        if (seq !== loadSeq) return;
+        if (dir) { return loadDir(''); }
+        setError(t('exportLoadDirsFail') + (e.message || ''));
+        listEl.innerHTML = `<div class="cr-exp-empty">${esc(t('exportEmptyDirs'))}</div>`;
+      }
+    }
+
+    async function doSave() {
+      if (saving) return;
+      setError('');
+      if (!currentDir) { setError(t('exportNoDir')); return; }
+      const fileName = String(fileNameInput.value || '').trim() || defaultFileName;
+      saving = true;
+      const label = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = t('exportSaving');
+      try {
+        const lang = isEn() ? 'en' : 'zh';
+        const payload = { dir: currentDir, fileName, lang };
+        let res;
+        try {
+          res = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md', { method: 'POST', body: JSON.stringify(payload) });
+        } catch (e) {
+          if (/already exists/i.test(String(e.message || ''))) {
+            if (!window.confirm(t('exportOverwriteConfirm'))) return;
+            res = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md', { method: 'POST', body: JSON.stringify({ ...payload, overwrite: true }) });
+          } else {
+            throw e;
+          }
+        }
+        try { localStorage.setItem('hagemi_export_dir', currentDir); } catch {}
+        closeExportModal();
+        notify(`${t('exportDone')}${sep}${res.path || fileName}`);
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        saving = false;
+        saveBtn.disabled = false;
+        saveBtn.textContent = label;
+      }
+    }
+
+    async function doMkdir() {
+      const name = mkdirName.value.trim();
+      if (!name) return;
+      setError('');
+      try {
+        const res = await api('/api/chatrooms/fs/mkdir', { method: 'POST', body: JSON.stringify({ path: currentDir, name }) });
+        mkdirBar.style.display = 'none';
+        mkdirName.value = '';
+        await loadDir(res.path || currentDir);
+      } catch (e) {
+        setError(String(e.message || e));
+      }
+    }
+
+    listEl.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-exp-nav]');
+      if (row) loadDir(row.dataset.expNav);
+    });
+    shortcutsEl.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-exp-nav]');
+      if (chip) loadDir(chip.dataset.expNav);
+    });
+    q('#cr-exp-go').addEventListener('click', () => loadDir(pathInput.value.trim()));
+    pathInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); loadDir(pathInput.value.trim()); }
+    });
+    q('#cr-exp-newdir').addEventListener('click', () => {
+      mkdirBar.style.display = 'flex';
+      mkdirName.value = '';
+      mkdirName.focus();
+    });
+    q('#cr-exp-mkdir-cancel').addEventListener('click', () => { mkdirBar.style.display = 'none'; });
+    q('#cr-exp-mkdir-ok').addEventListener('click', doMkdir);
+    mkdirName.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doMkdir(); }
+    });
+    saveBtn.addEventListener('click', doSave);
+    fileNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doSave(); }
+    });
+    q('#cr-exp-close').addEventListener('click', closeExportModal);
+    q('#cr-exp-cancel').addEventListener('click', closeExportModal);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeExportModal(); });
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeExportModal();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    exportModalCleanup = () => document.removeEventListener('keydown', onKeyDown, true);
+    loadDir(lastDirSaved || '');
+  }
+
   async function exportMd() {
     if (!state.room) return;
     const roomId = state.room.id;
     const safeTitle = String(state.room.title || roomId || 'chatroom').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60) || 'chatroom';
     const fileName = `${safeTitle}.md`;
     const sep = isEn() ? ': ' : '：';
+    const lang = isEn() ? 'en' : 'zh';
     let fileHandle = null;
-    // 必须在任何 await 之前调用文件选择器，保留用户手势激活，让用户自选保存路径与文件名
+    // 浏览器支持原生文件选择器时优先弹出系统「另存为」，可自选目录；
+    // 嵌入式 WebView（无该 API 或调用被拒绝）则打开应用内目录选择器，由后端写入用户所选目录。
     if (typeof window.showSaveFilePicker === 'function') {
       try {
         fileHandle = await window.showSaveFilePicker({
@@ -696,8 +910,11 @@
         fileHandle = null;
       }
     }
+    if (!fileHandle) {
+      openExportDirModal({ roomId, fileName });
+      return;
+    }
     try {
-      const lang = isEn() ? 'en' : 'zh';
       const r = await fetch('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md?lang=' + lang);
       if (!r.ok) {
         const errTxt = await r.text().catch(() => '');
@@ -705,23 +922,10 @@
       }
       const md = await r.text();
       if (!md || !md.trim()) throw new Error(t('exportEmpty'));
-      if (fileHandle) {
-        const writable = await fileHandle.createWritable();
-        await writable.write(md);
-        await writable.close();
-        notify(`${t('exportDone')}${sep}${fileHandle.name || fileName}`);
-        return;
-      }
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { try { a.remove(); URL.revokeObjectURL(url); } catch {} }, 1500);
-      notify(`${t('exportDone')}${sep}${a.download}${t('exportDownloadHint')}`);
+      const writable = await fileHandle.createWritable();
+      await writable.write(md);
+      await writable.close();
+      notify(`${t('exportDone')}${sep}${fileHandle.name || fileName}`);
     } catch (e) { notify(e.message, 'err'); }
   }
 
