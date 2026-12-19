@@ -5,8 +5,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createSpaProxy } from "./spa-proxy.mjs";
+
+// 隔离数据目录：禁止冒烟测试读取或改写真实用户 ~/.gemini 下的协奏台/健康分/探活缓存
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "spa-proxy-smoke-"));
+process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR = path.join(TEST_TMP_DIR, "external-orchestrator");
+process.env.STITUO_PROVIDER_HEALTH_PATH = path.join(TEST_TMP_DIR, "provider-health.json");
+process.env.STITUO_MODEL_PROBE_CACHE_PATH = path.join(TEST_TMP_DIR, "model-probe-cache.json");
+process.on("exit", () => { try { fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true }); } catch {} });
 
 test("spa-proxy smoke: core static assets and read-only APIs return 200", async () => {
   const runtimePath = path.join(process.cwd(), "runtime.json");
@@ -41,6 +49,11 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/assets/modules/roi-viz.js",
       "/assets/modules/pipeline-ui.js",
       "/assets/modules/chatroom-visuals.js",
+      "/assets/modules/health-sparkline.js",
+      "/assets/modules/cockpit-swimlane.js",
+      "/assets/modules/weekly-poster.js",
+      "/assets/modules/cmd-palette.js",
+      "/assets/modules/onboarding-wizard.js",
       "/assets/chatroom.js",
       "/assets/chatroom.css",
       "/api/chatrooms",
@@ -67,6 +80,50 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
     assert.equal(typeof ctxHud, "object");
     assert.equal(ctxHud.ok, true);
     assert.equal(typeof ctxHud.available, "boolean");
+
+    const healthRes = await fetch(`${base}/api/orch/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.ok, true);
+    assert.equal(typeof healthJson.health, "object");
+
+    // 畸形 JSON 不得静默清空全量健康分
+    const postJson = (payload) => fetch(`${base}/api/orch/health/reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    });
+    const badReset = await postJson("{invalid");
+    assert.equal(badReset.status, 400);
+    assert.equal((await badReset.json()).ok, false);
+    const arrayReset = await postJson({ providerId: [] });
+    assert.equal(arrayReset.status, 400);
+    const emptyReset = await postJson({});
+    assert.equal(emptyReset.status, 400);
+    const singleReset = await postJson({ providerId: "p1" });
+    assert.equal(singleReset.status, 200);
+    const singleJson = await singleReset.json();
+    assert.equal(singleJson.ok, true);
+    assert.equal(typeof singleJson.health, "object");
+    const allReset = await postJson({ all: true });
+    assert.equal(allReset.status, 200);
+    assert.equal((await allReset.json()).ok, true);
+
+    // 路由参数校验与错误响应契约（ok:false）
+    const pgNoPrompt = await fetch(`${base}/api/orch/playground`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "missing" }) });
+    assert.equal(pgNoPrompt.status, 400);
+    const pgNoPromptJson = await pgNoPrompt.json();
+    assert.equal(pgNoPromptJson.ok, false);
+    assert.match(String(pgNoPromptJson.error), /prompt required/);
+    const pgMissingProv = await fetch(`${base}/api/orch/playground`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "does-not-exist-xyz", prompt: "hi" }) });
+    assert.equal(pgMissingProv.status, 404);
+    assert.equal((await pgMissingProv.json()).ok, false);
+    const testMissing = await fetch(`${base}/api/orch/provider/test`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "does-not-exist-xyz" }) });
+    assert.equal(testMissing.status, 404);
+    assert.equal((await testMissing.json()).ok, false);
+    const testModelsNoPid = await fetch(`${base}/api/orch/provider/test-models`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(testModelsNoPid.status, 400);
+    assert.equal((await testModelsNoPid.json()).ok, false);
   } finally {
     proxy.stop();
   }

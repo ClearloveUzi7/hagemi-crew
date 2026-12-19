@@ -273,6 +273,9 @@ export async function assemble(options = {}) {
           if (localGitIds.has(top)) return false;
           // 排除本地备份目录/文件（如 prompt-optimizer.bak-20261215-1845、config.json.bak）
           if (/\.bak|\.backup|\.tmp$|__pycache__/i.test(basename(src))) return false;
+          // 排除上游测试目录、单测与锁文件（运行时不读取，避免发行包体重与 lockfile 污染）
+          if (/(^|[\\/])(tests?|__tests__|docs|tmp)([\\/]|$)/i.test(rel)) return false;
+          if (/\.test\.mjs$/i.test(basename(src)) || /^package-lock\.json$/i.test(basename(src))) return false;
           return true;
         },
       });
@@ -289,6 +292,7 @@ export async function assemble(options = {}) {
           filter: (src) => {
             if (src.includes(`${sep}.git`) || src.endsWith('.git') || src.includes(`${sep}node_modules`)) return false;
             if (/\.bak|\.backup|\.tmp$/i.test(basename(src)) || /\.pyc$/i.test(src)) return false;
+            if (/\.test\.mjs$/i.test(basename(src)) || /^package-lock\.json$/i.test(basename(src))) return false;
             const rel = relative(u.sourcePath, src);
             const parts = rel.split(sep);
             const top = parts[0];

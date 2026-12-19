@@ -2,6 +2,8 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordExternalUsage } from '../usage-recorder.mjs';
+import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.mjs';
+import { parseSpec } from '../model-probe.mjs';
 
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
@@ -148,9 +150,11 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           const orchDir = existsSync(cfgOrchDir) ? cfgOrchDir : join(spaDir, 'vendor', 'external-orchestrator', 'lib');
           const storeMod = await import(pathToFileURL(join(orchDir, 'store.mjs')).href);
           // 模块级复用 store：同进程只实例化一次（OrchestratorStore 每次调用均从磁盘读 JSON，单例无状态副作用）
-          const orchStore = (globalThis.__soOrchStore && globalThis.__soOrchStoreDir === orchDir)
+          // 缓存键同时纳入 EXTERNAL_ORCHESTRATOR_DATA_DIR，避免同进程切换隔离数据目录后仍读写旧实例
+          const storeCacheKey = `${orchDir}|${process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || ''}`;
+          const orchStore = (globalThis.__soOrchStore && globalThis.__soOrchStoreDir === storeCacheKey)
             ? globalThis.__soOrchStore
-            : (globalThis.__soOrchStoreDir = orchDir, globalThis.__soOrchStore = new storeMod.OrchestratorStore());
+            : (globalThis.__soOrchStoreDir = storeCacheKey, globalThis.__soOrchStore = new storeMod.OrchestratorStore());
           // 动态安全加载可选新模块（尚未创建时返回 null，不抛错、不阻断既有路由）
           const safeImport = async (relPath) => {
             try { return await import(pathToFileURL(join(orchDir, relPath)).href); } catch { return null; }
@@ -184,7 +188,19 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               return { synced: false, error: e?.message || String(e) };
             }
           };
-          const body = (req.method !== 'GET' && req.method !== 'HEAD') ? await readBody(req).catch(() => ({})) : {};
+          const rawBody = (req.method !== 'GET' && req.method !== 'HEAD') ? await readBody(req) : {};
+          const body = (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) ? rawBody : {};
+          const collectHealth = () => {
+            const tracker = getProviderHealthTracker();
+            const health = tracker.getAll();
+            try {
+              const cfg = orchStore.getPublicConfig();
+              for (const p of (cfg?.providers || [])) {
+                if (p && p.id && !health[p.id]) health[p.id] = tracker.getStatus(p.id);
+              }
+            } catch { /* ignore */ }
+            return health;
+          };
 
           if (sub === '/state' && req.method === 'GET') {
             const cfg = orchStore.getPublicConfig();
@@ -232,6 +248,26 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               },
             };
             { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics }); return true; }
+          }
+          // GET /api/orch/health — 渠道级健康分（滑动窗口 + 灰度降权状态）
+          if (sub === '/health' && req.method === 'GET') {
+            { send(200, { ok: true, health: collectHealth() }); return true; }
+          }
+          // POST /api/orch/health/reset — 重置指定渠道或全部渠道的健康分（仅允许显式 all:true 全量重置）
+          if (sub === '/health/reset' && req.method === 'POST') {
+            const rawId = body.providerId ?? body.id ?? body.provider;
+            let targetId = '';
+            if (typeof rawId === 'string') targetId = rawId.trim();
+            else if (rawId !== undefined && rawId !== null) {
+              { send(400, { ok: false, error: 'providerId must be a non-empty string' }); return true; }
+            }
+            const resetAll = body.all === true;
+            if (!targetId && !resetAll) {
+              { send(400, { ok: false, error: 'providerId (non-empty string) or { all: true } required' }); return true; }
+            }
+            const tracker = getProviderHealthTracker();
+            tracker.reset(resetAll && !targetId ? '' : targetId);
+            { send(200, { ok: true, health: collectHealth() }); return true; }
           }
           // GET /api/orch/ledger — 轻量省流账本（只读 analytics + 主会话用量，不触发 MCP 模型列表/历史查询）
           if (sub === '/ledger' && req.method === 'GET') {
@@ -372,7 +408,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           }
           if (sub === '/provider/sync-orbit' && req.method === 'POST') {
             const pid = String(body.id || body.providerId || '').trim();
-            if (!pid) { send(400, { error: 'provider id required' }); return true; }
+            if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }
             const orbitSync = await syncProviderToOrbit(pid);
             { send(orbitSync.synced ? 200 : 404, { ok: orbitSync.synced, ...orbitSync }); return true; }
           }
@@ -408,7 +444,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           if (sub === '/provider/models' && req.method === 'POST') {
             const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
             const fullProv = orchStore.getProviderWithSecret(body.id || body.providerId);
-            if (!fullProv) { send(404, { error: 'Provider not found' }); return true; }
+            if (!fullProv) { send(404, { ok: false, error: 'Provider not found' }); return true; }
             const models = await llmMod.fetchProviderModels(fullProv);
             if (Array.isArray(models) && models.length) {
               orchStore.upsertProvider({ ...fullProv, models });
@@ -418,43 +454,66 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           }
           if (sub === '/provider/test' && req.method === 'POST') {
             const pid = String(body.provider || body.id || body.providerId || '').trim();
-            if (!pid) { send(400, { error: 'provider id required' }); return true; }
+            if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }
             const fullProv = orchStore.getProviderWithSecret(pid);
-            if (!fullProv) { send(404, { error: 'Provider not found: ' + pid }); return true; }
+            if (!fullProv) { send(404, { ok: false, error: 'Provider not found: ' + pid }); return true; }
             let parsed;
-            if (router && typeof router.callTool === 'function') {
-              const r = await router.callTool('so_worker_test_provider', { provider: pid, ...(body.model ? { model: body.model } : {}) });
-              const raw = r?.result?.content?.[0]?.text || '';
-              try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { raw }; }
-              if (r && r.ok === false) parsed = { ...(parsed && typeof parsed === 'object' ? parsed : {}), ok: false, error: r.error || parsed?.error || raw || '连通失败' };
-            } else {
-              const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
-              parsed = await llmMod.testProvider(orchStore, pid, body.model || undefined);
+            const t0 = Date.now();
+            try {
+              if (router && typeof router.callTool === 'function') {
+                const r = await router.callTool('so_worker_test_provider', { provider: pid, ...(body.model ? { model: body.model } : {}) });
+                const raw = r?.result?.content?.[0]?.text || '';
+                try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { raw }; }
+                if (!parsed || typeof parsed !== 'object') parsed = { raw: String(parsed) };
+                if (r && r.ok === false) parsed = { ...parsed, ok: false, error: r.error || parsed?.error || raw || '连通失败' };
+              } else {
+                const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
+                parsed = await llmMod.testProvider(orchStore, pid, body.model || undefined);
+              }
+            } catch (e) {
+              parsed = { ok: false, error: e?.message || String(e) };
             }
+            if (parsed && typeof parsed === 'object' && parsed.ok === false && !parsed.error && parsed.message) {
+              parsed = { ...parsed, error: String(parsed.message) };
+            }
+            try {
+              const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
+              const lms = Number(parsed?.latencyMs) || (Date.now() - t0);
+              getProviderHealthTracker().record(pid, { ok, latencyMs: lms, errorKind: ok ? '' : classifyErrorKind(parsed?.error || parsed?.message || '') });
+            } catch { /* health tracking best-effort */ }
             { send(200, { ok: true, result: parsed }); return true; }
           }
           if (sub === '/provider/test-models' && req.method === 'POST') {
             const pid = String(body.provider || body.id || body.providerId || '').trim();
+            if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }
             const fullProv = orchStore.getProviderWithSecret(pid);
-            if (!fullProv) { send(404, { error: 'Provider not found: ' + pid }); return true; }
+            if (!fullProv) { send(404, { ok: false, error: 'Provider not found: ' + pid }); return true; }
             const models = Array.isArray(fullProv.models) && fullProv.models.length
               ? fullProv.models.map(m => typeof m === 'string' ? m : (m.id || m.model || m.name)).filter(Boolean)
               : (fullProv.defaultModel ? [fullProv.defaultModel] : []);
+            if (!models.length) {
+              { send(200, { ok: true, providerId: pid, total: 0, passed: 0, failed: 0, results: [], skipped: true }); return true; }
+            }
             const llmMod = (!router || typeof router.callTool !== 'function')
               ? await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href)
               : null;
             const runOneTest = async (mid) => {
-              if (router && typeof router.callTool === 'function') {
-                const r = await router.callTool('so_worker_test_provider', { provider: pid, model: mid });
-                const raw = r?.result?.content?.[0]?.text || '';
-                let parsed = {};
-                try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
-                const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
-                return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || r?.error || raw || '连通失败') };
+              try {
+                if (router && typeof router.callTool === 'function') {
+                  const r = await router.callTool('so_worker_test_provider', { provider: pid, model: mid });
+                  const raw = r?.result?.content?.[0]?.text || '';
+                  let parsed = {};
+                  try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = raw ? { raw } : {}; }
+                  if (!parsed || typeof parsed !== 'object') parsed = { raw: String(parsed) };
+                  const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
+                  return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || r?.error || parsed?.raw || raw || '连通失败') };
+                }
+                const parsed = await llmMod.testProvider(orchStore, pid, mid);
+                const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
+                return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || parsed?.raw || '连通失败') };
+              } catch (e) {
+                return { ok: false, latencyMs: 0, error: e?.message || String(e) };
               }
-              const parsed = await llmMod.testProvider(orchStore, pid, mid);
-              const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
-              return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || '连通失败') };
             };
             const results = new Array(models.length);
             let cursor = 0;
@@ -464,11 +523,13 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                 const idx = cursor++;
                 const mid = models[idx];
                 const t0 = Date.now();
+                let timer = null;
                 try {
-                  const r = await Promise.race([
-                    runOneTest(mid),
-                    new Promise((_, rej) => setTimeout(() => rej(new Error('测试超时 (>9s)')), 9000))
-                  ]);
+                  const timeoutPromise = new Promise((_, rej) => {
+                    timer = setTimeout(() => rej(new Error('测试超时 (>9s)')), 9000);
+                    timer.unref?.();
+                  });
+                  const r = await Promise.race([runOneTest(mid), timeoutPromise]);
                   results[idx] = {
                     model: mid,
                     ok: Boolean(r.ok),
@@ -477,10 +538,24 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                   };
                 } catch (e) {
                   results[idx] = { model: mid, ok: false, latencyMs: Date.now() - t0, error: e?.message || '测试异常' };
+                } finally {
+                  if (timer) clearTimeout(timer);
                 }
               }
             }));
             const passed = results.filter(x => x && x.ok).length;
+            try {
+              // 逐模型按顺序记账，避免 1 通掩盖多挂拉高健康分
+              const tracker = getProviderHealthTracker();
+              for (const item of results) {
+                if (!item) continue;
+                tracker.record(pid, {
+                  ok: Boolean(item.ok),
+                  latencyMs: Number(item.latencyMs) || 0,
+                  errorKind: item.ok ? '' : classifyErrorKind(item.error || ''),
+                });
+              }
+            } catch { /* health tracking best-effort */ }
             { send(200, { ok: passed > 0, providerId: pid, total: results.length, passed, failed: results.length - passed, results }); return true; }
           }
           if (sub === '/routing/profile' && req.method === 'POST') {
@@ -520,14 +595,14 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           }
           if (sub === '/run/abort' && req.method === 'POST') {
             const runId = String(body.runId || body.id || '').trim();
-            if (!runId) { send(400, { error: 'runId required' }); return true; }
-            if (typeof orchStore.abortRun !== 'function') { send(501, { error: 'abortRun not supported by installed store' }); return true; }
+            if (!runId) { send(400, { ok: false, error: 'runId required' }); return true; }
+            if (typeof orchStore.abortRun !== 'function') { send(501, { ok: false, error: 'abortRun not supported by installed store' }); return true; }
             const result = orchStore.abortRun(runId, { reason: body.reason });
             { send(200, { ok: true, ...result }); return true; }
           }
           if (sub === '/run/rollback' && req.method === 'POST') {
             const runId = String(body.runId || body.id || '').trim();
-            if (!runId) { send(400, { error: 'runId required' }); return true; }
+            if (!runId) { send(400, { ok: false, error: 'runId required' }); return true; }
             const snapMod = await import(pathToFileURL(join(orchDir, 'guard-snapshot.mjs')).href);
             const result = snapMod.rollbackRunSnapshot(orchStore.dataDir, runId, { force: Boolean(body.force) });
             if (result && result.ok === false && result.code === 'ROLLBACK_CONFLICT') {
@@ -632,17 +707,17 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           }
           if (sub === '/provider/pricing' && req.method === 'POST') {
             const pid = body.id || body.providerId;
-            if (!pid) { send(400, { error: 'id required' }); return true; }
-            if (typeof orchStore.updateProviderPricing !== 'function') { send(501, { error: 'updateProviderPricing not supported by installed store' }); return true; }
+            if (!pid) { send(400, { ok: false, error: 'id required' }); return true; }
+            if (typeof orchStore.updateProviderPricing !== 'function') { send(501, { ok: false, error: 'updateProviderPricing not supported by installed store' }); return true; }
             const provider = orchStore.updateProviderPricing(pid, body.pricing || body);
             { send(200, { ok: true, provider }); return true; }
           }
           if (sub === '/run' && req.method === 'GET') {
             const qUrl = new URL(url, 'http://127.0.0.1');
             const id = qUrl.searchParams.get('id') || '';
-            if (!id) { send(400, { error: 'id required' }); return true; }
+            if (!id) { send(400, { ok: false, error: 'id required' }); return true; }
             const run = orchStore.getRun(id) || (typeof orchStore.getProgressRunDetail === 'function' ? orchStore.getProgressRunDetail(id) : null);
-            if (!run) { send(404, { error: 'Run not found' }); return true; }
+            if (!run) { send(404, { ok: false, error: 'Run not found' }); return true; }
             { send(200, { ok: true, run }); return true; }
           }
           if (sub === '/breaker/reset' && req.method === 'POST') {
@@ -657,38 +732,64 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
             let effortMod = null;
             try { effortMod = await import(pathToFileURL(join(orchDir, 'reasoning-effort.mjs')).href); } catch {}
-            let targetProv = body.provider || body.providerId || '';
-            let targetModel = body.model || '';
+            let targetProv = String(body.provider || body.providerId || '').trim();
+            let targetModel = String(body.model || '').trim();
             let profileEffort = '';
             if (body.profile) {
               const cfg = orchStore.getPublicConfig();
               const prof = cfg?.routing?.profiles?.[String(body.profile).trim()];
               if (prof) {
-                if (!targetProv && prof.provider && prof.provider !== 'auto') targetProv = prof.provider;
-                if (!targetModel && prof.model && prof.model !== 'default') targetModel = prof.model;
+                // OrchestratorStore 只持久化 primary: "provider:model"，优先 parseSpec，再兼容旧字段
+                const prim = parseSpec(prof.primary);
+                const pProv = (prim && prim.providerId) || (prof.provider && prof.provider !== 'auto' ? prof.provider : '');
+                const pModel = (prim && prim.model) || (prof.model && prof.model !== 'default' ? prof.model : '');
+                if (!targetProv && pProv && pProv !== 'auto') targetProv = pProv;
+                if (!targetModel && pModel && pModel !== 'default') targetModel = pModel;
                 profileEffort = prof.reasoningEffort || '';
               }
             }
+            const promptText = String(body.prompt ?? body.userPrompt ?? '').trim();
+            if (!promptText) { send(400, { ok: false, error: 'prompt required' }); return true; }
             const fullProv = orchStore.getProviderWithSecret(targetProv || 'local-gateway');
-            if (!fullProv) { send(404, { error: 'Provider not found' }); return true; }
-            const resolvedModel = targetModel || fullProv.defaultModel;
+            if (!fullProv) { send(404, { ok: false, error: 'Provider not found' }); return true; }
+            const resolvedModel = String(targetModel || fullProv.defaultModel || '').trim();
+            if (!resolvedModel) { send(400, { ok: false, error: 'model required' }); return true; }
+            const temperature = Number(body.temperature ?? 0.3);
+            const maxTokens = Number(body.maxTokens ?? 1500);
+            if (!Number.isFinite(temperature) || temperature < 0) { send(400, { ok: false, error: 'temperature must be a non-negative number' }); return true; }
+            if (!Number.isFinite(maxTokens) || maxTokens <= 0) { send(400, { ok: false, error: 'maxTokens must be a positive number' }); return true; }
             const effectiveEffort = effortMod
               ? effortMod.resolveEffectiveReasoningEffort({ overrideEffort: body.reasoningEffort, profileEffort, provider: fullProv, model: resolvedModel })
               : (body.reasoningEffort || profileEffort || fullProv.defaultReasoningEffort || '');
             const t0 = Date.now();
             const messages = [];
             if (body.system) messages.push({ role: 'system', content: String(body.system) });
-            messages.push({ role: 'user', content: String(body.prompt || body.userPrompt || '') });
-            const res = await llmMod.callSingleProvider({
-              provider: fullProv,
-              model: resolvedModel,
-              messages,
-              temperature: Number(body.temperature ?? 0.3),
-              maxTokens: Number(body.maxTokens ?? 1500),
-              reasoningEffort: effectiveEffort,
-            });
+            messages.push({ role: 'user', content: promptText });
+            let res;
+            try {
+              res = await llmMod.callSingleProvider({
+                provider: fullProv,
+                model: resolvedModel,
+                messages,
+                temperature,
+                maxTokens,
+                reasoningEffort: effectiveEffort,
+              });
+              try {
+                const ok = Boolean(res && res.ok !== false && !res.error);
+                getProviderHealthTracker().record(fullProv.id, {
+                  ok,
+                  latencyMs: Date.now() - t0,
+                  errorKind: ok ? '' : classifyErrorKind(res?.error || '')
+                });
+              } catch { /* health tracking best-effort */ }
+            } catch (e) {
+              try { getProviderHealthTracker().record(fullProv.id, { ok: false, latencyMs: Date.now() - t0, errorKind: classifyErrorKind(e?.message) }); } catch {}
+              throw e;
+            }
             const durationMs = Date.now() - t0;
-            if (res?.usage) {
+            const resOk = Boolean(res && res.ok !== false && !res.error);
+            if (resOk && res?.usage) {
               recordExternalUsage(orchStore, {
                 source: 'playground',
                 role: 'playground',
@@ -697,12 +798,17 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                 model: resolvedModel,
                 usage: res.usage,
                 durationMs,
-                summary: String(body.prompt || body.userPrompt || '').slice(0, 120) || 'playground',
+                summary: promptText.slice(0, 120) || 'playground',
                 cwd: 'playground',
                 status: 'completed',
               });
             }
-            { send(200, { ok: true, durationMs, effectiveReasoningEffort: res?.reasoningEffort || effectiveEffort || '', ...res }); return true; }
+            { send(200, {
+              ...(res && typeof res === 'object' ? res : {}),
+              ok: resOk,
+              durationMs,
+              effectiveReasoningEffort: res?.reasoningEffort || effectiveEffort || '',
+            }); return true; }
           }
           if (sub === '/runs/clear' && req.method === 'POST') {
             orchStore.archiveAllRuns();
@@ -724,9 +830,10 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             orchStore.clearArchivedRuns();
             { send(200, { ok: true }); return true; }
           }
-          { send(404, { error: `unknown orch endpoint: ${sub}` }); return true; }
+          { send(404, { ok: false, error: `unknown orch endpoint: ${sub}` }); return true; }
         } catch (e) {
-          { send(500, { error: `orch store error: ${e.message}` }); return true; }
+          const code = Number(e?.statusCode) || 500;
+          { send(code, { ok: false, error: code === 500 ? `orch store error: ${e.message}` : (e?.message || 'bad request') }); return true; }
         }
       }
     return true;

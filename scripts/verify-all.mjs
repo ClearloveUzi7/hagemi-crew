@@ -25,6 +25,7 @@ const steps = [
       "core/model-probe.test.mjs",
       "core/lang-detect.test.mjs",
       "core/chatroom-expansion.test.mjs",
+      "core/provider-health.test.mjs",
       "vendor/external-orchestrator/test/reinforce-4tier.test.mjs",
       "vendor/azure-orbit/tests/native-slots.test.mjs"
     ]

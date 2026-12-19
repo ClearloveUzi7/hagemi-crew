@@ -4,18 +4,27 @@ import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { clearProbeCache, parseSpec } from './model-probe.mjs';
+import { resetSharedHealthTrackers, getProviderHealthTracker } from './provider-health.mjs';
 
-const TEST_CACHE_FILE = join(tmpdir(), `model-probe-test-${process.pid}.json`);
+// 隔离探活缓存与健康账本到临时目录，严禁触碰真实用户 ~/.gemini 下的缓存
+process.env.STITUO_MODEL_PROBE_CACHE_PATH = join(tmpdir(), `model-probe-test-${process.pid}.json`);
+process.env.STITUO_PROVIDER_HEALTH_PATH = join(tmpdir(), `provider-health-test-probe-${process.pid}.json`);
 
-// 每个测试前清空模块级缓存，避免跨测试污染
-async function freshModule() {
+function resetIsolatedFiles() {
   clearProbeCache();
+  resetSharedHealthTrackers();
+  try { if (existsSync(process.env.STITUO_PROVIDER_HEALTH_PATH)) unlinkSync(process.env.STITUO_PROVIDER_HEALTH_PATH); } catch {}
+}
+
+// 每个测试前清空模块级缓存与健康账本，避免跨测试污染
+async function freshModule() {
+  resetIsolatedFiles();
   return await import('./model-probe.mjs');
 }
 
 function cleanup() {
   clearProbeCache();
-  try { if (existsSync(TEST_CACHE_FILE)) unlinkSync(TEST_CACHE_FILE); } catch {}
+  try { if (existsSync(process.env.STITUO_MODEL_PROBE_CACHE_PATH)) unlinkSync(process.env.STITUO_MODEL_PROBE_CACHE_PATH); } catch {}
 }
 
 // 模拟 orchStore
@@ -187,6 +196,78 @@ describe('model-probe', () => {
     assert.equal(cooldowns, 1); // 仅 p1 冷却跳过；p2 失败缓存未入兜底池，p3 实测通过
     // 关键断言：冷却未消耗切换额度，p3（无缓存候选）仍被真实探活并选中
     assert.equal(r._preflight.final, 'p3::m3');
+  });
+
+  test('selectReachableCandidate：显式指定渠道即便降级也优先于未知健康兜底池', async () => {
+    const mp = await freshModule();
+    const store = mockStore([
+      { id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' },
+      { id: 'p2', name: 'P2', enabled: true, models: ['m2'], defaultModel: 'm2' },
+    ]);
+    const router = mockRouter({
+      'p1::m1': { ok: true, latencyMs: 500 },
+      'p2::m2': { ok: true, latencyMs: 20 },
+    });
+    // p1 单次失败进入 degraded（无成功样本 → 延迟不得分，分数 < 75）
+    getProviderHealthTracker().record('p1', { ok: false, latencyMs: 900, errorKind: 'timeout' });
+    assert.equal(getProviderHealthTracker().getStatus('p1').state, 'degraded');
+    const r = await mp.selectReachableCandidate(store, router, { provider: 'p1', model: 'm1' });
+    assert.equal(r.ok, true);
+    assert.equal(r.provider, 'p1');
+    assert.equal(r.model, 'm1');
+  });
+
+  test('selectReachableCandidate：隔离中的 profile 首选被健康备选接管', async () => {
+    const mp = await freshModule();
+    const store = mockStore([
+      { id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' },
+      { id: 'p2', name: 'P2', enabled: true, models: ['m2'], defaultModel: 'm2' },
+    ]);
+    store.getPublicConfig = () => ({ routing: { profiles: { reasoner: { primary: 'p1:m1', fallbacks: ['p2:m2'] } } } });
+    for (let i = 0; i < 3; i++) getProviderHealthTracker().record('p1', { ok: false, latencyMs: 500, errorKind: 'timeout' });
+    assert.equal(getProviderHealthTracker().getStatus('p1').state, 'quarantined');
+    const router = mockRouter({
+      'p1::m1': { ok: true, latencyMs: 100 },
+      'p2::m2': { ok: true, latencyMs: 80 },
+    });
+    const r = await mp.selectReachableCandidate(store, router, { profile: 'reasoner' });
+    assert.equal(r.ok, true);
+    assert.equal(r.provider, 'p2');
+  });
+
+  test('selectReachableCandidate：兜底池 25% 灰度探活降级渠道', async () => {
+    const mp = await freshModule();
+    const store = mockStore([
+      { id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' },
+      { id: 'p2', name: 'P2', enabled: true, models: ['m2'], defaultModel: 'm2' },
+    ]);
+    const router = mockRouter({
+      'p1::m1': { ok: true, latencyMs: 100 },
+      'p2::m2': { ok: true, latencyMs: 80 },
+    });
+    getProviderHealthTracker().record('p1', { ok: false, latencyMs: 800, errorKind: 'timeout' });
+    const normal = await mp.selectReachableCandidate(store, router, { healthRand: () => 0.9 });
+    assert.equal(normal.provider, 'p2');
+    // 清掉上一次探活缓存与健康状态，再以 10% 概率命中灰度放行 p1
+    mp.clearProbeCache();
+    resetSharedHealthTrackers();
+    try { if (existsSync(process.env.STITUO_PROVIDER_HEALTH_PATH)) unlinkSync(process.env.STITUO_PROVIDER_HEALTH_PATH); } catch {}
+    getProviderHealthTracker().record('p1', { ok: false, latencyMs: 800, errorKind: 'timeout' });
+    const gray = await mp.selectReachableCandidate(store, router, { healthRand: () => 0.1 });
+    assert.equal(gray.provider, 'p1');
+  });
+
+  test('probeModel：真实探活同步写入渠道健康分', async () => {
+    const mp = await freshModule();
+    const store = mockStore([{ id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' }]);
+    const router = mockRouter({ 'p1::m1': { ok: true, latencyMs: 130 } });
+    await mp.probeModel(store, router, 'p1', 'm1', { timeoutMs: 100 });
+    const st = getProviderHealthTracker().getStatus('p1');
+    assert.equal(st.successRate, 100);
+    assert.equal(st.avgLatencyMs, 130);
+    // 缓存命中不应重复记账
+    await mp.probeModel(store, router, 'p1', 'm1', { timeoutMs: 100 });
+    assert.equal(getProviderHealthTracker().getStatus('p1').updatedAt, st.updatedAt);
   });
 
   test('probeModel：超时返回 probe timeout', async () => {

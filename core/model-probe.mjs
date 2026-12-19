@@ -1,12 +1,19 @@
 // core/model-probe.mjs · 模型探活与无感选路公共模块
 // 零第三方依赖，仅 Node 内置 + 动态 import 现有 vendor/external-orchestrator/lib/llm-client.mjs
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { getProviderHealthTracker, classifyErrorKind } from './provider-health.mjs';
 
-const CACHE_DIR = join(homedir(), '.gemini', 'stitu-o-studio');
-const CACHE_FILE = join(CACHE_DIR, 'model-probe-cache.json');
+// 缓存路径支持环境变量隔离（测试与多实例不污染真实用户目录）
+export function resolveProbeCacheFile() {
+  const explicit = String(process.env.STITUO_MODEL_PROBE_CACHE_PATH || '').trim();
+  if (explicit) return explicit;
+  const dir = String(process.env.STITUO_MODEL_PROBE_CACHE_DIR || '').trim()
+    || join(homedir(), '.gemini', 'stitu-o-studio');
+  return join(dir, 'model-probe-cache.json');
+}
 const SUCCESS_TTL_MS = 10 * 60 * 1000; // 成功缓存 10 分钟
 const FAILURE_TTL_MS = 2 * 60 * 1000; // 失败冷却 2 分钟
 const RECENT_SUCCESS_MS = 90 * 1000; // 90 秒内成功直接放行
@@ -37,13 +44,26 @@ const memCache = new Map();
 // 磁盘缓存（懒加载）
 let diskCache = null;
 let diskCacheDirty = false;
+let activeCacheFile = '';
+
+function currentCacheFile() {
+  const file = resolveProbeCacheFile();
+  if (file !== activeCacheFile) {
+    activeCacheFile = file;
+    diskCache = null;
+    diskCacheDirty = false;
+  }
+  return file;
+}
 
 function loadDiskCache() {
+  const file = currentCacheFile();
   if (diskCache !== null) return diskCache;
   try {
-    if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
-    if (existsSync(CACHE_FILE)) {
-      const raw = JSON.parse(readFileSync(CACHE_FILE, 'utf8'));
+    const dir = dirname(file);
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    if (existsSync(file)) {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
       diskCache = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
     } else {
       diskCache = {};
@@ -56,14 +76,16 @@ function loadDiskCache() {
 
 function saveDiskCache() {
   if (!diskCacheDirty) return;
+  const file = currentCacheFile();
+  const tmp = `${file}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
   try {
-    if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
-    const tmp = CACHE_FILE + '.tmp.' + process.pid;
+    const dir = dirname(file);
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     writeFileSync(tmp, JSON.stringify(diskCache, null, 2), 'utf8');
-    renameSync(tmp, CACHE_FILE);
+    renameSync(tmp, file);
     diskCacheDirty = false;
   } catch {
-    try { unlinkSync(CACHE_FILE + '.tmp.' + process.pid); } catch {}
+    try { unlinkSync(tmp); } catch {}
   }
 }
 
@@ -152,6 +174,15 @@ export async function probeModel(orchStore, router, providerId, model, { timeout
   }
   const entry = { ...result, checkedAt: Date.now() };
   setCached(providerId, model, entry);
+  // 真实探活结果同步记入渠道健康分（缓存命中不重复记账）
+  try {
+    const ok = Boolean(result.ok);
+    getProviderHealthTracker().record(providerId, {
+      ok,
+      latencyMs: Number(result.latencyMs) || 0,
+      errorKind: ok ? '' : classifyErrorKind(result.error),
+    });
+  } catch { /* provider health ledger is best-effort */ }
   return entry;
 }
 
@@ -212,7 +243,7 @@ export async function probeProviderModels(orchStore, router, providerIds, { conc
 /**
  * 无感选路：按候选链顺序找到第一个能通的模型
  */
-export async function selectReachableCandidate(orchStore, router, { profile, provider, model, excludeKeys = [], spaDir } = {}) {
+export async function selectReachableCandidate(orchStore, router, { profile, provider, model, excludeKeys = [], spaDir, healthRand } = {}) {
   const tried = [];
   const excluded = new Set(excludeKeys);
   const candidates = [];
@@ -279,8 +310,49 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
     deduped.push(c);
   }
 
+  // 按渠道健康分分组加权：
+  // 1) explicit 永不降级（保留用户显式选择）；
+  // 2) profile 组仅将隔离中的渠道后置，首选/备选顺序保持不变；
+  // 3) 兜底池按 healthy → degraded → quarantined 稳定排序，并在 healthy 与 degraded 并存时以 25% 概率做灰度探活。
+  let orderedCandidates = deduped;
+  try {
+    const tracker = getProviderHealthTracker();
+    const statusMap = new Map();
+    for (const c of deduped) {
+      if (!statusMap.has(c.providerId)) statusMap.set(c.providerId, tracker.getStatus(c.providerId));
+    }
+    const rankOf = (c) => {
+      const st = statusMap.get(c.providerId);
+      return st && st.state === 'quarantined' ? 2 : (st && st.state === 'degraded' ? 1 : 0);
+    };
+    const explicit = [];
+    const profileList = [];
+    const tailList = [];
+    for (const c of deduped) {
+      if (c.source === 'explicit' || c.source === 'explicit-provider') explicit.push(c);
+      else if (c.source === 'profile-primary' || c.source === 'profile-fallback') profileList.push(c);
+      else tailList.push(c);
+    }
+    const profileReady = profileList.filter(c => rankOf(c) < 2);
+    const profileQuarantined = profileList.filter(c => rankOf(c) === 2);
+    const tail = tailList.slice().sort((a, b) => rankOf(a) - rankOf(b));
+    if (tail.length > 1) {
+      const firstHealthy = tail.findIndex(c => rankOf(c) === 0);
+      const firstDegraded = tail.findIndex(c => rankOf(c) === 1);
+      if (firstHealthy !== -1 && firstDegraded !== -1) {
+        const randFn = typeof healthRand === 'function' ? healthRand : Math.random;
+        if (randFn() < 0.25) {
+          const [probe] = tail.splice(firstDegraded, 1);
+          const insertAt = tail.findIndex(c => rankOf(c) === 0);
+          tail.splice(insertAt === -1 ? 0 : insertAt, 0, probe);
+        }
+      }
+    }
+    orderedCandidates = [...explicit, ...profileReady, ...profileQuarantined, ...tail];
+  } catch { /* health ranking best-effort */ }
+
   let switched = 0;
-  for (const cand of deduped) {
+  for (const cand of orderedCandidates) {
     if (switched >= MAX_SILENT_SWITCH) break;
     const pid = cand.providerId;
     let finalModel = cand.model;
@@ -324,21 +396,27 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
  */
 export function recordHealth(providerId, model, ok, latencyMs, error) {
   setCached(providerId, model, { ok: Boolean(ok), latencyMs: Number(latencyMs) || 0, error: error || '' });
+  try {
+    getProviderHealthTracker().record(providerId, {
+      ok: Boolean(ok),
+      latencyMs: Number(latencyMs) || 0,
+      errorKind: ok ? '' : classifyErrorKind(error),
+    });
+  } catch { /* provider health ledger is best-effort */ }
 }
 
 /**
  * 清空探活缓存（调试用）
  */
 export function clearProbeCache() {
+  const file = currentCacheFile();
   memCache.clear();
-  diskCache = {};
-  diskCacheDirty = true;
-  try { if (existsSync(CACHE_FILE)) unlinkSync(CACHE_FILE); } catch {}
   diskCache = null; // 重置为未加载态，下次访问时从空文件重建
   diskCacheDirty = false;
+  try { if (existsSync(file)) unlinkSync(file); } catch {}
 }
 
-export const __testCacheFile = CACHE_FILE;
+export const __testCacheFile = resolveProbeCacheFile();
 
 export default {
   probeModel,

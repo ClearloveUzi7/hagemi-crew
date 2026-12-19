@@ -282,7 +282,11 @@ async function refreshModelsHub() {
 
   // 优先同步哈基米调度引擎完整状态（总开关、用量统计、渠道增删改启停、角色路由、熔断器）
   try {
-    const ost = await API.orchState();
+    let healthMap = {};
+    const [hRes, sRes] = await Promise.allSettled([API.orchHealth(), API.orchState()]);
+    if (hRes.status === 'fulfilled' && hRes.value && hRes.value.ok && hRes.value.health) healthMap = hRes.value.health;
+    window._ORCH_HEALTH_CACHE = healthMap;
+    const ost = sRes.status === 'fulfilled' ? sRes.value : null;
     if (ost && ost.ok) {
       const mBtn = $('#btn-orch-master-toggle');
       if (mBtn) {
@@ -347,12 +351,14 @@ async function refreshModelsHub() {
             </div>
             <div class="agent-slug" style="margin:3px 0">${esc(p.id)} · ${esc((p.models || []).length)} 个模型</div>
             <div class="dim" style="font-size:11px;margin-bottom:8px;word-break:break-all">${esc(p.baseUrl || '')}${lt ? ` · ${lt.ok ? '✓ ' + lt.latencyMs + 'ms' : '✕ 异常'}` : ''}</div>
+            <div class="hg-health-row">${window.HaGemiHealthUI ? window.HaGemiHealthUI.renderHealthPill((window._ORCH_HEALTH_CACHE || {})[p.id] || { score: 100, state: 'healthy', successRate: 100, avgLatencyMs: 0, latencies: [] }) : ''}</div>
             <div style="display:flex;gap:5px;flex-wrap:wrap">
               <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-toggle="${esc(p.id)}" data-orch-on="${on ? '1' : '0'}">${on ? '停用' : '启用'}</button>
               <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-edit="${esc(p.id)}">编辑 / 管模型 (${(p.models||[]).length})</button>
               <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-fetch="${esc(p.id)}">拉取模型</button>
               <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-test="${esc(p.id)}">测速</button>
               <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-reset="${esc(p.id)}">复位熔断</button>
+              <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-orch-health-reset="${esc(p.id)}">${(typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Reset health' : '重置健康分'}</button>
               <button class="btn ghost" style="padding:2px 7px;font-size:11px;color:var(--err,#f87171)" data-orch-del="${esc(p.id)}">删除</button>
             </div>
           </div>`;
@@ -384,8 +390,11 @@ async function refreshModelsHub() {
             const res = await API.orchProviderTest(pid);
             const r = res?.result || res || {};
             const ok = r.ok !== false && !r.error;
+            const enT = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
             toast(
-              ok ? `渠道 [${pid}] 测速正常：${r.latencyMs ?? '-'}ms${r.model ? ` (${r.model})` : ''}` : `渠道 [${pid}] 测速异常：${r.error || '不可用'}`,
+              ok
+                ? (enT ? `Channel [${pid}] OK: ${r.latencyMs ?? '-'}ms${r.model ? ` (${r.model})` : ''}` : `渠道 [${pid}] 测速正常：${r.latencyMs ?? '-'}ms${r.model ? ` (${r.model})` : ''}`)
+                : (enT ? `Channel [${pid}] test failed: ${r.error || r.message || 'unavailable'}` : `渠道 [${pid}] 测速异常：${r.error || r.message || '不可用'}`),
               ok ? 'ok' : 'err'
             );
             refreshModelsHub();
@@ -396,14 +405,28 @@ async function refreshModelsHub() {
           }
         }));
         $$('[data-orch-reset]').forEach(b => b.addEventListener('click', async () => {
-          await API.orchBreakerReset(b.dataset.orchReset);
-          toast(`已复位 [${b.dataset.orchReset}] 熔断器`);
-          refreshModelsHub();
+          try {
+            await API.orchBreakerReset(b.dataset.orchReset);
+            toast((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? `Breaker reset for [${b.dataset.orchReset}]` : `已复位 [${b.dataset.orchReset}] 熔断器`);
+            refreshModelsHub();
+          } catch (e) { toast(((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Breaker reset failed: ' : '复位熔断器失败：') + (e && e.message ? e.message : ''), 'err'); }
+        }));
+        $$('[data-orch-health-reset]').forEach(b => b.addEventListener('click', async () => {
+          const pid = b.dataset.orchHealthReset;
+          try {
+            await API.orchHealthReset(pid);
+            toast((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? `Health score reset for [${pid}]` : `已重置 [${pid}] 健康分`);
+            refreshModelsHub();
+          } catch (e) {
+            toast(((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Health reset failed: ' : '重置健康分失败：') + (e && e.message ? e.message : ''), 'err');
+          }
         }));
         $$('[data-orch-del]').forEach(b => b.addEventListener('click', async () => {
-          await API.orchProviderDelete(b.dataset.orchDel);
-          toast(`已删除渠道 [${b.dataset.orchDel}]`);
-          refreshModelsHub();
+          try {
+            await API.orchProviderDelete(b.dataset.orchDel);
+            toast((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? `Deleted channel [${b.dataset.orchDel}]` : `已删除渠道 [${b.dataset.orchDel}]`);
+            refreshModelsHub();
+          } catch (e) { toast(((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Delete failed: ' : '删除渠道失败：') + (e && e.message ? e.message : ''), 'err'); }
         }));
       }
       if (ost.config?.routing?.profiles || ost.breakers) {
@@ -1303,27 +1326,37 @@ $('#btn-orch-clear-archived')?.addEventListener('click', async () => {
   refreshModelsHub();
 });
 $('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
-  const next = e.target.value || 'smart';
-  const res = await API.orchReinforce(next);
-  if (!res || !res.reinforceMode) {
-    toast('后端进程尚未加载新版接口：请重启 Antigravity 后生效', 'err');
-    refreshModelsHub();
-    return;
-  }
+  const sel = e.target;
+  const next = sel.value || 'smart';
+  const prev = sel.dataset.mode || 'smart';
   const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
-  const msgMap = enLang ? {
-    off: 'Collaboration tier: 0 · Off',
-    smart: 'Collaboration tier: 1 · Smart (auto-triggered for complex tasks)',
-    collab: 'Collaboration tier: 2 · Strong collab (main plans/reviews; coding & cross-audit delegated)',
-    supreme: 'Collaboration tier: 3 · Zero-burn core (main plans/delegates/final review; hard-capped returns)',
-  } : {
-    off: '协作强度：0 · 已关闭',
-    smart: '协作强度：1 · 智能按需（复杂任务自动触发）',
-    collab: '协作强度：2 · 强力协作（主脑定案抽查，编码与异构审校全外派）',
-    supreme: '协作强度：3 · 极核零耗（主脑只定案派单与终审，体力活全外派+硬压缩回传）',
-  };
-  toast(msgMap[res.reinforceMode] || msgMap[next]);
-  refreshModelsHub();
+  try {
+    const res = await API.orchReinforce(next);
+    if (!res || !res.reinforceMode) {
+      sel.value = prev;
+      toast(enLang ? 'Backend has not loaded the new API yet: restart Antigravity to apply' : '后端进程尚未加载新版接口：请重启 Antigravity 后生效', 'err');
+      refreshModelsHub();
+      return;
+    }
+    sel.dataset.mode = res.reinforceMode;
+    const msgMap = enLang ? {
+      off: 'Collaboration tier: 0 · Off',
+      smart: 'Collaboration tier: 1 · Smart (auto-triggered for complex tasks)',
+      collab: 'Collaboration tier: 2 · Strong collab (main plans/reviews; coding & cross-audit delegated)',
+      supreme: 'Collaboration tier: 3 · Zero-burn core (main plans/delegates/final review; hard-capped returns)',
+    } : {
+      off: '协作强度：0 · 已关闭',
+      smart: '协作强度：1 · 智能按需（复杂任务自动触发）',
+      collab: '协作强度：2 · 强力协作（主脑定案抽查，编码与异构审校全外派）',
+      supreme: '协作强度：3 · 极核零耗（主脑只定案派单与终审，体力活全外派+硬压缩回传）',
+    };
+    toast(msgMap[res.reinforceMode] || msgMap[next]);
+    refreshModelsHub();
+  } catch (err) {
+    sel.value = prev;
+    toast((enLang ? 'Failed to switch collaboration tier: ' : '切换协作档位失败：') + (err && err.message ? err.message : ''), 'err');
+    refreshModelsHub();
+  }
 });
 $('#btn-orch-reset-all-breakers')?.addEventListener('click', async () => {
   await API.orchBreakerResetAll();
@@ -2032,10 +2065,21 @@ $$('[data-orch-preset]').forEach(b => b.addEventListener('click', () => {
 }));
 
 $('#btn-orch-master-toggle')?.addEventListener('click', async () => {
-  const cur = $('#btn-orch-master-toggle')?.dataset.enabled === '1';
-  await API.orchMasterSwitch(!cur);
-  toast(!cur ? '已开启模型调度总开关' : '已暂停模型调度总开关');
-  refreshModelsHub();
+  const btn = $('#btn-orch-master-toggle');
+  try {
+    let cur;
+    if (btn && (btn.dataset.enabled === '0' || btn.dataset.enabled === '1')) {
+      cur = btn.dataset.enabled === '1';
+    } else {
+      const st = await API.orchState();
+      cur = !!(st && st.masterEnabled);
+    }
+    await API.orchMasterSwitch(!cur);
+    toast(!cur ? '已开启模型调度总开关' : '已暂停模型调度总开关');
+    refreshModelsHub();
+  } catch (e) {
+    toast('切换总开关失败：' + (e && e.message ? e.message : ''), 'err');
+  }
 });
 $('#btn-orbit-clean-demos')?.addEventListener('click', async () => {
   try {
@@ -2524,7 +2568,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
 (function(){
   var $id = function(x){ return document.getElementById(x); };
   var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); };
-  var isEn = function(){ try { var l = (localStorage.getItem("stitu-lang") || localStorage.getItem("stitu_lang") || localStorage.getItem("lang") || document.documentElement.lang || "").toLowerCase(); return l.indexOf("en") === 0 || document.body.classList.contains("lang-en") || document.documentElement.classList.contains("en"); } catch (e) { return false; } };
+  var isEn = function(){ if (typeof CUR_LANG !== 'undefined') return CUR_LANG === 'en'; try { return localStorage.getItem("stitu_lang") === "en"; } catch (e) { return false; } };
   var T = function(zh, en){ return isEn() ? en : zh; };
   var jf = function(url, opts){ return fetch(url, opts).then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ if (!r.ok) { var e = new Error((d && (d.error || d.message)) || ("HTTP " + r.status)); e.status = r.status; e.data = d; throw e; } return d || {}; }); }); };
   var lastRuns = [];
@@ -2560,6 +2604,9 @@ $('#btn-test-provider').addEventListener('click', async () => {
       var seen = {}; var list = [];
       active.concat(recent).forEach(function(r){ if (!r) return; var k = r.runId || r.id || ""; if (k && seen[k]) return; if (k) seen[k] = 1; list.push(r); });
       lastRuns = list; fillVerifyRuns(list);
+      if (window.HaGemiSwimlane) {
+        try { window.HaGemiSwimlane.render($id("orch-swimlane-box"), list); } catch (e) {}
+      }
       if (!list.length) box.innerHTML = '<div class="dim">' + esc(T("暂无并发或近期运行记录", "No active or recent runs")) + "</div>";
       else box.innerHTML = list.slice(0, 12).map(renderCard).join("");
       var meta = $id("orch-live-board-meta"); if (meta) meta.textContent = T("并发 ", "Active ") + active.length + T(" · 近期 ", " · Recent ") + recent.length + (d.budgetGuard ? " · GUARD" : "");
@@ -2610,10 +2657,39 @@ $('#btn-test-provider').addEventListener('click', async () => {
     var hEl = $id("orch-budget-hour-tokens"); if (hEl) hEl.addEventListener("change", saveBudget);
     var cEl = $id("orch-budget-fail-cap"); if (cEl) cEl.addEventListener("change", saveBudget);
     var br = $id("btn-orch-budget-reset"); if (br) br.addEventListener("click", resetBudget);
+    var pb = $id("btn-export-weekly-poster");
+    if (pb) pb.addEventListener("click", function(e){
+      if (e) { e.preventDefault(); }
+      if (window.HaGemiPoster && typeof window.HaGemiPoster.exportWeeklyPng === "function") window.HaGemiPoster.exportWeeklyPng();
+    });
     var bv = $id("btn-orch-verify-citations"); if (bv) bv.addEventListener("click", function(){ verifyCitations(""); });
     var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null; if (b) verifyCitations(b.getAttribute("data-run-id") || ""); });
+    var panel = $id("orch-live-board-panel");
+    if (panel) panel.addEventListener("toggle", function(){ if (panel.open) loadLiveBoard(); });
+    try {
+      window.HagemiApp?.on?.("lang:changed", function(){
+        if (lastRuns.length && window.HaGemiSwimlane) {
+          try { window.HaGemiSwimlane.render($id("orch-swimlane-box"), lastRuns); } catch (e) {}
+        }
+        var persp = $id("persp-cockpit");
+        if (!persp || persp.classList.contains("active")) loadLiveBoard();
+      });
+    } catch (e) {}
     loadBudgetCfg(); loadLiveBoard();
-    try { setInterval(function(){ loadLiveBoard(); }, 15000); } catch (e) {}
+    try { setInterval(function(){
+      if (document.hidden) return;
+      var p = $id("orch-live-board-panel");
+      if (!p || !p.open) return;
+      var persp = $id("persp-cockpit");
+      if (persp && !persp.classList.contains("active")) return;
+      loadLiveBoard();
+    }, 15000); } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
+
+try {
+  window.HagemiApp?.on?.('lang:changed', () => {
+    try { if (typeof refreshModelsHub === 'function') refreshModelsHub(); } catch {}
+  });
+} catch {}

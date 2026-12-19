@@ -73,6 +73,16 @@
 ### 5. 💾 One-Click Full Backup & Cross-PC Migration
 - Export `stitu-full-config-*.json` (with or without API keys) to migrate **model providers, guardrail rules, preferences, all chatrooms, custom long personas, user identity, and L2/L3/cross-room memories** in one click.
 
+### 6. 🩺 Provider Health Scoring & 3-Tier Gray Degradation
+- Each external provider keeps a 20-sample sliding-window health score (0–100; success rate, latency, consecutive failures) across **healthy / degraded (25% gray probation) / quarantined (90s cooldown)** states;
+- Model routing and candidate selection prefer healthy providers and promote degraded ones via 25% gray probing so unstable channels stop getting hit; provider cards show an inline **SVG latency sparkline** and a reset button (`GET /api/orch/health`, `POST /api/orch/health/reset`).
+
+### 7. ⌘K Command Palette, 30s Onboarding, Swimlane & Weekly PNG Poster
+- **Global `Ctrl+K` / `⌘K` command palette**: bilingual fuzzy search with recent-commands pinning, jump to any of the 7 views, switch collaboration tiers 0–3, theme, language, or reopen the wizard;
+- **30s first-run onboarding wizard**: auto-opens only when onboarding is incomplete and no external provider exists (DeepSeek / OpenRouter / Ollama presets → collaboration tier → quick starts), reopenable anytime from the palette;
+- **Multi-role task swimlane** in the Execution Cockpit: SVG timeline lanes per role/provider over recent and historical runs (click a bar to select that run);
+- **One-click weekly PNG poster**: generated locally via Canvas (zero cloud upload), themes aware, summarizing dispatched runs, offloaded compute, estimated savings, and provider health ranking.
+
 ---
 
 ## 📦 Installation & One-Click Updates

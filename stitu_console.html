@@ -53,6 +53,7 @@
 
   <div class="hud-metrics">
   <button class="hud-chip" id="btn-guide-drawer" type="button" title="新手教程 / 帮助" style="cursor:pointer;font-weight:700;font-size:14px;line-height:1">?</button>
+    <button class="hud-chip" id="btn-top-cmdk" type="button" title="全局命令面板 (Ctrl+K)" aria-label="全局命令面板" style="cursor:pointer;font-weight:700;font-size:12px;line-height:1">⌘K</button>
     <div class="hud-chip" title="场景工作流模式">
       <span class="pulse-dot" id="hud-dot"></span>
       <select class="hud-select" id="hud-preset-select" aria-label="场景预设">
@@ -78,9 +79,9 @@
       <b id="hud-context-pct">--%</b>
     </button>
 
-    <div style="position:relative;display:inline-flex;align-items:center">
+    <div style="position:relative;display:inline-flex;align-items:center" id="hud-settings-wrap">
       <button class="icon-pill" id="btn-hud-settings" title="打开工作台设置与快捷工具">⚙ 设置 ▾</button>
-      <div id="hud-settings-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;min-width:252px;padding:12px;border-radius:12px;background:var(--panel-bg,rgba(15,23,42,0.96));backdrop-filter:blur(16px);border:1px solid var(--border);box-shadow:0 16px 40px rgba(0,0,0,0.45);z-index:1200;flex-direction:column;gap:8px">
+      <div id="hud-settings-menu" style="display:none;position:absolute;top:calc(100% + 8px);right:0;min-width:252px;padding:12px;border-radius:12px;background:var(--glass-hi);backdrop-filter:blur(16px);border:1px solid var(--border);box-shadow:0 16px 40px rgba(0,0,0,0.45);z-index:1200;flex-direction:column;gap:8px">
         <div style="font-size:11.5px;font-weight:700;color:var(--sub);padding-bottom:4px;border-bottom:1px solid var(--border)">工作台设置</div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <span style="font-size:12px">界面语言</span>
@@ -206,6 +207,13 @@
         <div id="orch-live-board-body" style="margin-top:12px">
           <div id="orch-live-board-cards" class="grid-3">
             <div class="dim">正在加载实时看板…</div>
+          </div>
+          <div class="panel" style="margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <b style="font-size:12.5px" data-i18n="swimlaneTitle">多角色任务泳道</b>
+              <button class="btn ghost" id="btn-export-weekly-poster" type="button" style="padding:3px 9px;font-size:11.5px" data-i18n="btnExportPoster">↓ 导出周报 PNG</button>
+            </div>
+            <div id="orch-swimlane-box" class="hg-swimlane-box"></div>
           </div>
         </div>
       </details>
@@ -1586,20 +1594,14 @@
   </div>
 </div>
 
-<!-- ===== Ctrl+K 命令面板 ===== -->
-<div class="cmdk-modal" id="cmdk-modal">
-  <div class="cmdk-box">
-    <input type="text" class="cmdk-input" id="cmdk-input" placeholder="输入指令、切换模式、搜索 Skills 或调用能力… (ESC 关闭)" />
-    <div class="cmdk-list" id="cmdk-list"></div>
-  </div>
-</div>
+<!-- ===== Ctrl+K 命令面板由 assets/modules/cmd-palette.js 动态挂载 ===== -->
 
 <div class="toast-box" id="toast"></div>
 <button class="btn primary" id="btn-skills-back-top" type="button" title="一键回到页面顶部" style="position:fixed;right:26px;bottom:26px;z-index:1150;display:none;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.35)">↑ 回到顶部</button>
 
 <!-- ===== 一键智能分配模型弹窗（挂在 body 级，避免被 .panel 的 backdrop-filter 劫持 fixed 定位导致弹窗偏移且底部不可见） ===== -->
 <div id="orch-auto-assign-overlay" role="dialog" aria-modal="true" aria-labelledby="orch-aa-title" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10050;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
-  <div style="background:var(--card-bg,#1e2128);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:min(520px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.5);box-sizing:border-box">
+  <div style="background:var(--glass-hi);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:min(520px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.5);box-sizing:border-box">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex:none">
       <div id="orch-aa-title" style="font-size:14px;font-weight:600">⚡ 一键智能分配模型</div>
       <button class="btn ghost" id="btn-orch-aa-close" type="button" title="关闭" style="padding:2px 8px;font-size:12px;line-height:1.4">✕</button>
@@ -1623,6 +1625,9 @@
 <script src="/assets/modules/app-core.js"></script>
 <script src="/assets/modules/lang-detect.js"></script>
 <script src="/assets/modules/i18n.js"></script>
+<script src="/assets/modules/health-sparkline.js"></script>
+<script src="/assets/modules/cockpit-swimlane.js"></script>
+<script src="/assets/modules/weekly-poster.js"></script>
 <script src="/assets/modules/models-ledger.js?v=20261219b"></script>
 <script src="/assets/modules/experts.js"></script>
 <script src="/assets/modules/cockpit.js"></script>
@@ -1636,8 +1641,10 @@
 <script src="/assets/modules/chatroom-theater.js"></script>
 
 <script src="/assets/chatroom.js?v=20261219b"></script>
+<script src="/assets/modules/cmd-palette.js"></script>
+<script src="/assets/modules/onboarding-wizard.js"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
-<aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--panel,#10151f);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
+<aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">
     <div style="font-size:15px;font-weight:700">新手教程 · 帮助</div>
     <button class="btn ghost" id="btn-guide-drawer-close" type="button" style="padding:2px 10px">✕</button>

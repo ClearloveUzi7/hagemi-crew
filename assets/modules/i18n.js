@@ -39,6 +39,8 @@ const I18N = {
     recipesHint: '一键装填参数或直接真机触发跨模块协同',
     liveBoardTitle: '实时执行看板 · 并发任务轮询',
     liveBoardHint: '点击展开：每 15 秒自动轮询并发任务',
+    swimlaneTitle: '多角色任务泳道',
+    btnExportPoster: '↓ 导出周报 PNG',
     step1Title: '任务意图与哈基米智囊匹配',
     step1Hint: '从 442 位领域哈基米与 7 大跨职能团队中自动匹配最优智囊',
     btnMatchExpert: '匹配领域哈基米',
@@ -93,6 +95,8 @@ const I18N = {
     recipesHint: 'One-click load parameters or trigger cross-module workflows live',
     liveBoardTitle: 'Live Execution Board · Concurrent Task Polling',
     liveBoardHint: 'Click to expand: polls concurrent tasks every 15s',
+    swimlaneTitle: 'Multi-Role Task Swimlane',
+    btnExportPoster: '↓ Export Weekly PNG',
     step1Title: 'Task Intent & HaGemi Matching',
     step1Hint: 'Auto-match best domain specialists from 442 personas & 7 teams',
     btnMatchExpert: 'Match Experts',
@@ -136,7 +140,7 @@ function applyLang(lang) {
   applyFullDomI18n(lang);
   if (window.HaGemiChatroom && typeof window.HaGemiChatroom.setLang === 'function') window.HaGemiChatroom.setLang(lang);
   if (window.HagemiApp) window.HagemiApp.emit('lang:changed', lang);
-  $('#btn-toggle-lang').textContent = lang === 'zh' ? '中 / EN' : 'EN / 中';
+  $('#btn-toggle-lang').textContent = lang === 'zh' ? '中 / EN' : 'EN / ZH';
 }
 
 const PHRASE_EN_MAP = {
@@ -958,18 +962,170 @@ const PHRASE_EN_MAP = {
   ["已命中","Hit"],
   ["未启用","Disabled"],
   ["单次放行","Allow Once"],
-  ["已单次放行假绿守卫","Fake-green guard allowed once"]
+  ["已单次放行假绿守卫","Fake-green guard allowed once"],
+  ["全局命令面板 (Ctrl+K)","Global Command Palette (Ctrl+K)"],
+  ["全局命令面板","Global Command Palette"],
+  ["输入命令、页面名称或协作档位（如 聊天室 / 3档 / 浅色）…","Type a command, view, or tier (e.g. chatroom / tier 3 / light)…"],
+  ["↑↓ 选择 · Enter 执行 · Esc 关闭","↑↓ Select · Enter Run · Esc Close"],
+  ["搜索命令","Search commands"],
+  ["🐱 哈基米工程队 · 30 秒快速上手","🐱 HaGemi Crew · 30s Quick Start"],
+  ["新手教程 / 帮助","Quick Guide / Help"],
+  ["新手教程 · 帮助","Quick Guide · Help"],
+  ["上下文进度 · 已用 0 / 512k 上限 · 点击复制 /compact 命令","Context usage · Used 0 / 512k cap · Click to copy /compact command"],
+  ["上下文进度","Context Progress"],
+  ["上下文","Context"],
+  ["场景工作流模式","Scenario Workflow Mode"],
+  ["场景预设","Scenario Preset"],
+  ["打开工作台设置与快捷工具","Open Workbench Settings & Quick Tools"],
+  ["Switch Language / 切换中英文","Switch Language (ZH / EN)"],
+  ["切换深色 / 浅色模式","Toggle Dark / Light Mode"],
+  ["开启/关闭背景动态（深色星空 / 浅色雪花）","Toggle Background FX (Starfield / Snowflakes)"],
+  ["自动获取 GitHub 最新版本并对比本地版本","Check GitHub for the latest version and compare with local"],
+  ["一键拉取远端最新代码并更新本地工作台","Pull latest remote code and update the local workbench"],
+  ["一键导出全插件配置","Export all plugin configs"],
+  ["从备份 JSON 文件恢复全部配置","Restore all configs from backup JSON"],
+  ["点击检测","Check now"],
+  ["重置健康分","Reset Health"],
+  ["灰度降权","Degraded"],
+  ["冷却隔离","Quarantined"],
+  ["暂无近期派单记录，派发任务后将自动绘制多角色泳道时间轴","No recent dispatch runs yet. Swimlane timeline will appear after dispatching tasks."],
+  ["导出周报 PNG","Export Weekly PNG"],
+  ["周报 PNG 海报已导出","Weekly report PNG exported"],
+  ["导出周报失败","Failed to export weekly report"],
+  ["画布导出失败","Canvas export failed"],
+  ["由哈基米工程队本地生成 · 零云端上传","Generated locally by HaGemi Crew · Zero Cloud Upload"],
+  ["预估替主脑省流","Est. Main Savings"],
+  ["预估节省的主脑 Token","Estimated main-brain tokens saved"],
+  ["累计外派任务","Dispatched Runs"],
+  ["外接承接算力","Offloaded Compute"],
+  ["Tokens 已分流至外接渠道","Tokens routed to external providers"],
+  ["模型渠道健康分与稳定性排行","Provider Health & Stability Ranking"],
+  ["暂无探活记录","No probe records yet"],
+  ["输入目标任务，例如：审计 core/router.mjs 的路径安全校验并输出加固方案","Enter the task, e.g. audit path validation in core/router.mjs and propose hardening"],
+  ["例如：backend-architect / security-engineer","e.g. backend-architect / security-engineer"],
+  ["可选补充约束或验收标准","Optional constraints or acceptance criteria"],
+  ["如 core/*.mjs, docs/*.md","e.g. core/*.mjs, docs/*.md"],
+  ["可选自检命令 verifyCommand，如 node --check core/router.mjs","Optional verifyCommand, e.g. node --check core/router.mjs"],
+  ["如 800000","e.g. 800000"],
+  ["如 5","e.g. 5"],
+  ["选择或输入模型 ID 挂载/卸载，如 claude-opus-4-6","Select or type a model ID to mount/unmount, e.g. claude-opus-4-6"],
+  ["Antigravity resources 目录（留空自动探测）","Antigravity resources directory (blank = auto-detect)"],
+  ["留空测全部渠道（或填渠道 ID）","Leave blank to test all channels (or enter a channel ID)"],
+  ["例如：你是一个严谨的代码审查员","e.g. You are a rigorous code reviewer"],
+  ["输入你想直接测试发送的内容…","Type the message you want to test-send…"],
+  ["支持中文或英文搜索哈基米（如：架构师、安全审计、前端性能、react）…","Search experts in Chinese or English (e.g. architect, security audit, frontend perf, react)…"],
+  ["搜索哈基米大队名称、协作模式或成员…","Search squad name, collaboration mode, or members…"],
+  ["输入交给该哈基米大队协同处理的具体任务（将按 parallel / review / relay 模式编排成员执行）…","Describe the task for this squad (members run in parallel / review / relay mode)…"],
+  ["例如：my-rust-auditor","e.g. my-rust-auditor"],
+  ["例如：Rust 内存安全审计官","e.g. Rust Memory Safety Auditor"],
+  ["定义该哈基米的角色定位、审查清单与输出规范…","Define the expert's role, review checklist, and output format…"],
+  ["例如：launch-review-squad","e.g. launch-review-squad"],
+  ["例如：上线前全链路审查团","e.g. Pre-Launch Full-Stack Review Squad"],
+  ["例如：backend-architect, security-engineer, qa-engineer","e.g. backend-architect, security-engineer, qa-engineer"],
+  ["简述该哈基米大队适用的业务场景","Briefly describe the scenarios this squad is for"],
+  ["例如：修改 core/router.mjs 后必须运行回归校验","e.g. Always run regression checks after editing core/router.mjs"],
+  ["三源聚合搜索（Antigravity Catalog · skills.sh · SkillForge），支持中文或英文（如：前端性能优化、代码安全审计、nextjs）…","Search 3 sources (Antigravity Catalog · skills.sh · SkillForge) in Chinese or English (e.g. frontend performance, security audit, nextjs)…"],
+  ["GitHub 仓库或 SKILL.md 链接（如 owner/repo 或 https://github.com/...）","GitHub repo or SKILL.md link (e.g. owner/repo or https://github.com/...)"],
+  ["Skill 名称 / Slug（如 my-custom-skill，留空自动从仓库名提取）","Skill name / slug (e.g. my-custom-skill; blank = derive from repo name)"],
+  ["一句话中文/英文简介（可选，自动从 SKILL.md 提取）","One-line summary in Chinese/English (optional; auto-extracted from SKILL.md)"],
+  ["可选：直接粘贴 SKILL.md 原文内容（若上方填写了 GitHub 仓库且留空此栏，将自动抓取仓库内的 SKILL.md）","Optional: paste raw SKILL.md (if a GitHub repo is given above and this is blank, SKILL.md is fetched automatically)"],
+  ["粘贴原始提示词，或从执行控制台 / 哈基米矩阵 / Skills 市场一键送入…","Paste a raw prompt, or send one from Cockpit / Expert Matrix / Skills Market…"],
+  ["粘贴上方 Prompt Optimizer 优化后的提示词，或点「Gemini 规则体检 & 补强」自动生成…","Paste the optimized prompt from above, or click \"Gemini Rule Check & Boost\" to generate…"],
+  ["输入真实测试问题/样例数据（如：请帮我审查这段登录鉴权代码）…","Enter a real test question/sample (e.g. review this login auth code)…"],
+  ["搜索会话…","Search sessions…"],
+  ["每行一个工具名，如 manage_task / search_web / update_focus","One tool name per line, e.g. manage_task / search_web / update_focus"],
+  ["绑定专属模型（如 cn/deepseek-v4.1-flash）","Bind a dedicated model (e.g. cn/deepseek-v4.1-flash)"],
+  ["输入对该哈基米的专项问题或协作指令…","Enter a question or task for this expert…"],
+  ["角色 ID（如 coder / reviewer）","Role ID (e.g. coder / reviewer)"],
+  ["中文别名","Chinese alias"],
+  ["手动输入模型 ID","Enter model ID manually"],
+  ["角色系统提示词（System Prompt，可选）","Role system prompt (optional)"],
+  ["避坑/禁止事项（分号 ; 分隔，可选）","Pitfalls / prohibitions (semicolon ; separated, optional)"],
+  ["例如：DeepSeek / 本地聚合网关","e.g. DeepSeek / Local Gateway"],
+  ["例如：my-proxy（唯一标识）","e.g. my-proxy (unique ID)"],
+  ["自定义","Custom"],
+  ["例如：https://api.deepseek.com/v1 或 http://127.0.0.1:8788/v1","e.g. https://api.deepseek.com/v1 or http://127.0.0.1:8788/v1"],
+  ["填入 API 密钥（本地 Ollama 可留空；编辑时留空不改旧密钥）","Enter API key (blank for local Ollama; leave blank when editing to keep existing key)"],
+  ["手动输入模型 ID 后点添加，如 deepseek-chat","Type a model ID then click Add, e.g. deepseek-chat"],
+  ["关键字筛选模型（如 deepseek / claude / flash）…","Filter models by keyword (e.g. deepseek / claude / flash)…"],
+  ["派单自动装配哈基米与 Skill 约束","Auto-assemble HaGemi & Skill constraints on dispatch"],
+  ["开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束","When enabled, each dispatch auto-assembles matched HaGemi & Skill constraints into the run constraints"],
+  ["跳转到「路由与容灾」并触发一键智能分配","Jump to Routing & Failover and trigger Auto-Assign Models"],
+  ["一键清空全部已挂载模型（自动备份）","Remove all mounted models (auto backup)"],
+  ["一键清空全部挂载","Clear All Mounted"],
+  ["清空全部挂载","Clear All Mounted"],
+  ["一键清空失败：","Clear all failed: "],
+  ["选择要挂载的模型所属渠道","Select the provider owning the model to mount"],
+  ["当前模式下无匹配规则","No matching rules in current mode"],
+  ["条匹配"," matches"],
+  ["三源聚合：","3 Sources: "],
+  ["三源聚合","3-Source Aggregation"],
+  ["聚合 Antigravity Catalog / skills.sh / SkillForge 三源并去重，支持领域分类、质量评级与中英双语简介，一键注入当前会话、写入项目或安装到全局","Aggregates and deduplicates 3 sources (Antigravity Catalog / skills.sh / SkillForge) with domain categories, quality grades, and bilingual summaries — one-click inject into session, project, or install globally"],
+  ["正在聚合检索 skills 生态（Antigravity Catalog · skills.sh · SkillForge）…","Aggregating skills ecosystem (Antigravity Catalog · skills.sh · SkillForge)…"],
+  ["按 SkillForge 领域分类筛选（仅 Skills 生态生效）","Filter by SkillForge domain (Skills ecosystem only)"],
+  ["S级 · 精选推荐","Grade S · Top Picks"],
+  ["⚙ 高级参数（模型渠道 / 备用模型 / 写域白名单 / 思考档位，默认沿用当前配置）","⚙ Advanced Options (Model Channels / Fallback Models / Allowed Paths / Reasoning Level; defaults to current config)"],
+  ["高级参数","Advanced Options"],
+  ["备用模型","Fallback Models"],
+  ["思考档位","Reasoning Level"],
+  ["默认沿用当前配置","defaults to current config"],
+  ["假绿守卫（Fake-green Guard）","Fake-green Guard"],
+  ["假绿守卫","Fake-green Guard"],
+  ["今日拦截","Blocked today"],
+  ["超限告警","Over-limit warning"],
+  ["已拦截","Blocked"],
+  ["告警","Warned"],
+  ["最近：","Latest: "],
+  ["静默忽略错误","silently ignoring errors"],
+  ["今日续跑","Auto-resumed today"],
+  ["续跑保障: 开启","Resume Guard: On"],
+  ["续跑保障: 暂停","Resume Guard: Paused"],
+  ["压缩后续跑: 开","Compact Resume: On"],
+  ["压缩后续跑: 关","Compact Resume: Off"],
+  ["暂无调用记录，执行任意任务后可在此逐步回放跨模块执行链路。","No call records yet. Run any task to replay the cross-module chain step by step here."],
+  ["选择左侧任意一条 Trace 查看因果流转详情","Select a Trace on the left to view causal flow details"],
+  ["重新拉取假绿守卫状态与命中告警","Re-fetch Fake-green Guard status and hit alerts"],
+  ["拦截未真实运行的假通过结果，命中时告警并可在确认后单次放行","Blocks false-green passes; warns on hit and allows one-time override"],
+  ["拦截「未真实执行却报通过」的假绿结果：命中时在此告警，可在确认后单次放行并留痕。","Blocks false-green results (passing without real execution): warns here and allows one-time override with audit trail."],
+  ["上下文进度 · 已用","Context Progress · Used"],
+  ["readonly（只读安全）","readonly (Read-only safe)"],
+  ["edit（写文件 · 触发红线）","edit (write files · triggers red line)"],
+  ["full（跑命令 · 最高权限）","full (run commands · max privilege)"],
+  ["（留空沿用当前模型）","(blank = keep current model)"],
+  ["默认思考档位（原生）","Default reasoning level (native)"],
+  ["默认思考档位","Default reasoning level"],
+  ["关闭思考 (none)","Thinking off (none)"],
+  ["极简思考 (minimal)","Minimal thinking (minimal)"],
+  ["低档思考 (low)","Low thinking (low)"],
+  ["中档思考 (medium)","Medium thinking (medium)"],
+  ["高档思考 (high)","High thinking (high)"],
+  ["超高思考 (xhigh)","Extra-high thinking (xhigh)"],
+  ["0 · 协作关闭：不注入任何协作提醒，全由主会话自行决定","0 · Off: No collaboration reminders; main session decides"],
+  ["1 · 智能按需（默认）：跳过闲聊与短确认，仅多文件/重构/排错/审计时提醒外派","1 · Smart (default): Skips chitchat; prompts delegation only on multi-file / refactor / debug / audit tasks"],
+  ["2 · 强力协作：主脑定方案与抽查验收，编码/多文件扫描全外派并做异构交叉审计","2 · Strong Collab: Main plans & spot-checks; coding, multi-file scans & cross-audit delegated"],
+  ["3 · 极核零耗：主脑专注定案、派单与对抗性终审；零手写零通读，体力活全外派闭环+硬压缩回传","3 · Zero-Burn: Main plans, dispatches & reviews; zero hand-edits, worker loop + compact returns"],
+  ["总开关：开启或暂停「模型报错中断 / 静默未回复」后的自动断点续跑","Master switch: toggle auto-resume after model errors or silent stalls"],
+  ["压缩后续跑开关：开启后当主会话执行 /compact 压缩上下文时，自动唤醒并继续未完成任务","Compact-resume switch: auto-wake and continue unfinished tasks after main-session /compact"]
 ];
 
   // 【修复 2026-12-14】原文件只在 translateTextValue / applyFullDomI18n 内引用这三个标识符，
   // 全文却没有任何声明 → 一旦切到英文模式即 ReferenceError（翻译引擎与切回中文全挂）。
   // 用 var 声明以保证在整脚本作用域可见，不受块嵌套影响。
-  var REGEX_EN_RULES = [];
+  var REGEX_EN_RULES = [
+    [/^共 (\d+) 条$/, 'Total $1'],
+    [/^(\d+) 条$/, '$1 items'],
+    [/^本地 (\d+) \/ 服务端 (\d+)$/, 'Local $1 / Server $2'],
+    [/^上下文进度 · 已用 (\d+) \/ (\d+)k 上限 · 点击复制 \/compact 命令$/, 'Context Progress · Used $1 / $2k cap · Click to copy /compact command']
+  ];
   var ORIG_TEXT_MAP = new WeakMap();
   var ORIG_PLACEHOLDER_MAP = new WeakMap();
   var ORIG_TITLE_MAP = new WeakMap();
   var ORIG_ARIA_MAP = new WeakMap();
-  const SORTED_WORD_MAP = [...WORD_MAP].sort((a, b) => b[0].length - a[0].length);
+  let SORTED_WORD_MAP = null;
+  function getSortedWordMap() {
+    if (!SORTED_WORD_MAP) SORTED_WORD_MAP = [...WORD_MAP].sort((a, b) => b[0].length - a[0].length);
+    return SORTED_WORD_MAP;
+  }
 
   function translateTextValue(zhText, lang) {
     if (lang !== 'en') return zhText;
@@ -977,7 +1133,7 @@ const PHRASE_EN_MAP = {
     for (const [re, rep] of REGEX_EN_RULES) {
       out = out.replace(re, rep);
     }
-    for (const [zh, en] of SORTED_WORD_MAP) {
+    for (const [zh, en] of getSortedWordMap()) {
       if (zh && out.includes(zh)) out = out.split(zh).join(en);
     }
     return out;
@@ -1016,7 +1172,9 @@ function applyFullDomI18n(lang, root = document.body) {
     if (!ORIG_PLACEHOLDER_MAP.has(el)) ORIG_PLACEHOLDER_MAP.set(el, el.getAttribute('placeholder') || '');
     const origPh = ORIG_PLACEHOLDER_MAP.get(el);
     if (lang === 'en' && /[\u4e00-\u9fa5]/.test(origPh)) {
-      el.setAttribute('placeholder', PHRASE_EN_MAP[origPh] || 'Enter keywords, task, or config…');
+      let nextPh = PHRASE_EN_MAP[origPh] || translateTextValue(origPh, 'en');
+      if (/[\u4e00-\u9fa5]/.test(nextPh)) nextPh = origPh;
+      el.setAttribute('placeholder', nextPh);
     } else if (lang === 'zh') {
       el.setAttribute('placeholder', origPh);
     }

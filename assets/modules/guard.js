@@ -566,61 +566,35 @@ $('#btn-add-rule').addEventListener('click', async () => {
   loadRules();
 });
 
-/* ===== Ctrl+K 命令面板 ===== */
+/* ===== Ctrl+K 命令面板（统一由 cmd-palette.js 提供；此处仅保留兜底与 Esc 协调） ===== */
 function openCmdk() {
-  $('#cmdk-modal').classList.add('open');
-  $('#cmdk-input').value = '';
-  renderCmdkItems('');
-  setTimeout(() => $('#cmdk-input').focus(), 20);
+  if (window.HaGemiCmdK && typeof window.HaGemiCmdK.open === 'function') {
+    window.HaGemiCmdK.open();
+    return;
+  }
+  $('#cmdk-modal')?.classList.add('open');
 }
-function closeCmdk() { $('#cmdk-modal').classList.remove('open'); }
-
-function renderCmdkItems(q) {
-  const kw = q.toLowerCase().trim();
-  const baseActions = [
-    { label: '切换域：执行控制台（协同配方与派工台）', tag: 'DOMAIN', fn: () => switchPerspective('cockpit') },
-    { label: '切换域：模型与协作（原生挂载与渠道池）', tag: 'DOMAIN', fn: () => switchPerspective('models') },
-    { label: '切换域：哈基米与规则（442 智囊与规则库）', tag: 'DOMAIN', fn: () => switchPerspective('experts') },
-    { label: '切换域：Skills 市场（搜索全网 SKILL.md）', tag: 'SKILLS', fn: () => switchPerspective('skills') },
-    { label: '切换域：提示词优化（Gemini & 反重力编译评估）', tag: 'PROMPT', fn: () => switchPerspective('prompt') },
-    { label: '切换域：保障与回放（续跑引擎与因果追踪）', tag: 'DOMAIN', fn: () => switchPerspective('guard') },
-    { label: '切换域：新手教程（3 分钟快速上手）', tag: 'GUIDE', fn: () => switchPerspective('guide') },
-    { label: '主题切换：反重力深色星空 / 冰原雪地蓝浅色', tag: 'THEME', fn: () => applyTheme(CUR_THEME === 'dark' ? 'light' : 'dark') },
-    { label: '背景动效：开启 / 关闭星空与雪花粒子', tag: 'FX', fn: () => $('#btn-toggle-fx')?.click() },
-    { label: '语言切换：简体中文 / English 双语切换', tag: 'I18N', fn: () => applyLang(CUR_LANG === 'zh' ? 'en' : 'zh') },
-    { label: '快捷操作：紧急熔断并暂停断点续跑', tag: 'GUARD', fn: () => $('#btn-emergency-fuse')?.click() },
-    { label: '快捷操作：一键对齐同步执行渠道模型到原生菜单', tag: 'SYNC', fn: () => $('#btn-orbit-sync-from-orch')?.click() },
-    ...PRESET_DEFS.map(p => ({ label: `工作流模式：${p.label}（${p.desc.slice(0, 18)}…）`, tag: 'MODE', fn: () => applyPreset(p.id) })),
-    ...ALL_EXPERTS_CACHE.slice(0, 60).map(e => ({
-      label: `召唤哈基米：${e.name || e.slug}（${e.slug}）`,
-      tag: 'EXPERT',
-      fn: () => { switchPerspective('experts'); openExpertDrawer({ slug: e.slug, name: e.name || e.slug, desc: e.description || '', div: e.division || '' }); },
-    })),
-    ...LAST_SKILLS_LIST.slice(0, 30).map(s => ({
-      label: `装配 Skill：${s.name}（${s.source}）`,
-      tag: 'SKILL',
-      fn: () => { switchPerspective('skills'); $('#skill-q').value = s.slug; searchSkillsRegistry(s.slug); },
-    })),
-    ...TOOLS.map(t => ({ label: `执行原子能力：${t.name}`, tag: domainLabel(t.source), fn: () => { switchPerspective('guard'); $('#tool-select').value = t.name; renderToolArgs(); $('#tool-select').scrollIntoView({ behavior: 'smooth' }); } })),
-  ];
-  const filtered = kw ? baseActions.filter(a => a.label.toLowerCase().includes(kw) || a.tag.toLowerCase().includes(kw)) : baseActions.slice(0, 18);
-  const box = $('#cmdk-list');
-  box.innerHTML = filtered.map((item, i) => `
-    <div class="cmdk-item ${i === 0 ? 'sel' : ''}" data-cidx="${i}">
-      <span>${esc(item.label)}</span>
-      <span class="tag">${esc(item.tag)}</span>
-    </div>`).join('');
-  box.querySelectorAll('.cmdk-item').forEach(el => el.addEventListener('click', () => {
-    filtered[Number(el.dataset.cidx)].fn();
-    closeCmdk();
-  }));
+function closeCmdk() {
+  if (window.HaGemiCmdK && typeof window.HaGemiCmdK.isOpen === 'function' && window.HaGemiCmdK.isOpen()) {
+    window.HaGemiCmdK.close();
+    return;
+  }
+  $('#cmdk-modal')?.classList.remove('open');
 }
 
-$('#btn-open-cmdk').addEventListener('click', openCmdk);
-$('#cmdk-modal').addEventListener('click', (e) => { if (e.target.id === 'cmdk-modal') closeCmdk(); });
-$('#cmdk-input').addEventListener('input', (e) => renderCmdkItems(e.target.value));
+$('#btn-open-cmdk')?.addEventListener('click', openCmdk);
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
-  if (e.key === 'Escape') { closeCmdk(); $('#expert-drawer').classList.remove('open'); $('#skill-detail-modal')?.classList.remove('open'); $('#orch-provider-modal')?.classList.remove('open'); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if (window.HaGemiCmdK) return;
+    e.preventDefault();
+    openCmdk();
+  }
+  if (e.key === 'Escape') {
+    if (window.HaGemiCmdK?.isOpen?.() || window.HaGemiOnboarding?.isOpen?.()) return;
+    closeCmdk();
+    $('#expert-drawer')?.classList.remove('open');
+    $('#skill-detail-modal')?.classList.remove('open');
+    $('#orch-provider-modal')?.classList.remove('open');
+  }
 });
 

@@ -323,6 +323,8 @@ const API = {
   promptPlayground: (payload) => API.j('/api/prompt/playground', { method: 'POST', body: JSON.stringify(payload) }),
   orchState: () => API.j('/api/orch/state'),
   orchLedger: () => API.j('/api/orch/ledger'),
+  orchHealth: () => API.j('/api/orch/health'),
+  orchHealthReset: (providerId = '') => API.j('/api/orch/health/reset', { method: 'POST', body: JSON.stringify({ providerId }) }),
   orchMasterSwitch: (enabled) => API.j('/api/orch/master-switch', { method: 'POST', body: JSON.stringify({ enabled: !!enabled }) }),
   orchProviderSave: (payload) => API.j('/api/orch/provider', { method: 'POST', body: JSON.stringify(payload) }),
   orchProviderToggle: (id, enabled) => API.j('/api/orch/provider/toggle', { method: 'POST', body: JSON.stringify({ id, enabled: !!enabled }) }),
@@ -401,17 +403,22 @@ function switchPerspective(name) {
 $$('.view-tab[data-perspective]').forEach(b => b.addEventListener('click', () => switchPerspective(b.dataset.perspective)));
 
 // 新手教程抽屉：? 按钮 / 关闭按钮 / 背板点击 切换显隐（抽屉为 position:fixed 独立层，不占顶栏）
+// 注意：本脚本位于 DOM 尾部抽屉节点之前，绑定须等 DOM 解析完成后再执行
 (() => {
-  const drawer = document.getElementById('guide-drawer');
-  const backdrop = document.getElementById('guide-drawer-backdrop');
-  const open = () => { if (drawer) drawer.style.display = 'block'; if (backdrop) backdrop.style.display = 'block'; };
-  const close = () => { if (drawer) drawer.style.display = 'none'; if (backdrop) backdrop.style.display = 'none'; };
-  document.getElementById('btn-guide-drawer')?.addEventListener('click', () => {
-    const visible = drawer && drawer.style.display === 'block';
-    if (visible) close(); else { open(); if (typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) window.checkSystemUpdate(false, { silent: true }); }
-  });
-  document.getElementById('btn-guide-drawer-close')?.addEventListener('click', close);
-  backdrop?.addEventListener('click', close);
+  const bind = () => {
+    const drawer = document.getElementById('guide-drawer');
+    const backdrop = document.getElementById('guide-drawer-backdrop');
+    const open = () => { if (drawer) drawer.style.display = 'block'; if (backdrop) backdrop.style.display = 'block'; };
+    const close = () => { if (drawer) drawer.style.display = 'none'; if (backdrop) backdrop.style.display = 'none'; };
+    document.getElementById('btn-guide-drawer')?.addEventListener('click', () => {
+      const visible = drawer && drawer.style.display === 'block';
+      if (visible) close(); else { open(); if (typeof window.checkSystemUpdate === 'function' && !window._sysUpdateCheckedOnce) window.checkSystemUpdate(false, { silent: true }); }
+    });
+    document.getElementById('btn-guide-drawer-close')?.addEventListener('click', close);
+    backdrop?.addEventListener('click', close);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
 })();
 
 async function refreshHealth() {
