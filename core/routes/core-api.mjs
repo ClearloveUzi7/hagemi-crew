@@ -160,6 +160,17 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         const r = bus.activatePreset(preset);
         { send(r.ok ? 200 : 400, r); return true; }
       }
+      // POST /api/rules/delete — 移除已注入规则/技能
+      if (path === '/api/rules/delete') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        if (!bus) { send(503, { error: 'bus not injected' }); return true; }
+        if (typeof bus.deleteRule !== 'function') { send(501, { ok: false, error: 'deleteRule not supported' }); return true; }
+        const body = await readBody(req);
+        const id = String(body?.id || '').trim();
+        if (!id) { send(400, { ok: false, error: 'id required' }); return true; }
+        const r = bus.deleteRule(id);
+        { send(r.ok ? 200 : 404, r); return true; }
+      }
       // GET/POST /api/rules — bus.getRules / bus.getActiveRules / bus.addRule
       if (path === '/api/rules') {
         if (!bus) { send(503, { error: 'bus not injected' }); return true; }

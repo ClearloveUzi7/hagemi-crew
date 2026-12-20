@@ -433,6 +433,62 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     return cleaned;
   }
 
+  // 本地已安装 SKILL.md 查找（项目 .agy/skills、全局 ~/.gemini/antigravity/skills、工作流）
+  function readLocalSkillMd(slugRaw, cwdRaw) {
+    const slug = sanitizeSkillSlug(slugRaw);
+    if (!slug) return null;
+    const targetCwd = cwdRaw ? resolve(cwdRaw) : resolve(spaDir);
+    const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
+    const candidates = [
+      join(targetCwd, '.agy', 'skills', slug, 'SKILL.md'),
+      join(homeDir, '.gemini', 'antigravity', 'skills', slug, 'SKILL.md'),
+      join(targetCwd, '.agent', 'workflows', `${slug}.md`),
+      join(homeDir, '.gemini', 'antigravity', 'global_workflows', `${slug}.md`),
+    ];
+    for (const f of candidates) {
+      try {
+        if (existsSync(f) && statSync(f).isFile()) {
+          const content = readFileSync(f, 'utf8');
+          if (content && content.trim()) return { content, path: f.replace(/\\/g, '/') };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  // 完整 SKILL.md 本地缓存（拉取成功后落盘，离线/限流时兜底）
+  const SKILL_MD_CACHE_DIR = join(DESC_CACHE_DIR, 'skill-md-cache');
+  function skillMdCachePath(slug) { return join(SKILL_MD_CACHE_DIR, `${sanitizeSkillSlug(slug)}.md`); }
+  function readCachedSkillMd(slug) {
+    try {
+      const p = skillMdCachePath(slug);
+      if (sanitizeSkillSlug(slug) && existsSync(p)) {
+        const content = readFileSync(p, 'utf8');
+        if (content && content.trim()) return content;
+      }
+    } catch {}
+    return null;
+  }
+  function writeCachedSkillMd(slug, md) {
+    try {
+      const p = skillMdCachePath(slug);
+      if (!sanitizeSkillSlug(slug) || !md) return;
+      mkdirSync(dirname(p), { recursive: true });
+      writeFileSync(p, md, 'utf8');
+    } catch {}
+  }
+  async function fetchTextWithTimeout(url, timeoutMs = 4500) {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), Math.max(300, timeoutMs));
+    try {
+      const resp = await fetch(url, { headers: { 'User-Agent': 'stitu-o-workbench/2.3' }, signal: ctrl.signal });
+      if (!resp.ok) return null;
+      const txt = await resp.text();
+      if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) return txt;
+      return null;
+    } catch { return null; } finally { clearTimeout(tm); }
+  }
+
   return async function handleSkillsRoutes(ctx) {
     const { req, res, path, url, send, readBody } = ctx;
     if (path !== '/api/projects' && !path.startsWith('/api/skills/')) {
@@ -964,7 +1020,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
         if (!slug) { send(400, { ok: false, error: 'skill slug required' }); return true; }
 
-        // 候选 SKILL.md 来源：SkillForge（skills.yangsir.net）优先；GitHub 仓库按 source 解析；最后兜底内置镜像
+        // 候选 SKILL.md 来源：本地已装（优先，秒返回）→ SkillForge / GitHub / jsDelivr（带超时）→ 本地缓存
         const normRepo = source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
         const repoPart = /^[\w.-]+\/[\w.-]+$/.test(normRepo) ? normRepo : '';
         const sfCandidateId = sfId || slug;
@@ -989,23 +1045,30 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             );
           }
         }
+        const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
+        const localHit = readLocalSkillMd(slug, targetCwd);
         let skillMd = null;
         let fetchedFrom = null;
-        for (const u of candidates) {
-          try {
-            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/2.2' } });
-            if (resp.ok) {
-              const txt = await resp.text();
-              if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) {
-                skillMd = txt;
-                fetchedFrom = u;
-                break;
-              }
-            }
-          } catch {}
+        let fromLocal = false;
+        if (localHit) {
+          skillMd = localHit.content;
+          fetchedFrom = localHit.path;
+          fromLocal = true;
         }
-
-        const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
+        if (!skillMd && rawSource !== 'local') {
+          const deadline = Date.now() + 10000;
+          for (const u of candidates) {
+            if (Date.now() >= deadline) break;
+            const txt = await fetchTextWithTimeout(u, Math.min(4500, Math.max(400, deadline - Date.now())));
+            if (txt) { skillMd = txt; fetchedFrom = u; break; }
+          }
+          if (skillMd) {
+            writeCachedSkillMd(slug, skillMd);
+          } else {
+            const cached = readCachedSkillMd(slug);
+            if (cached) { skillMd = cached; fetchedFrom = `cache:${skillMdCachePath(slug).replace(/\\/g, '/')}`; }
+          }
+        }
         const isWorkflow = body?.eco === 'workflows';
         const baseSkillDir = isWorkflow
           ? (scope === 'global'
@@ -1020,17 +1083,54 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           ? `npx skills add https://github.com/${repoPart} --skill ${slug}`
           : (isSkillForge ? `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfCandidateId)}` : `npx skills add ${source} --skill ${slug}`);
         if (body?.mode === 'session-inject') {
-          // 直接注入当前会话避坑/技能规则，无需写磁盘目录
-          if (bus && typeof bus.addRule === 'function') {
-            const snippet = skillMd ? skillMd.slice(0, 600) : `启用 Agent Skill [${slug}] (${sourceLabel})，遵循其标准工作流规范执行任务。`;
-            bus.addRule({
-              id: `skill-${slug}`,
-              scope: ['*'],
-              content: `[Skill:${slug}] ${snippet.replace(/\s+/g, ' ').trim()}`,
-              storage: 'project',
+          // 把真实 SKILL.md 正文（保留 Markdown 结构）写入项目规则库，并按 id 幂等覆盖
+          if (!skillMd) {
+            send(404, {
+              ok: false,
+              error: rawSource === 'local'
+                ? `未找到本地已安装的 SKILL.md：${slug}`
+                : `未能拉取 Skill [${slug}] 的 SKILL.md 正文，请检查网络或先安装到本地后重试`,
+              slug,
             });
+            return true;
           }
-          { send(200, { ok: true, mode: 'session-inject', slug, fetchedFrom, skillMd: skillMd || null }); return true; }
+          if (!bus || typeof bus.addRule !== 'function') {
+            send(501, { ok: false, error: '规则总线不可用，无法注入会话' });
+            return true;
+          }
+          const MAX_SKILL_RULE_CHARS = 8000;
+          const md = String(skillMd).replace(/\r\n/g, '\n').trim();
+          const truncated = md.length > MAX_SKILL_RULE_CHARS;
+          const bodyMd = truncated
+            ? `${md.slice(0, MAX_SKILL_RULE_CHARS)}\n\n…（SKILL.md 已截断，原文共 ${md.length} 字符；完整版请点「装入项目 / 全局」安装）`
+            : md;
+          const origin = fromLocal ? `local:${fetchedFrom}` : (fetchedFrom || sourceLabel);
+          const content = `[Skill:${slug}]（来源 ${origin}）\n${bodyMd}`;
+          const addRes = bus.addRule({
+            id: `skill-${slug}`,
+            scope: ['*'],
+            content,
+            storage: 'project',
+            workspaceId: typeof bus.getWorkspaceId === 'function' ? bus.getWorkspaceId() : undefined,
+          });
+          if (!addRes || addRes.ok === false) {
+            send(500, { ok: false, error: addRes?.error || '写入会话规则失败' });
+            return true;
+          }
+          { send(200, {
+            ok: true,
+            mode: 'session-inject',
+            slug,
+            fetchedFrom,
+            local: fromLocal,
+            chars: md.length,
+            ruleChars: content.length,
+            truncated,
+            ruleId: addRes.rule?.id || `skill-${slug}`,
+            updated: !!addRes.updated,
+            rule: addRes.rule || null,
+            skillMd: md,
+          }); return true; }
         }
 
         // 落盘安装 SKILL.md 或 .agent/workflows/<slug>.md
@@ -1124,6 +1224,15 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
         const scanDir = (dirPath, scope) => {
           const out = [];
+          // 提取 frontmatter 字段；兼容 [label](url) Markdown 链接写法，取括号内真实 URL
+          const fmVal = (md, key) => {
+            const m = String(md || '').match(new RegExp('^' + key + ':\\s*(.+)$', 'm'));
+            if (!m) return '';
+            let v = m[1].trim().replace(/^["']|["']$/g, '');
+            const lm = v.match(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/);
+            if (lm) v = lm[2] || lm[1];
+            return v.trim();
+          };
           try {
             if (!existsSync(dirPath)) return out;
             for (const ent of readdirSync(dirPath, { withFileTypes: true })) {
@@ -1140,7 +1249,18 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
                   if (dm) description = dm[1].replace(/^["']|["']$/g, '').trim();
                 } catch {}
               }
-              out.push({ slug, name, description, scope, path: join(dirPath, slug).replace(/\\/g, '/'), hasSkillMd: existsSync(skillFile), content: content.slice(0, 6000) });
+              const gh = fmVal(content, 'github');
+              const uu = fmVal(content, 'url');
+              const fid = fmVal(content, 'id');
+              out.push({
+                slug, name, description, scope,
+                path: join(dirPath, slug).replace(/\\/g, '/'),
+                hasSkillMd: existsSync(skillFile),
+                content: content.slice(0, 6000),
+                githubUrl: /^https?:\/\//i.test(gh) ? gh : '',
+                url: /^https?:\/\//i.test(uu) ? uu : '',
+                sfId: /^[\w.-]+$/.test(fid) ? fid : '',
+              });
             }
           } catch {}
           return out;
@@ -1170,18 +1290,39 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         rmSync(targetDir, { recursive: true, force: true });
         { send(200, { ok: true, slug, scope, removedPath: targetDir.replace(/\\/g, '/') }); return true; }
       }
-      // GET /api/skills/readme?source=...&slug=... — 拉取完整 SKILL.md 原文用于弹窗查看
+      // GET /api/skills/readme?source=...&slug=...&cwd=...&local=1 — 读取完整 SKILL.md 原文（本地已装优先 → 远端带超时 → 缓存兜底）
       if (path === '/api/skills/readme') {
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const sp = new URL('http://localhost' + url).searchParams;
-        const slug = (sp.get('slug') || '').trim();
+        const slug = sanitizeSkillSlug(sp.get('slug') || '');
         const source = (sp.get('source') || '').trim();
         const sfId = sanitizeSkillSlug(sp.get('sfId') || '');
+        const targetCwd = sp.get('cwd') ? resolve(sp.get('cwd')) : resolve(spaDir);
+        const wantLocal = sp.get('local') === '1' || source === 'local';
+        if (!slug && !sfId) { send(400, { ok: false, error: 'slug required' }); return true; }
+
+        // 1) 本地已安装（明确 local 时必需；其它来源也优先命中本地，秒开可用）
+        const localHit = readLocalSkillMd(slug, targetCwd);
+        if (localHit) {
+          send(200, { ok: true, content: localHit.content, local: true, url: localHit.path, chars: localHit.content.length });
+          return true;
+        }
+        if (wantLocal) { send(404, { ok: false, error: `未找到本地已安装的 SKILL.md：${slug || sfId}` }); return true; }
+
         const isSkillForge = source === 'skillforge' || (!source && !!sfId);
+        const tryRemote = async (u, timeoutMs) => {
+          const txt = await fetchTextWithTimeout(u, timeoutMs);
+          if (txt) writeCachedSkillMd(slug || sfId, txt);
+          return txt;
+        };
         if (isSkillForge || sfId) {
-          const id = sfId || sanitizeSkillSlug(slug);
+          const id = sfId || slug;
           const md = await fetchSkillForgeMarkdown(id);
-          if (md) { send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(id)}`, content: md }); return true; }
+          if (md) {
+            writeCachedSkillMd(id, md);
+            send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(id)}`, content: md, chars: md.length });
+            return true;
+          }
         }
         const normRepo = source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
         const repoPart = /^[\w.-]+\/[\w.-]+$/.test(normRepo) ? normRepo : '';
@@ -1201,22 +1342,27 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             `https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/skills/${slug}/SKILL.md`,
           );
         }
+        const deadline = Date.now() + 9000;
         for (const u of candidates) {
-          try {
-            const resp = await fetch(u, { headers: { 'User-Agent': 'stitu-o-workbench/2.2' } });
-            if (resp.ok) {
-              const txt = await resp.text();
-              if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) {
-                { send(200, { ok: true, url: u, content: txt }); return true; }
-              }
-            }
-          } catch {}
+          if (Date.now() >= deadline) break;
+          const txt = await tryRemote(u, Math.min(4200, Math.max(400, deadline - Date.now())));
+          if (txt) { send(200, { ok: true, url: u, content: txt, chars: txt.length }); return true; }
         }
         if (!isSkillForge && slug && !sfId) {
-          const md = await fetchSkillForgeMarkdown(sanitizeSkillSlug(slug));
-          if (md) { send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(slug)}`, content: md }); return true; }
+          const id = sanitizeSkillSlug(slug);
+          const md = await fetchSkillForgeMarkdown(id);
+          if (md) {
+            writeCachedSkillMd(id, md);
+            send(200, { ok: true, url: `${SKILLFORGE_BASE}/skill/${encodeURIComponent(slug)}`, content: md, chars: md.length });
+            return true;
+          }
         }
-        { send(404, { ok: false, error: '未找到公开 SKILL.md 文件' }); return true; }
+        const cached = readCachedSkillMd(slug || sfId);
+        if (cached) {
+          send(200, { ok: true, content: cached, local: true, url: `cache:${skillMdCachePath(slug || sfId).replace(/\\/g, '/')}`, chars: cached.length });
+          return true;
+        }
+        { send(404, { ok: false, error: '未找到公开 SKILL.md 文件（可先装入本地后离线查看）' }); return true; }
       }
       // POST /api/skills/import-custom — 导入自定义 GitHub/URL/本地 SKILL.md（支持仅收藏或直接装入项目/全局）
       if (path === '/api/skills/import-custom') {

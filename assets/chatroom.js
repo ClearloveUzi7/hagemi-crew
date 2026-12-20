@@ -2616,7 +2616,10 @@
       if (copyBtn) {
         const msg = state.messages.find(m => m.id === copyBtn.dataset.crCopy);
         if (msg?.content) {
-          try { await navigator.clipboard.writeText(msg.content); notify(t('copied')); } catch {}
+          try {
+            if (typeof copyWithToast === 'function') { await copyWithToast(msg.content, t('copied')); }
+            else { await navigator.clipboard.writeText(msg.content); notify(t('copied')); }
+          } catch {}
         }
         return;
       }

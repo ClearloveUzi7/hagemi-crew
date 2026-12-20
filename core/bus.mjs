@@ -134,20 +134,40 @@ export function createBus(options = {}) {
 
   // 规则持久化（ADR-005 双层存储：项目级 .agy/rules + 全局 ~/.gemini/stitu-o-studio/rules）
   const rulesFile = join(dataDir, '.agy', 'rules', 'rules.json');
+  function isStubSkillRule(r) {
+    return /启用 Agent Skill \[[^\]]+\] \([^)]*\)，遵循其标准工作流规范执行任务。?\s*$/.test(String(r?.content || ''));
+  }
   function loadRules() {
+    let changed = false;
     try {
       if (existsSync(rulesFile)) {
         const arr = JSON.parse(readFileSync(rulesFile, 'utf8'));
         if (Array.isArray(arr)) {
-          // 按 id 去重：内置规则已 push，磁盘里同 id 的跳过，防止重启翻倍
-          const seen = new Set(rules.map(r => r.id));
+          // 按 id 去重：同 id 保留真实正文（旧版占位句不覆盖真实内容），后写覆盖旧值
+          const byId = new Map();
           for (const r of arr) {
-            if (r.id && seen.has(r.id)) continue;
+            if (!r || typeof r !== 'object' || !r.id) { changed = true; continue; }
+            const prev = byId.get(r.id);
+            if (!prev) { byId.set(r.id, r); continue; }
+            changed = true;
+            if (isStubSkillRule(r) && !isStubSkillRule(prev)) continue;
+            byId.set(r.id, r);
+          }
+          const seen = new Set(rules.map(r => r.id));
+          for (const r of byId.values()) {
+            if (seen.has(r.id)) { changed = true; continue; }
+            const normalized = { ...r };
+            // 修复历史遗留：项目规则缺失 workspaceId 会被 getActiveRules 过滤掉
+            if (normalized.storage === 'project' && !normalized.workspaceId) {
+              normalized.workspaceId = workspaceId;
+              changed = true;
+            }
             seen.add(r.id);
-            rules.push(r);
+            rules.push(normalized);
           }
         }
       }
+      if (changed) persistRules();
     } catch (e) { log('RULE-LOAD-FAIL', e.message); }
   }
   function persistRules() {
@@ -256,22 +276,46 @@ export function createBus(options = {}) {
   // scope + createdAt + 双层存储 + basedOnPromptVersion + (workspaceId, expertId)
   // ============================================================
 
-  // 添加结构化规则
+  // 添加/更新结构化规则（同 id 覆盖，避免重复注入堆积）
   function addRule(rule) {
+    const storage = rule.storage || 'general';
     const fullRule = {
       id: rule.id || `rule-${Date.now()}-${rules.length}`,
-      scope: rule.scope || [],           // 匹配 *.tsx / windows-process 等
+      scope: Array.isArray(rule.scope) ? rule.scope : (rule.scope ? [rule.scope] : []), // 匹配 *.tsx / windows-process 等
       content: rule.content,
       createdAt: rule.createdAt || new Date().toISOString().slice(0, 10),
+      updatedAt: rule.updatedAt || new Date().toISOString(),
       basedOnPromptVersion: rule.basedOnPromptVersion || 'v6-2026-12-13',
-      storage: rule.storage || 'general',  // general | project
-      workspaceId: rule.workspaceId || null, // 项目规则按 (workspaceId, expertId) 存
+      storage, // general | project
+      workspaceId: rule.workspaceId || (storage === 'project' ? workspaceId : null), // 项目规则按 (workspaceId, expertId) 存
       expertId: rule.expertId || null,
     };
-    rules.push(fullRule);
+    const idx = rules.findIndex(r => r.id === fullRule.id);
+    let updated = false;
+    let savedRule = fullRule;
+    if (idx >= 0) {
+      const prev = rules[idx];
+      savedRule = { ...prev, ...fullRule, createdAt: prev.createdAt || fullRule.createdAt };
+      rules[idx] = savedRule;
+      updated = true;
+    } else {
+      rules.push(fullRule);
+    }
     persistRules();
-    log('RULE-ADD', `${fullRule.id} scope=${fullRule.scope.join(',')} storage=${fullRule.storage}`);
-    return { ok: true, rule: fullRule };
+    log('RULE-ADD', `${fullRule.id} scope=${fullRule.scope.join(',')} storage=${fullRule.storage}${updated ? ' upsert' : ''}`);
+    return { ok: true, rule: savedRule, updated };
+  }
+
+  // 删除规则（支持取消已注入的 Skill / 避坑规则）
+  function deleteRule(id) {
+    const key = String(id || '').trim();
+    if (!key) return { ok: false, error: 'rule id required' };
+    const idx = rules.findIndex(r => r.id === key);
+    if (idx < 0) return { ok: false, error: 'rule not found' };
+    const [removed] = rules.splice(idx, 1);
+    persistRules();
+    log('RULE-DEL', key);
+    return { ok: true, removed };
   }
 
   // 匹配当前任务上下文的规则（条件注入 + 创意点 5 场景预设裁规则）
@@ -283,7 +327,8 @@ export function createBus(options = {}) {
       if (activePreset.preset) {
         const preset = SCENE_PRESETS[activePreset.preset];
         if (preset && preset.ruleScopes) {
-          const intersect = r.scope.some(s => preset.ruleScopes.includes(s));
+          // scope 含 '*' 的通配规则（如注入的 Skill）不应被场景预设裁掉
+          const intersect = r.scope.includes('*') || r.scope.some(s => preset.ruleScopes.includes(s));
           if (!intersect) return false;
         }
       }
@@ -793,6 +838,8 @@ export function createBus(options = {}) {
     desensitizeContext,
     // 创意点 4
     addRule,
+    deleteRule,
+    getWorkspaceId: () => workspaceId,
     matchRules,
     getActiveRules,
     detectDrift,

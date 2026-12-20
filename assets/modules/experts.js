@@ -231,12 +231,10 @@ function renderExpertCards() {
         promptBody = parsed.prompt || parsed.text || txt;
       } catch {}
       const clipText = `请以哈基米【${nm}】(${slug}) 的身份与规范为我执行当前任务：\n\n${promptBody}`;
-      await copyToClipboard(clipText);
-      toast(`已复制哈基米【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
+      await copyWithToast(clipText, `已复制哈基米【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
     } catch (e) {
       const fallback = `召唤哈基米 @${slug}（${nm}）：请按照该领域哈基米的最佳实践协助我处理当前任务。`;
-      await copyToClipboard(fallback);
-      toast(`已复制快捷召唤语到剪贴板：@${slug}`);
+      await copyWithToast(fallback, `已复制快捷召唤语到剪贴板：@${slug}`);
     } finally {
       btn.disabled = false;
     }
@@ -245,14 +243,18 @@ function renderExpertCards() {
   $$('[data-exp-mount]').forEach(btn => btn.addEventListener('click', async () => {
     const slug = btn.dataset.expMount;
     const nm = btn.dataset.expNm;
-    await API.addRule({
-      id: `expert-mount-${slug}`,
-      scope: ['*'],
-      content: `[已挂载会话哈基米：${nm} (${slug})] 处理相关问题时优先遵循该哈基米的架构与审查标准。`,
-      storage: 'project',
-    });
-    loadRules();
-    toast(`已将哈基米【${nm}】挂载到「哈基米与规则 → 当前项目规则库」，后续派工自动注入！`);
+    try {
+      await API.addRule({
+        id: `expert-mount-${slug}`,
+        scope: ['*'],
+        content: `[已挂载会话哈基米：${nm} (${slug})] 处理相关问题时优先遵循该哈基米的架构与审查标准。`,
+        storage: 'project',
+      });
+      loadRules();
+      toast(`已将哈基米【${nm}】挂载到「哈基米与规则 → 当前项目规则库」，后续派工自动注入！`);
+    } catch (e) {
+      toast(`挂载失败：${e.message}`, 'err');
+    }
   }));
 
   const moreBtn = $('#btn-expert-load-more');
@@ -462,23 +464,30 @@ $('#btn-drawer-use-cockpit').addEventListener('click', () => {
 });
 $('#btn-drawer-summon-clip').addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
-  const r = await API.callTool('so_agency_summon_expert', { expert: DRAWER_EXPERT.slug });
-  const txt = extractText(r.result);
-  let promptBody = txt;
-  try { const parsed = JSON.parse(txt); promptBody = parsed.prompt || parsed.text || txt; } catch {}
-  await copyToClipboard(`请以哈基米【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的身份与规范执行任务：\n\n${promptBody}`);
-  toast(`已复制【${DRAWER_EXPERT.name}】完整召唤提示词到剪贴板，去对话框 Ctrl+V 粘贴即可！`);
+  try {
+    const r = await API.callTool('so_agency_summon_expert', { expert: DRAWER_EXPERT.slug });
+    const txt = extractText(r.result);
+    let promptBody = txt;
+    try { const parsed = JSON.parse(txt); promptBody = parsed.prompt || parsed.text || txt; } catch {}
+    await copyWithToast(`请以哈基米【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的身份与规范执行任务：\n\n${promptBody}`, `已复制【${DRAWER_EXPERT.name}】完整召唤提示词到剪贴板，去对话框 Ctrl+V 粘贴即可！`);
+  } catch (e) {
+    await copyWithToast(`召唤哈基米 @${DRAWER_EXPERT.slug}（${DRAWER_EXPERT.name}）：请按照该领域哈基米的最佳实践协助处理当前任务。`, `召唤接口暂不可用，已复制快捷召唤语：@${DRAWER_EXPERT.slug}`);
+  }
 });
 $('#btn-drawer-mount-session').addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
-  await API.addRule({
-    id: `expert-mount-${DRAWER_EXPERT.slug}`,
-    scope: ['*'],
-    content: `[已挂载会话哈基米：${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})] 处理相关问题时遵循该哈基米方法论。`,
-    storage: 'project',
-  });
-  loadRules();
-  toast(`已将【${DRAWER_EXPERT.name}】挂载到当前会话规则`);
+  try {
+    await API.addRule({
+      id: `expert-mount-${DRAWER_EXPERT.slug}`,
+      scope: ['*'],
+      content: `[已挂载会话哈基米：${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})] 处理相关问题时遵循该哈基米方法论。`,
+      storage: 'project',
+    });
+    loadRules();
+    toast(`已将【${DRAWER_EXPERT.name}】挂载到当前会话规则`);
+  } catch (e) {
+    toast(`挂载失败：${e.message}`, 'err');
+  }
 });
 $('#btn-drawer-to-prompt')?.addEventListener('click', () => {
   if (!DRAWER_EXPERT) return;

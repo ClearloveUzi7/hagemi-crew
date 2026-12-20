@@ -504,8 +504,7 @@ $('#btn-po-import-cockpit')?.addEventListener('click', () => {
 $('#btn-po-copy')?.addEventListener('click', async () => {
   const out = $('#po-output').value.trim();
   if (!out) return;
-  await copyToClipboard(out);
-  toast('已复制优化后的 Gemini / 反重力提示词到剪贴板！');
+  await copyWithToast(out, '已复制优化后的 Gemini / 反重力提示词到剪贴板！');
 });
 $('#btn-po-to-cockpit')?.addEventListener('click', () => {
   const out = $('#po-output').value.trim();
@@ -517,14 +516,18 @@ $('#btn-po-to-cockpit')?.addEventListener('click', () => {
 $('#btn-po-to-rule')?.addEventListener('click', async () => {
   const out = $('#po-output').value.trim();
   if (!out) return;
-  await API.addRule({
-    id: 'prompt-opt-' + Date.now().toString(36),
-    scope: ['*'],
-    content: `[优化提示词规范] ${out.replace(/\s+/g, ' ').slice(0, 260)}`,
-    storage: 'project',
-  });
-  loadRules();
-  toast('已将优化提示词核心约束沉淀到项目避坑规则库！');
+  try {
+    await API.addRule({
+      id: 'prompt-opt-' + Date.now().toString(36),
+      scope: ['*'],
+      content: `[优化提示词规范] ${out.replace(/\s+/g, ' ').slice(0, 260)}`,
+      storage: 'project',
+    });
+    loadRules();
+    toast('已将优化提示词核心约束沉淀到项目避坑规则库！');
+  } catch (e) {
+    toast('沉淀规则失败：' + e.message, 'err');
+  }
 });
 
 

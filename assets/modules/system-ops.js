@@ -253,18 +253,7 @@
     pill.title = '上下文进度 · 已用 ' + fmtTok(used) + ' / ' + fmtTok(limit) + ' 上限 · 点击复制 /compact 命令';
   }
   pill?.addEventListener('click', async () => {
-    let ok = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText('/compact'); ok = true; }
-    } catch (e) {}
-    if (!ok) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = '/compact'; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
-      } catch (e) {}
-    }
-    if (typeof toast === 'function') toast(ok ? '已复制 /compact 命令' : '复制失败，请手动执行 /compact');
+    await copyWithToast('/compact', '已复制 /compact 命令');
   });
 
   const fgT = q('#ac-fake-green-toggle');
@@ -532,7 +521,7 @@
       const lang = (typeof CUR_LANG !== 'undefined' ? CUR_LANG : 'zh');
       return [
         '【哈基米工程队 / HaGemi Crew 诊断信息】',
-        '- 版本：v2.3.2',
+        '- 版本：v2.3.3',
         `- 外观与语言：theme=${theme}, lang=${lang}`,
         `- 挂载模型：${modelsTxt} | 累计运行：${runsTxt} | 续跑状态：${acTxt}`,
         `- 平台 UA：${navigator.userAgent}`,
@@ -542,15 +531,10 @@
     }
     document.getElementById('brand-github-link')?.addEventListener('click', () => openExternalUrl('https://github.com/ClearloveUzi7/hagemi-crew'));
     document.getElementById('btn-feedback-copy')?.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(buildDiagText());
-        if (typeof toast === 'function') toast('已复制脱敏诊断信息到剪贴板！', 'ok');
-      } catch (e) {
-        if (typeof toast === 'function') toast('复制失败：' + e.message, 'err');
-      }
+      await copyWithToast(buildDiagText(), '已复制脱敏诊断信息到剪贴板！');
     });
     document.getElementById('btn-feedback-email')?.addEventListener('click', () => {
-      const subj = encodeURIComponent('[HaGemi Crew v2.3.2] 问题反馈 / 功能建议');
+      const subj = encodeURIComponent('[HaGemi Crew v2.3.3] 问题反馈 / 功能建议');
       const body = encodeURIComponent(buildDiagText());
       openExternalUrl(`mailto:adversity_e@proton.me?subject=${subj}&body=${body}`);
     });

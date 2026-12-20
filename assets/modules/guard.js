@@ -541,14 +541,34 @@ async function loadRules() {
     $('#rules-count').textContent = activePreset
       ? `生效 ${activeCount} / 总计 ${count}（当前模式已裁 ${cutCount} 条）`
       : `共 ${count ?? list.length} 条`;
-    $('#rules-list').innerHTML = list.map(r => `
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+    $('#rules-list').innerHTML = list.map(r => {
+      const id = String(r.id || 'rule');
+      const canDelete = id.startsWith('skill-') || r.storage === 'project';
+      return `
       <div style="padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:8px">
-        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
-          <span class="tag ice">${esc(r.id || 'rule')}</span>
-          <span class="dim">${esc(r.storage || 'general')} · ${esc((r.scope || []).join(', '))}</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+          <span class="tag ice">${esc(id)}</span>
+          <span style="display:flex;align-items:center;gap:8px">
+            <span class="dim">${esc(r.storage || 'general')} · ${esc((r.scope || []).join(', '))}</span>
+            ${canDelete ? `<button class="btn ghost" style="padding:1px 7px;font-size:10.5px;color:var(--err,#f87171)" data-del-rule="${esc(id)}" title="${isEn ? 'Remove this rule' : '移除此规则'}">${isEn ? 'Remove' : '移除'}</button>` : ''}
+          </span>
         </div>
-        <div style="font-size:12.5px">${esc(r.content || '')}</div>
-      </div>`).join('') || '<div class="muted">当前模式下无匹配规则</div>';
+        <div style="font-size:12.5px;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto">${esc(r.content || '')}</div>
+      </div>`;
+    }).join('') || '<div class="muted">当前模式下无匹配规则</div>';
+    $('#rules-list').querySelectorAll('[data-del-rule]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = btn.dataset.delRule;
+      btn.disabled = true;
+      try {
+        await API.deleteRule(id);
+        toast(isEn ? `Removed rule ${id}` : `已移除规则 ${id}`);
+        loadRules();
+      } catch (e) {
+        toast((isEn ? 'Remove failed: ' : '移除规则失败: ') + (e.message || e), 'err');
+        btn.disabled = false;
+      }
+    }));
   } catch (e) {
     $('#rules-list').innerHTML = `<div class="tag err">${esc(e.message)}</div>`;
   }

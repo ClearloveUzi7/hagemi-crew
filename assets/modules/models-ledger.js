@@ -1381,8 +1381,7 @@ $('#btn-flow-swarm')?.addEventListener('click', async () => {
 【阶段 2 · 外派编码】由执行 worker 调用 so_worker_execute（provider=${prov}, model=${mod}, allowedPaths=[${allowed}], verifyCommand="${verify}"）落地代码改动。
 【阶段 3 · 交叉审计与沉淀】召唤哈基米 ${expert}（so_agency_summon_expert）做独立交叉复核；收尾时在「省流账本」核对本次省流，并将关键踩坑写入 .agy/rules/rules.json。`;
   if ($('#flow-dispatch-out')) $('#flow-dispatch-out').textContent = tpl;
-  try { await navigator.clipboard.writeText(tpl); toast('已生成三段式 /swarm 编排指令并复制到剪贴板'); }
-  catch { toast('已生成三段式 /swarm 编排指令（见下方输出框）'); }
+  await copyWithToast(tpl, '已生成三段式 /swarm 编排指令并复制到剪贴板');
 });
 $('#btn-flow-distill-rule')?.addEventListener('click', async () => {
   const task = ($('#flow-task')?.value || '').trim();

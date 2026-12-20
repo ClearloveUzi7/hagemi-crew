@@ -281,22 +281,48 @@ function dispatchAction(type, payload = {}) {
   persistStituStore();
 }
 
-async function copyToClipboard(text) {
+// 同步发起剪贴板写入（必须在点击手势同步栈内调用，不能先 await 网络请求）；返回 Promise<boolean>
+function copyToClipboard(text) {
+  const value = String(text ?? '');
+  let syncOk = false;
+  try {
+    const active = document.activeElement;
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    syncOk = document.execCommand('copy');
+    ta.remove();
+    if (active && typeof active.focus === 'function') active.focus();
+  } catch {}
+  if (syncOk) return Promise.resolve(true);
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
+      return navigator.clipboard.writeText(value).then(() => true, () => false);
     }
   } catch {}
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  const ok = document.execCommand('copy');
-  ta.remove();
-  return ok;
+  return Promise.resolve(false);
+}
+
+// 全站统一复制入口：强制校验复制结果；被浏览器拦截/失焦时弹窗兜底手动复制，绝不假报成功
+async function copyWithToast(text, okMsg) {
+  const s = String(text ?? '');
+  const tt = (k) => (typeof t === 'function' ? t(k) : k);
+  const ok = await copyToClipboard(s);
+  if (ok) {
+    if (typeof toast === 'function') toast(okMsg || tt('已复制'));
+    return true;
+  }
+  try { window.prompt(tt('剪贴板写入受限，请手动 Ctrl+C 复制：'), s.slice(0, 4000)); } catch {}
+  if (typeof toast === 'function') toast(tt('自动复制被浏览器拦截，请在弹窗中手动复制'), 'err');
+  return false;
 }
 
 function extractText(result) {
@@ -322,6 +348,7 @@ const API = {
   preset: (preset) => API.j('/api/preset', { method: 'POST', body: JSON.stringify({ preset }) }),
   rules: () => API.j('/api/rules'),
   addRule: (rule) => API.j('/api/rules', { method: 'POST', body: JSON.stringify(rule) }),
+  deleteRule: (id) => API.j('/api/rules/delete', { method: 'POST', body: JSON.stringify({ id }) }),
   fuseCheck: (payload) => API.j('/api/fuse-check', { method: 'POST', body: JSON.stringify(payload) }),
   acState: () => API.j('/api/autocontinue/state'),
   acToggle: () => API.j('/api/autocontinue/toggle', { method: 'POST', body: '{}' }),
@@ -339,7 +366,7 @@ const API = {
   skillsUninstall: (payload) => API.j('/api/skills/uninstall', { method: 'POST', body: JSON.stringify(payload) }),
   skillsInstalled: (cwd) => API.j(`/api/skills/installed?cwd=${encodeURIComponent(cwd || '')}`),
   skillsStars: (repos) => API.j(`/api/skills/stars?repos=${encodeURIComponent((repos || []).join(','))}`),
-  skillsReadme: (source, slug, sfId = '') => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}`),
+  skillsReadme: (source, slug, sfId = '', cwd = '', local = false) => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${cwd ? `&cwd=${encodeURIComponent(cwd)}` : ''}${local ? '&local=1' : ''}`),
   skillsImportCustom: (payload) => API.j('/api/skills/import-custom', { method: 'POST', body: JSON.stringify(payload) }),
   projectsList: () => API.j('/api/projects'),
   translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }) }),

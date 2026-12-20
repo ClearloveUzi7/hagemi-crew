@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { OrchestratorStore } from "../lib/store.mjs";
 import { readUncollectedRuns } from "../lib/background-runs.mjs";
 import { isExternalModel } from "../lib/external-model-guard.mjs";
@@ -11,6 +12,90 @@ const DATA_DIR = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR
   ? path.resolve(process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR)
   : path.join(process.env.USERPROFILE || os.homedir(), ".gemini", "external-orchestrator");
 const DEDUP_FILE = path.join(DATA_DIR, "reinforce-dedup.json");
+const STUDIO_INJECT_STATE_FILE = path.join(DATA_DIR, "studio-rules-inject.json");
+const STUDIO_DATA_DIR = process.env.STITUO_DATA_DIR
+  ? path.resolve(process.env.STITUO_DATA_DIR)
+  : path.join(process.env.USERPROFILE || os.homedir(), ".gemini", "stitu-o-studio");
+const STUDIO_RULES_FILE = path.join(STUDIO_DATA_DIR, ".agy", "rules", "rules.json");
+
+/**
+ * 读取工作台「注入会话」写入的 Skill / 项目规则（.agy/rules/rules.json）。
+ * 与外接调度总开关解耦：只要用户显式注入了技能，主会话每一轮都应收到约束。
+ */
+function readInjectedStudioRules() {
+  try {
+    if (!fs.existsSync(STUDIO_RULES_FILE)) return [];
+    const arr = JSON.parse(fs.readFileSync(STUDIO_RULES_FILE, "utf8"));
+    if (!Array.isArray(arr)) return [];
+    const isStub = (c) => /启用 Agent Skill \[[^\]]+\] \([^)]*\)，遵循其标准工作流规范执行任务。?\s*$/.test(String(c || ""));
+    const byId = new Map();
+    for (const r of arr) {
+      if (!r || !r.id || !r.content) continue;
+      const id = String(r.id);
+      const isSkill = id.startsWith("skill-");
+      if (!isSkill && r.storage !== "project") continue;
+      const prev = byId.get(id);
+      if (!prev) { byId.set(id, r); continue; }
+      if (isStub(prev.content) && !isStub(r.content)) byId.set(id, r);
+      else if (!isStub(prev.content) && isStub(r.content)) continue;
+      else byId.set(id, r);
+    }
+    const ts = (r) => {
+      const n = Date.parse(r.updatedAt || r.createdAt || "");
+      return Number.isFinite(n) ? n : 0;
+    };
+    return [...byId.values()].sort((a, b) => ts(b) - ts(a));
+  } catch {
+    return [];
+  }
+}
+
+function studioRulesSignature(rules) {
+  const h = crypto.createHash("sha1");
+  for (const r of rules) {
+    h.update(String(r.id || ""));
+    h.update("\0");
+    h.update(String(r.updatedAt || r.createdAt || ""));
+    h.update("\0");
+    h.update(String(r.content || ""));
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+
+/**
+ * 同一会话同一份规则只注入一次（规则变更后自动重新注入），避免每个步骤重复灌入大段上下文。
+ */
+function shouldInjectStudioRules(input, rules) {
+  const cid = String(input?.conversationId || input?.conversation_id || "").trim();
+  if (!cid || !rules.length) return true;
+  const sig = studioRulesSignature(rules);
+  try {
+    let state = {};
+    if (fs.existsSync(STUDIO_INJECT_STATE_FILE)) {
+      state = JSON.parse(fs.readFileSync(STUDIO_INJECT_STATE_FILE, "utf8")) || {};
+    }
+    if (state[cid] && state[cid].sig === sig) return false;
+    const now = Date.now();
+    state[cid] = { sig, ts: now };
+    for (const k of Object.keys(state)) {
+      if (now - (state[k]?.ts || 0) > 7 * 86400000) delete state[k];
+    }
+    const keys = Object.keys(state);
+    if (keys.length > 200) {
+      keys.sort((a, b) => (state[a]?.ts || 0) - (state[b]?.ts || 0))
+        .slice(0, keys.length - 200)
+        .forEach((k) => delete state[k]);
+    }
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${STUDIO_INJECT_STATE_FILE}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(state), "utf8");
+    fs.renameSync(tmp, STUDIO_INJECT_STATE_FILE);
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -103,6 +188,34 @@ async function main() {
     const injectSteps = [];
     const inject = (systemMessage) => injectSteps.push({ systemMessage: { systemMessage } });
     const emit = () => process.stdout.write(JSON.stringify(injectSteps.length ? { injectSteps } : {}) + "\n");
+
+    // 0. 注入会话规则：工作台「注入会话」写入的 Skill / 项目规则，不受外接调度开关限制
+    //    最新更新的规则排在最前，保证刚注入的 Skill 不会被旧规则挤出上下文预算；同会话同规则只注入一次。
+    const injectedRules = readInjectedStudioRules();
+    if (injectedRules.length && shouldInjectStudioRules(input, injectedRules)) {
+      const MAX_PER_RULE = 8000;
+      const MAX_TOTAL = 12000;
+      const MAX_SECTIONS = 8;
+      const sections = [];
+      let used = 0;
+      for (const r of injectedRules) {
+        if (sections.length >= MAX_SECTIONS) break;
+        const rawBody = String(r.content || "").trim();
+        const body = rawBody.length > MAX_PER_RULE ? rawBody.slice(0, MAX_PER_RULE) + "\n…（已截断）" : rawBody;
+        let sec = `### ${r.id}\n${body}`;
+        if (sections.length && used + sec.length + 2 > MAX_TOTAL) continue;
+        if (!sections.length && sec.length > MAX_TOTAL) sec = sec.slice(0, MAX_TOTAL) + "\n…（已截断）";
+        sections.push(sec);
+        used += sec.length + 2;
+      }
+      const title = sections.length < injectedRules.length
+        ? `[哈基米 · 已注入会话规则（已载入 ${sections.length}/${injectedRules.length} 条）]`
+        : `[哈基米 · 已注入会话规则（${sections.length} 条）]`;
+      inject(
+        `${title}\n` +
+        `以下规则由工作台「注入会话」写入 .agy/rules/rules.json，请在本会话后续工作中持续遵循：\n\n${sections.join("\n\n")}`
+      );
+    }
 
     // 1. 调度总开关休眠时直接静默退出
     if (cfg.worker?.enabled === false) {

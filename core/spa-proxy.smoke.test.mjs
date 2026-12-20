@@ -12,6 +12,7 @@ import { createSpaProxy } from "./spa-proxy.mjs";
 // 隔离数据目录：禁止冒烟测试读取或改写真实用户 ~/.gemini 下的协奏台/健康分/探活缓存
 const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "spa-proxy-smoke-"));
 process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR = path.join(TEST_TMP_DIR, "external-orchestrator");
+process.env.STITUO_DATA_DIR = path.join(TEST_TMP_DIR, "stitu-o-studio");
 process.env.STITUO_PROVIDER_HEALTH_PATH = path.join(TEST_TMP_DIR, "provider-health.json");
 process.env.STITUO_MODEL_PROBE_CACHE_PATH = path.join(TEST_TMP_DIR, "model-probe-cache.json");
 process.on("exit", () => { try { fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true }); } catch {} });

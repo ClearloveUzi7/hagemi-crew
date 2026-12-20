@@ -14,7 +14,7 @@ function runHook(dataDir, payload) {
   const r = spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify(payload),
     encoding: "utf8",
-    env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir }
+    env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir, STITUO_DATA_DIR: path.join(dataDir, "studio-empty") }
   });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim() || "{}");

@@ -103,6 +103,68 @@ function toggleFavSkill(skillObj) {
   return added;
 }
 
+function skillWakeText(slug, source) {
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  if (isEn) return source ? `Use skill @${slug} (source ${source}) to help with the current task.` : `Use skill @${slug} to help with the current task.`;
+  return source ? `使用技能 @${slug}（来源 ${source}）协助执行当前任务。` : `使用技能 @${slug} 协助执行当前任务。`;
+}
+
+// 统一「注入会话」入口：须在点击事件同步栈内调用（内部先同步写剪贴板，再等后端）
+async function injectSkillToSession(opts = {}) {
+  const { slug, source = '', sfId = '', cwd = '', eco = '', local = false, button = null, toastSuccess = true } = opts;
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  const displaySource = local ? '' : source;
+  const clipPromise = copyToClipboard(skillWakeText(slug, displaySource));
+  const oldLabel = button ? button.textContent : '';
+  if (button) {
+    button.disabled = true;
+    button.textContent = isEn ? 'Injecting…' : '注入中…';
+  }
+  try {
+    const payload = {
+      slug,
+      source: local ? 'local' : source,
+      sfId,
+      scope: 'project',
+      mode: 'session-inject',
+      cwd: cwd || ($('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools'),
+    };
+    if (eco) payload.eco = eco;
+    const res = await API.skillsInstall(payload);
+    const copied = await clipPromise;
+    const len = Number(res?.chars || (res?.skillMd ? String(res.skillMd).length : 0)) || 0;
+    const ruleId = res?.ruleId || ('skill-' + slug);
+    if (toastSuccess) {
+      if (isEn) {
+        toast(copied
+          ? `Injected rule ${ruleId} (${len} chars) & copied @${slug}`
+          : `Injected rule ${ruleId} (${len} chars), but clipboard copy failed — please type @${slug} manually`,
+          copied ? undefined : 'err');
+      } else {
+        toast(copied
+          ? `已注入规则 ${ruleId}（${len} 字符），并复制唤醒词 @${slug} 到剪贴板`
+          : `已注入规则 ${ruleId}（${len} 字符），但剪贴板写入失败，请手动输入 @${slug}`,
+          copied ? undefined : 'err');
+      }
+    }
+    if (typeof loadRules === 'function') loadRules();
+    return { ok: true, copied, len, ruleId, res };
+  } catch (e) {
+    const copied = await clipPromise;
+    if (isEn) {
+      toast(`Inject session failed: ${e.message || e}${copied ? ' (wake prompt copied to clipboard)' : ''}`, 'err');
+    } else {
+      toast(`注入会话失败：${e.message || e}${copied ? '（唤醒词已复制到剪贴板）' : ''}`, 'err');
+    }
+    return { ok: false, copied, error: e };
+  } finally {
+    if (button) {
+      button.disabled = false;
+      if (oldLabel) button.textContent = oldLabel;
+    }
+  }
+}
+
 let INSTALLED_SKILL_MAP = { global: new Set(), project: new Set(), globalList: [], projectList: [] };
 async function scanInstalledSkills() {
   const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
@@ -144,14 +206,11 @@ async function scanInstalledSkills() {
       box.querySelectorAll('[data-inst-view]').forEach(btn => btn.addEventListener('click', () => {
         const [sc, sl] = btn.dataset.instView.split(':');
         const hit = (sc === 'global' ? gl : pj).find(x => x.slug === sl);
-        if (hit) openSkillModal({ id: hit.slug, slug: hit.slug, name: hit.name, source: hit.path, description: hit.description, _localContent: hit.content });
+        if (hit) openSkillModal({ id: hit.slug, slug: hit.slug, name: hit.name, source: hit.path, description: hit.description, _localContent: hit.content, _isLocal: true, githubUrl: hit.githubUrl || '', url: hit.url || '', sfId: hit.sfId || '' });
       }));
-      box.querySelectorAll('[data-inst-session]').forEach(btn => btn.addEventListener('click', async () => {
+      box.querySelectorAll('[data-inst-session]').forEach(btn => btn.addEventListener('click', () => {
         const sl = btn.dataset.instSession;
-        await API.skillsInstall({ slug: sl, source: 'local', mode: 'session-inject', cwd });
-        await copyToClipboard(`使用技能 @${sl} 协助执行当前任务。`);
-        toast(`已注入会话规则并复制 @${sl}`);
-        loadRules();
+        injectSkillToSession({ slug: sl, local: true, cwd, button: btn });
       }));
       box.querySelectorAll('[data-inst-uninst]').forEach(btn => btn.addEventListener('click', async () => {
         const [sc, sl] = btn.dataset.instUninst.split(':');
@@ -210,20 +269,37 @@ function formatCompactNum(n) {
 }
 
 let MODAL_SKILL = null;
+// 从 SKILL.md 原文提取 frontmatter 字段；兼容 [label](url) Markdown 链接写法
+function fmFieldFromMd(md, key) {
+  const m = String(md || '').match(new RegExp('^' + key + ':\\s*(.+)$', 'm'));
+  if (!m) return '';
+  let v = m[1].trim().replace(/^["']|["']$/g, '');
+  const lm = v.match(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/);
+  if (lm) v = lm[2] || lm[1];
+  return v.trim();
+}
 function skillRepoUrl(s) {
   if (!s) return '';
   if (/^https?:\/\//i.test(s.githubUrl || '')) return s.githubUrl;
   if (/^[\w.-]+\/[\w.-]+$/.test(s.source || '')) return `https://github.com/${s.source}`;
   if (s.sfId || s.source === 'skillforge') return `https://skills.yangsir.net/skill/${encodeURIComponent(s.sfId || s.slug || s.id || '')}`;
   if (/^https?:\/\//i.test(s.url || '')) return s.url;
+  // 本地已安装 Skill 兜底：从 SKILL.md frontmatter 提取 github / url / id
+  const md = s._localContent || s._fullContent || s.content || '';
+  if (md) {
+    const gh = fmFieldFromMd(md, 'github');
+    if (/^https?:\/\//i.test(gh)) return gh;
+    const uu = fmFieldFromMd(md, 'url');
+    if (/^https?:\/\//i.test(uu)) return uu;
+    const fid = fmFieldFromMd(md, 'id');
+    if (/^[\w.-]+$/.test(fid)) return `https://skills.yangsir.net/skill/${encodeURIComponent(fid)}`;
+  }
   return '';
 }
 async function copySkillRepoUrlValue(url) {
-  if (!url) { toast('该 Skill 暂无公开项目地址', 'err'); return; }
-  try {
-    await copyToClipboard(url);
-    toast('已复制项目地址：' + url);
-  } catch (e) { toast('复制失败：' + (e?.message || e), 'err'); }
+  const tt = (k) => (typeof t === 'function' ? t(k) : k);
+  if (!url) { toast(tt('该 Skill 暂无公开项目地址'), 'err'); return; }
+  await copyWithToast(url, tt('已复制项目地址：') + url);
 }
 function renderSafeMarkdown(md) {
   const raw = String(md || '').replace(/\r\n?/g, '\n');
@@ -543,7 +619,17 @@ function openSkillModal(s) {
       }).catch(() => {});
     }
   }
-  $('#sm-md-raw').textContent = s._localContent || '// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文';
+  const localMd = s._localContent || '';
+  $('#sm-md-raw').textContent = localMd || '// 点击右上角「加载完整 SKILL.md」拉取完整技能规范原文';
+  const mdMeta = $('#sm-md-meta');
+  if (mdMeta) mdMeta.textContent = localMd ? `本地已安装 · ${localMd.length} 字符` : '';
+  const mdBtnReset = $('#sm-btn-load-md');
+  if (mdBtnReset) {
+    mdBtnReset._loadReqToken = (mdBtnReset._loadReqToken || 0) + 1;
+    mdBtnReset._loadToken = (mdBtnReset._loadToken || 0) + 1;
+    mdBtnReset.disabled = false;
+    mdBtnReset.textContent = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Load Full SKILL.md' : '加载完整 SKILL.md';
+  }
   MODAL_README = { slug: s.slug || s.id || '', raw: '', translated: '', showingTranslated: false, htmlUrl: '', loading: true, source: '', error: '', translating: false };
   renderModalReadme();
   loadModalReadme(s, false);
@@ -590,10 +676,15 @@ function renderCustomAndFavSkills() {
     const s = FAV_SKILLS_LIST[Number(b.dataset.fidx)];
     if (!s) return;
     const act = b.dataset.favAct;
+    const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+    if (act === 'session') {
+      await injectSkillToSession({ slug: s.slug, source: s.source, sfId: s.sfId || '', cwd, local: s.source === 'local', button: b });
+      return;
+    }
     b.disabled = true;
     try {
-      const r = await API.skillsInstall({ slug: s.slug, source: s.source, sfId: s.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
-      toast(act === 'session' ? `已注入 @${s.slug}` : `已安装至 ${r.installedPath}`);
+      const r = await API.skillsInstall({ slug: s.slug, source: s.source, sfId: s.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: 'install', cwd });
+      toast(`已安装至 ${r.installedPath}`);
       await scanInstalledSkills();
     } catch (e) { toast('操作失败: ' + e.message, 'err'); }
     finally { b.disabled = false; }
@@ -798,6 +889,10 @@ function renderSkillCards() {
     const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
     const sfId = item?.sfId || '';
     const cwd = $('#skill-target-cwd').value.trim() || 'E:/AGY-Office/AGY-Tools';
+    if (act === 'session') {
+      await injectSkillToSession({ slug, source, sfId, cwd, eco: CUR_SKILL_ECO, button: btn });
+      return;
+    }
     btn.disabled = true;
     try {
       if (act === 'uninstall-project' || act === 'uninstall-global') {
@@ -814,19 +909,12 @@ function renderSkillCards() {
         sfId,
         eco: CUR_SKILL_ECO,
         scope: act === 'global' ? 'global' : 'project',
-        mode: act === 'session' ? 'session-inject' : 'install',
+        mode: 'install',
         cwd,
       });
-      if (act === 'session') {
-        const clipCmd = `使用技能 @${slug}（来源 ${source}）协助执行当前任务。`;
-        await copyToClipboard(clipCmd);
-        toast(`已注入当前会话规则，并复制唤醒指令 @${slug} 到剪贴板！`);
-        loadRules();
-      } else {
-        toast(`Skill [${slug}] 已安装至：${res.installedPath}`);
-        await scanInstalledSkills();
-        renderSkillCards();
-      }
+      toast(`Skill [${slug}] 已安装至：${res.installedPath}`);
+      await scanInstalledSkills();
+      renderSkillCards();
     } catch (e) {
       toast('Skill 操作失败: ' + e.message, 'err');
     } finally {
@@ -840,15 +928,19 @@ function renderSkillCards() {
     const source = btn.dataset.ssrc;
     const desc = btn.dataset.sdesc || '';
     const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
-    try {
-      await API.skillsInstall({ slug, source, sfId: item?.sfId || '', mode: 'session-inject' });
-      loadRules();
-    } catch {}
+    const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+    const injectRes = await injectSkillToSession({ slug, source, sfId: item?.sfId || '', cwd, eco: CUR_SKILL_ECO, toastSuccess: false });
     const curTask = $('#flow-task').value.trim();
     const skillPrefix = `[挂载技能规范: @${slug} (${source})] ${desc}\n`;
     $('#flow-task').value = curTask ? `${skillPrefix}\n当前任务：${curTask}` : `${skillPrefix}\n请按该技能标准工作流执行任务：`;
     switchPerspective('cockpit');
-    toast(`已将 Skill [${slug}] 挂载并带入执行控制台 Step 01！`);
+    if (injectRes?.ok) {
+      toast(injectRes.copied
+        ? `已将 Skill [${slug}] 挂载到执行控制台 Step 01，已注入会话并复制唤醒词`
+        : `已将 Skill [${slug}] 挂载到执行控制台 Step 01，已注入会话（剪贴板不可用）`);
+    } else {
+      toast(`已将 Skill [${slug}] 带入执行控制台，但会话注入失败：${injectRes?.error?.message || injectRes?.error || '未知错误'}`, 'err');
+    }
   }));
 
   // 六维互相赋能：Skill 市场 -> 提示词优化二次编译
@@ -1104,17 +1196,56 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
   });
   $('#sm-btn-load-md')?.addEventListener('click', async () => {
     if (!MODAL_SKILL) return;
-    if (MODAL_SKILL._localContent) { $('#sm-md-raw').textContent = MODAL_SKILL._localContent; return; }
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
     const btn = $('#sm-btn-load-md');
-    btn.disabled = true; btn.textContent = '拉取中…';
+    const pre = $('#sm-md-raw');
+    const meta = $('#sm-md-meta');
+    if (!btn || !pre) return;
+    const targetSkill = MODAL_SKILL;
+    const reqToken = (btn._loadReqToken = (btn._loadReqToken || 0) + 1);
+    const showLoaded = (content, originLabel) => {
+      pre.textContent = content;
+      pre.scrollTop = 0;
+      const len = content.length;
+      if (meta) meta.textContent = `${originLabel ? originLabel + ' · ' : ''}${len} ${isEn ? 'chars' : '字符'}`;
+      const token = (btn._loadToken = (btn._loadToken || 0) + 1);
+      btn.textContent = isEn ? 'Loaded ✓' : '已加载 ✓';
+      toast(isEn ? `Loaded full SKILL.md (${len} chars)` : `已加载完整 SKILL.md（${len} 字符）`);
+      setTimeout(() => { if (btn._loadToken === token && btn.textContent.includes('✓')) btn.textContent = isEn ? 'Load Full SKILL.md' : '加载完整 SKILL.md'; }, 1600);
+    };
+    if (MODAL_SKILL._localContent) { showLoaded(MODAL_SKILL._localContent, isEn ? 'Local installed' : '本地已安装'); return; }
+    if (MODAL_SKILL._fullContent) { showLoaded(MODAL_SKILL._fullContent, isEn ? 'Loaded' : '已缓存'); return; }
+    const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+    btn.disabled = true;
+    btn.textContent = isEn ? 'Loading…' : '拉取中…';
+    if (meta) meta.textContent = isEn ? 'Fetching…' : '正在拉取…';
+    const stale = () => MODAL_SKILL !== targetSkill || btn._loadReqToken !== reqToken;
     try {
-      const r = await API.skillsReadme(MODAL_SKILL.source, MODAL_SKILL.slug, MODAL_SKILL.sfId || '');
-      $('#sm-md-raw').textContent = r.content || '// 未找到 SKILL.md 内容';
-    } catch (e) { $('#sm-md-raw').textContent = '// 拉取失败：' + e.message; }
-    finally { btn.disabled = false; btn.textContent = '加载完整 SKILL.md'; }
+      const r = await API.skillsReadme(targetSkill.source, targetSkill.slug, targetSkill.sfId || '', cwd, !!targetSkill._isLocal);
+      if (stale()) return;
+      const content = String(r.content || '');
+      if (!content.trim()) throw new Error(isEn ? 'Empty SKILL.md content' : '返回内容为空');
+      MODAL_SKILL._fullContent = content;
+      btn.disabled = false;
+      showLoaded(content, r.local ? (isEn ? 'Local' : '本地') : (isEn ? 'Remote' : '远端'));
+    } catch (e) {
+      if (stale()) return;
+      const msg = String(e.message || e);
+      pre.textContent = `// ${isEn ? 'Failed to load SKILL.md: ' : '拉取失败：'}${msg}`;
+      pre.scrollTop = 0;
+      if (meta) meta.textContent = isEn ? 'Failed' : '失败';
+      btn.textContent = isEn ? 'Retry' : '重试';
+      toast((isEn ? 'Failed to load SKILL.md: ' : '加载 SKILL.md 失败：') + msg, 'err');
+    } finally {
+      if (!stale()) {
+        btn.disabled = false;
+        if (btn.textContent.includes('…')) btn.textContent = isEn ? 'Load Full SKILL.md' : '加载完整 SKILL.md';
+      }
+    }
   });
   const modalAction = async (act) => {
     if (!MODAL_SKILL) return;
+    const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
     const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
     const desc = SKILL_CN_TRANS[MODAL_SKILL.slug] || MODAL_SKILL.description || '';
     if (act === 'cockpit') {
@@ -1133,25 +1264,39 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
       toast(`已将 [${MODAL_SKILL.slug}] 送入提示词优化`);
       return;
     }
-    if (act === 'uninstall-project' || act === 'uninstall-global') {
-      const sc = act === 'uninstall-global' ? 'global' : 'project';
-      await API.skillsUninstall({ slug: MODAL_SKILL.slug, scope: sc, cwd });
-      toast(`已卸载 [${MODAL_SKILL.slug}]`);
-      await scanInstalledSkills();
-      openSkillModal(MODAL_SKILL);
-      if (LAST_SKILLS_LIST.length) renderSkillCards();
+    if (act === 'session') {
+      await injectSkillToSession({
+        slug: MODAL_SKILL.slug,
+        source: MODAL_SKILL.source,
+        sfId: MODAL_SKILL.sfId || '',
+        cwd,
+        local: !!MODAL_SKILL._isLocal,
+        button: $('#sm-btn-session'),
+      });
       return;
     }
-    const r = await API.skillsInstall({ slug: MODAL_SKILL.slug, source: MODAL_SKILL.source, sfId: MODAL_SKILL.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: act === 'session' ? 'session-inject' : 'install', cwd });
-    if (act === 'session') {
-      await copyToClipboard(`使用技能 @${MODAL_SKILL.slug}（来源 ${MODAL_SKILL.source}）协助执行当前任务。`);
-      toast(`已注入当前会话规则并复制 @${MODAL_SKILL.slug}`);
-      loadRules();
-    } else {
+    const btn = $(act === 'uninstall-project' ? '#sm-btn-unproj' : act === 'uninstall-global' ? '#sm-btn-unglob' : act === 'global' ? '#sm-btn-glob' : '#sm-btn-proj');
+    const oldLabel = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = isEn ? 'Working…' : '处理中…'; }
+    try {
+      if (act === 'uninstall-project' || act === 'uninstall-global') {
+        const sc = act === 'uninstall-global' ? 'global' : 'project';
+        await API.skillsUninstall({ slug: MODAL_SKILL.slug, scope: sc, cwd });
+        toast(`已卸载 [${MODAL_SKILL.slug}]`);
+        await scanInstalledSkills();
+        openSkillModal(MODAL_SKILL);
+        if (LAST_SKILLS_LIST.length) renderSkillCards();
+        return;
+      }
+      const r = await API.skillsInstall({ slug: MODAL_SKILL.slug, source: MODAL_SKILL.source, sfId: MODAL_SKILL.sfId || '', scope: act === 'global' ? 'global' : 'project', mode: 'install', cwd });
       toast(`已安装至：${r.installedPath}`);
       await scanInstalledSkills();
       openSkillModal(MODAL_SKILL);
       if (LAST_SKILLS_LIST.length) renderSkillCards();
+    } catch (e) {
+      toast('操作失败：' + (e.message || e), 'err');
+    } finally {
+      if (btn) { btn.disabled = false; if (oldLabel) btn.textContent = oldLabel; }
     }
   };
   $('#sm-btn-session')?.addEventListener('click', () => modalAction('session'));
