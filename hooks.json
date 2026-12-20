@@ -19,6 +19,18 @@
         "timeout": 5
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|multi_edit|multi_edit_file|multi_replace_file_content|replace_file_content|create_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./vendor/external-orchestrator/hooks/pre-tool-use.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PostInvocation": [
       {
         "type": "command",

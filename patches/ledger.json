@@ -73,6 +73,46 @@
       "verify": "JSON 合法 + lastKey 字段存在"
     },
     {
+      "id": "P-EXT-007",
+      "upstream": "external-orchestrator",
+      "file": "lib/task-matcher.mjs",
+      "type": "modified",
+      "severity": "required",
+      "reason": "Skill 候选目录补 2 行：~/.gemini/antigravity/skills（全局安装落盘点）+ <cwd>/.agy/skills（项目安装落盘点），修复控制台装的 Skill 派单匹配不到",
+      "applyToNewPin": "在新 pin 的 lib/task-matcher.mjs 中 config/skills 行后追加同 2 行",
+      "verify": "node 调 matchTaskConstraints({task:'YAGNI simplification ponytail',cwd:项目根}) 命中 .agy/skills/ponytail"
+    },
+    {
+      "id": "P-EXT-008",
+      "upstream": "external-orchestrator",
+      "file": "hooks.json",
+      "type": "modified",
+      "severity": "required",
+      "reason": "注册 PreToolUse 硬闸门（supreme 档拦截主脑 edit/write 工具）",
+      "applyToNewPin": "hooks.json 增加 PreToolUse 段（matcher 空，command node ./hooks/pre-tool-use.mjs）",
+      "verify": "hooks.json JSON 合法 + 含 pre-tool-use.mjs"
+    },
+    {
+      "id": "P-EXT-009",
+      "upstream": "external-orchestrator",
+      "file": "hooks/pre-tool-use.mjs",
+      "type": "added",
+      "severity": "required",
+      "reason": "PreToolUse 硬闸门实现：supreme 档 deny 主脑写工具并附 so_worker_execute 改道指引，fail-open，违规记 tool-guard-violations.jsonl",
+      "applyToNewPin": "新增文件整拷",
+      "verify": "echo '{\"tool_name\":\"edit_file\"}' | node hooks/pre-tool-use.mjs 输出 decision=deny"
+    },
+    {
+      "id": "P-EXT-010",
+      "upstream": "external-orchestrator",
+      "file": "hooks/pre-invocation.mjs",
+      "type": "modified",
+      "severity": "required",
+      "reason": "supreme 档文案追加第⑤条死红线：外派受阻禁止静默降级为主脑自改，必须停下报障",
+      "applyToNewPin": "buildTierMessage supreme 分支追加第⑤条",
+      "verify": "PreInvocation 注入文案含 ⑤ 死红线"
+    },
+    {
       "id": "P-ORBIT-001",
       "upstream": "azure-orbit",
       "file": "providers.json",

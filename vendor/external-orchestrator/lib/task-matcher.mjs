@@ -218,6 +218,8 @@ export function defaultCandidateRoots(options = {}) {
   const skillDirs = [...(options.skillDirs || [])];
   const expertDirs = [...(options.expertDirs || [])];
   if (!options.expertDirs && home) skillDirs.push(path.join(home, ".gemini", "config", "skills"));
+  if (!options.expertDirs && home) skillDirs.push(path.join(home, ".gemini", "antigravity", "skills"));
+  if (!options.expertDirs && cwd) skillDirs.push(path.join(cwd, ".agy", "skills"));
   for (const r of agencyRoots(cwd, options.expertDirs ? [] : null)) expertDirs.push(r);
   return { skillDirs: [...new Set(skillDirs)], expertDirs: [...new Set(expertDirs)] };
 }
