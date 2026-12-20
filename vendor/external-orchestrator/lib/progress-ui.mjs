@@ -89,6 +89,9 @@ const MCP_BRIDGE_JS = `
     if (st === "running") return { cls: "", label: "执行中", pulse: true };
     if (st === "completed") return { cls: "ok", label: "已完成", pulse: false };
     if (st === "max_steps_reached") return { cls: "warn", label: "达步数上限", pulse: false };
+    if (st === "loop_stopped") return { cls: "warn", label: "死循环早停", pulse: false };
+    if (st === "budget_stopped") return { cls: "warn", label: "预算熔断", pulse: false };
+    if (st === "budget_exhausted") return { cls: "warn", label: "预算耗尽", pulse: false };
     return { cls: "err", label: "异常中断", pulse: false };
   }
 `;

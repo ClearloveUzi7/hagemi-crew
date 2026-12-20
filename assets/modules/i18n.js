@@ -1112,7 +1112,10 @@ const PHRASE_EN_MAP = {
   ["2 · 强力协作：主脑定方案与抽查验收，编码/多文件扫描全外派并做异构交叉审计","2 · Strong Collab: Main plans & spot-checks; coding, multi-file scans & cross-audit delegated"],
   ["3 · 极核零耗：主脑专注定案、派单与对抗性终审；零手写零通读，体力活全外派闭环+硬压缩回传","3 · Zero-Burn: Main plans, dispatches & reviews; zero hand-edits, worker loop + compact returns"],
   ["总开关：开启或暂停「模型报错中断 / 静默未回复」后的自动断点续跑","Master switch: toggle auto-resume after model errors or silent stalls"],
-  ["压缩后续跑开关：开启后当主会话执行 /compact 压缩上下文时，自动唤醒并继续未完成任务","Compact-resume switch: auto-wake and continue unfinished tasks after main-session /compact"]
+  ["压缩后续跑开关：开启后当主会话执行 /compact 压缩上下文时，自动唤醒并继续未完成任务","Compact-resume switch: auto-wake and continue unfinished tasks after main-session /compact"],
+  ["死循环早停","Loop Early Stop"],
+  ["预算熔断","Budget Circuit Break"],
+  ["预算耗尽","Budget Exhausted"]
 ];
 
   // 【修复 2026-12-14】原文件只在 translateTextValue / applyFullDomI18n 内引用这三个标识符，

@@ -74,7 +74,7 @@ export function resolveCandidates(store, { profile, provider, model } = {}) {
   return list;
 }
 
-function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profileSystemPrompt, systemHint, allowedPaths = [], readonlyPaths = [] }) {
+function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profileSystemPrompt, systemHint, allowedPaths = [], readonlyPaths = [], reviewProtocol = false }) {
   const roleDesc = profileLabel && profileLabel !== profileName
     ? `${profileLabel} (${profileName})`
     : (profileName || "default");
@@ -103,6 +103,13 @@ function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profile
   }
   if (profileSystemPrompt && String(profileSystemPrompt).trim()) {
     lines.push("", `调度角色（${roleDesc}）专属指令：`, String(profileSystemPrompt).trim());
+  }
+  if (reviewProtocol) {
+    lines.push(
+      "",
+      "异构复核判词协议（强制）：你当前处于只读复核模式，最终回复首行必须以 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 三者之一开头，冒号后写一句结论摘要；P1 为阻断性缺陷，P2 为非阻断改进项。若首行写 APPROVED，正文不得再出现 FAIL 或 P1 阻断项，否则会被判定为自相矛盾并强制改判 CHANGES_REQUESTED (P1)。",
+      "超时预算说明：复核同样受硬预算约束（maxTurns 轮数上限、累计 token 上限与费用上限）。接近预算上限时请优先给出首行判词与关键证据，不要在无关细节上消耗轮次；预算耗尽会被标记为 budget_exhausted 并中止。"
+    );
   }
   if (systemHint && String(systemHint).trim()) {
     lines.push("", "主规划手附加要求：", String(systemHint).trim());
@@ -183,6 +190,110 @@ export function safeParseToolArgs(rawArgs) {
 function summarizeToolResult(result) {
   const s = typeof result === "string" ? result : JSON.stringify(result);
   return s.length > 500 ? s.slice(0, 500) + "..." : s;
+}
+
+// ---------------------------------------------------------------------------
+// 硬预算上限（maxTurns / maxTotalTokens / maxCostUsd）与异构复核首行判词协议
+// ---------------------------------------------------------------------------
+const DEFAULT_CNY_PER_USD = 7.2;
+
+export function normalizeBudgetParams(opts = {}, workerCfg = {}, mode = "edit") {
+  const explicitRaw = opts.maxTurns !== undefined && opts.maxTurns !== null && opts.maxTurns !== ""
+    ? Math.round(Number(opts.maxTurns))
+    : NaN;
+  const explicitTurns = Number.isFinite(explicitRaw) && explicitRaw > 0;
+  const defaultTurns = (mode === "edit" || mode === "full") ? 40 : 20;
+  const maxTurns = explicitTurns ? Math.max(1, explicitRaw) : defaultTurns;
+  const tokRaw = opts.maxTotalTokens !== undefined && opts.maxTotalTokens !== null && opts.maxTotalTokens !== ""
+    ? Number(opts.maxTotalTokens) : 0;
+  const maxTotalTokens = Number.isFinite(tokRaw) && tokRaw > 0 ? tokRaw : 0;
+  const costRaw = opts.maxCostUsd !== undefined && opts.maxCostUsd !== null && opts.maxCostUsd !== ""
+    ? Number(opts.maxCostUsd) : 0;
+  const maxCostUsd = Number.isFinite(costRaw) && costRaw > 0 ? costRaw : 0;
+  return { maxTurns, defaultTurns, explicitTurns, maxTotalTokens, maxCostUsd };
+}
+
+export function computeUsageCostUsd(provider, usage, cnyPerUsd = DEFAULT_CNY_PER_USD) {
+  const pricing = provider && provider.pricing && typeof provider.pricing === "object" ? provider.pricing : null;
+  if (!pricing) return 0;
+  const num = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+  const inputPer1M = num(pricing.inputPer1M);
+  const outputPer1M = num(pricing.outputPer1M);
+  const cachedRaw = pricing.cachedInputPer1M;
+  const cachedPer1M = cachedRaw !== undefined && cachedRaw !== null && cachedRaw !== "" && Number.isFinite(Number(cachedRaw))
+    ? Math.max(0, Number(cachedRaw))
+    : inputPer1M;
+  const pTok = Math.max(0, Number(usage?.promptTokens || 0) || 0);
+  const cTok = Math.max(0, Number(usage?.completionTokens || 0) || 0);
+  const cachedTok = Math.min(pTok, Math.max(0, Number(usage?.cachedTokens || 0) || 0));
+  const cost = ((pTok - cachedTok) / 1e6) * inputPer1M + (cachedTok / 1e6) * cachedPer1M + (cTok / 1e6) * outputPer1M;
+  const currency = String(pricing.currency || "CNY").toUpperCase() === "USD" ? "USD" : "CNY";
+  if (currency === "USD") return cost;
+  const rate = Number.isFinite(Number(cnyPerUsd)) && Number(cnyPerUsd) > 0 ? Number(cnyPerUsd) : DEFAULT_CNY_PER_USD;
+  return cost / rate;
+}
+
+function resolveCnyPerUsd(cfg) {
+  const v = Number(cfg?.worker?.cnyPerUsd ?? cfg?.pricing?.cnyPerUsd ?? cfg?.exchangeRate ?? NaN);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_CNY_PER_USD;
+}
+
+function findProviderById(cfg, providerId) {
+  const list = Array.isArray(cfg?.providers) ? cfg.providers : [];
+  return list.find((p) => p && p.id === providerId) || null;
+}
+
+export function isReviewMode(mode, opts = {}, profileName = "") {
+  if (mode !== "readonly") return false;
+  if (opts.review === true) return true;
+  const prof = String(opts.profile || profileName || "");
+  return /review|audit/i.test(prof);
+}
+
+/**
+ * 异构复核首行判词协议解析（纯函数）：
+ * 首行必须是 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 之一。
+ * 若首行 APPROVED 但正文含 FAIL / P1 阻断项，则强制改判 changes_requested(P1) 并标记 contradictory。
+ */
+export function parseReviewVerdict(text) {
+  const raw = String(text === undefined || text === null ? "" : text);
+  const lines = raw.replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+  const firstLine = lines[0] || "";
+  const body = lines.slice(1).join("\n");
+  const base = {
+    verdict: "unknown",
+    severity: null,
+    contradictory: false,
+    firstLine: firstLine.slice(0, 200),
+    reason: "",
+    matched: false
+  };
+  if (!firstLine) return { ...base, reason: "empty" };
+  const APPROVED_RE = /^APPROVED\s*[:：]/i;
+  const CHANGES_RE = /^CHANGES_REQUESTED\s*(?:\(\s*(P[12])\s*\))?\s*[:：]/i;
+  if (APPROVED_RE.test(firstLine)) {
+    const reason = firstLine.replace(APPROVED_RE, "").trim().slice(0, 500) || (lines[1] || "").slice(0, 200);
+    const hasFailMarker = /(^|[^A-Za-z0-9_])FAIL([^A-Za-z0-9_]|$)/.test(body);
+    const hasP1Blocker = /(^|[^A-Za-z0-9_])P1([^0-9]|$)/.test(body) || /阻断项/.test(body);
+    if (hasFailMarker || hasP1Blocker) {
+      return {
+        ...base,
+        verdict: "changes_requested",
+        severity: "P1",
+        contradictory: true,
+        matched: true,
+        reason: reason || "首行 APPROVED 但正文含 FAIL/P1 阻断项，强制改判"
+      };
+    }
+    return { ...base, verdict: "approved", severity: null, contradictory: false, matched: true, reason };
+  }
+  const m = firstLine.match(CHANGES_RE);
+  if (m) {
+    const sev = m[1] ? String(m[1]).toUpperCase() : "P1";
+    const reason = firstLine.replace(CHANGES_RE, "").trim().slice(0, 500);
+    return { ...base, verdict: "changes_requested", severity: sev, contradictory: false, matched: true, reason };
+  }
+  return { ...base, reason: "no_protocol_prefix" };
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +471,14 @@ export function prepareWorkerTask(store, opts = {}) {
 
   const maxLimit = Number(workerCfg.maxStepsLimit || 500);
   const maxSteps = Math.max(1, Math.min(maxLimit, Number(opts.maxSteps) || Number(workerCfg.defaultMaxSteps || 100)));
+  // 硬预算上限：有效轮数上限 = min(maxTurns, maxSteps)，下限 1
+  const budget = normalizeBudgetParams(opts, workerCfg, mode);
+  const maxTurns = budget.maxTurns;
+  const effectiveMaxTurns = Math.max(1, Math.min(maxTurns, maxSteps));
+  const enforceMaxTurnsBudget = budget.explicitTurns || maxSteps > budget.defaultTurns;
+  const maxTotalTokens = budget.maxTotalTokens;
+  const maxCostUsd = budget.maxCostUsd;
+  const reviewMode = isReviewMode(mode, opts, profileName);
 
   const candidates = resolveCandidates(store, {
     profile: profileName,
@@ -402,6 +521,12 @@ export function prepareWorkerTask(store, opts = {}) {
     maxTokensPerRun,
     maxWallSec,
     maxSteps,
+    maxTurns,
+    effectiveMaxTurns,
+    enforceMaxTurnsBudget,
+    maxTotalTokens,
+    maxCostUsd,
+    reviewMode,
     candidates
   };
 }
@@ -537,6 +662,7 @@ export async function executeWorkerTask(store, opts = {}) {
     return prep.pausedResult;
   }
   const {
+    cfg,
     workerCfg,
     task,
     resumeRunId,
@@ -560,6 +686,12 @@ export async function executeWorkerTask(store, opts = {}) {
     maxTokensPerRun,
     maxWallSec,
     maxSteps,
+    maxTurns,
+    effectiveMaxTurns,
+    enforceMaxTurnsBudget,
+    maxTotalTokens,
+    maxCostUsd,
+    reviewMode,
     candidates
   } = prep;
 
@@ -627,6 +759,8 @@ export async function executeWorkerTask(store, opts = {}) {
 
   const trace = [];
   const totalUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0 };
+  let estCostUsd = 0;
+  const cnyPerUsd = resolveCnyPerUsd(cfg);
   const allAttempts = [];
   const toolSchemas = getWorkerToolSchemas(mode);
   const compactThresholdChars = Math.max(20000, Number(workerCfg.compactThresholdChars || 160000));
@@ -654,7 +788,8 @@ export async function executeWorkerTask(store, opts = {}) {
           profileSystemPrompt: route?.systemPrompt || "",
           systemHint: opts.systemHint,
           allowedPaths,
-          readonlyPaths
+          readonlyPaths,
+          reviewProtocol: reviewMode
         })
       },
       { role: "user", content: task + preloadText }
@@ -722,6 +857,86 @@ export async function executeWorkerTask(store, opts = {}) {
     return { runId: run.id, aborted: true, resumableTtlSec: resumeTtlSec, ...result };
   };
 
+  const finishBudgetExhausted = (reason, turns) => {
+    const finishedAt = Date.now();
+    const budgetInfo = {
+      exhausted: true,
+      reason,
+      turns,
+      totalTokens: totalUsage.totalTokens,
+      estCostUsd: Number(estCostUsd.toFixed(6))
+    };
+    const summary = `[BUDGET_EXHAUSTED] 已达到硬预算上限（${reason}），已中止执行：不再执行后续工具调用，也不再发起收尾请求。`;
+    const snapshotAvailable = finalizeAndPersistSession();
+    const reviewVerdict = reviewMode ? parseReviewVerdict(summary) : null;
+    store.updateRun(run.id, {
+      status: "budget_exhausted",
+      providerId: lastMeta.providerId,
+      providerName: lastMeta.providerName,
+      model: lastMeta.model,
+      ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
+      fallbackUsed: lastMeta.fallbackUsed,
+      attempts: allAttempts.slice(-20),
+      steps: turns,
+      usage: totalUsage,
+      budget: budgetInfo,
+      ...(reviewVerdict ? { reviewVerdict } : {}),
+      createdFiles: tracker.createdFiles,
+      modifiedFiles: tracker.modifiedFiles,
+      blockedWrites: tracker.blockedWrites,
+      snapshotAvailable,
+      verifyResult,
+      trace,
+      summary,
+      reasoningContent: lastReasoning,
+      finishedAt
+    });
+    progress.pushRun({
+      status: "budget_exhausted",
+      providerId: lastMeta.providerId,
+      providerName: lastMeta.providerName,
+      model: lastMeta.model,
+      step: turns,
+      maxSteps,
+      currentAction: "硬预算超限中止",
+      summary,
+      modifiedFiles: tracker.modifiedFiles,
+      createdFiles: tracker.createdFiles,
+      finishedAt
+    });
+    progress.pushStep({
+      step: turns,
+      action: `硬预算超限中止（${reason}）`,
+      tool: "budget_guard",
+      phase: "done",
+      ok: false,
+      detail: summary.slice(0, 400)
+    });
+    return {
+      runId: run.id,
+      resumableTtlSec: resumeTtlSec,
+      ...(resumeRunId ? { resumedFrom: resumeRunId } : {}),
+      status: "budget_exhausted",
+      budget: budgetInfo,
+      ...(reviewVerdict ? { reviewVerdict } : {}),
+      providerId: lastMeta.providerId,
+      providerName: lastMeta.providerName,
+      model: lastMeta.model,
+      ...(lastMeta.reasoningEffort ? { reasoningEffort: lastMeta.reasoningEffort } : {}),
+      fallbackUsed: lastMeta.fallbackUsed,
+      steps: turns,
+      usage: totalUsage,
+      durationMs: finishedAt - run.startedAt,
+      createdFiles: tracker.createdFiles,
+      modifiedFiles: tracker.modifiedFiles,
+      blockedWrites: tracker.blockedWrites,
+      snapshotAvailable,
+      ...(verifyResult ? { verifyResult } : {}),
+      summary,
+      trace
+    };
+  };
+
   try {
     if (isAborted()) return finishAborted();
     // 并发写域锁：同工作区写域重叠的 edit/full 派单串行排队，finally 中保证释放
@@ -773,6 +988,17 @@ export async function executeWorkerTask(store, opts = {}) {
       totalUsage.completionTokens += res.usage?.completionTokens || 0;
       totalUsage.totalTokens += res.usage?.totalTokens || 0;
       totalUsage.cachedTokens += res.usage?.cachedTokens || 0;
+      estCostUsd += computeUsageCostUsd(findProviderById(cfg, res.providerId), res.usage, cnyPerUsd);
+      // 每轮 LLM 返回并累计 usage 后立即校验硬预算上限
+      let budgetHitReason = "";
+      if (maxTotalTokens > 0 && totalUsage.totalTokens >= maxTotalTokens) {
+        budgetHitReason = "maxTotalTokens";
+      } else if (maxCostUsd > 0 && estCostUsd >= maxCostUsd) {
+        budgetHitReason = "maxCostUsd";
+      } else if (enforceMaxTurnsBudget && step >= effectiveMaxTurns && Array.isArray(res.toolCalls) && res.toolCalls.length > 0) {
+        budgetHitReason = "maxTurns";
+      }
+      if (budgetHitReason) return finishBudgetExhausted(budgetHitReason, step);
       if (res.reasoningContent) {
         lastReasoning = res.reasoningContent;
       }
@@ -885,6 +1111,7 @@ export async function executeWorkerTask(store, opts = {}) {
         const finishedAt = Date.now();
         const durationMs = finishedAt - run.startedAt;
         const finalSummary = String(res.content || "").trim() || "（执行完成，模型未返回文本摘要）";
+        const completedReviewVerdict = reviewMode ? parseReviewVerdict(finalSummary) : null;
         const snapshotAvailable = finalizeAndPersistSession();
         let overDelegatedHint = detectOverDelegatedHint({
           mode,
@@ -916,6 +1143,7 @@ export async function executeWorkerTask(store, opts = {}) {
           driftedFiles,
           trace,
           summary: finalSummary,
+          ...(completedReviewVerdict ? { reviewVerdict: completedReviewVerdict } : {}),
           reasoningContent: lastReasoning,
           finishedAt
         });
@@ -963,6 +1191,7 @@ export async function executeWorkerTask(store, opts = {}) {
           ...(verifyResult ? { verifyResult } : {}),
           ...(overDelegatedHint ? { overDelegatedHint } : {}),
           ...(projectConfig ? { projectConfig: projectConfig.error ? { path: projectConfig.path, error: projectConfig.error } : projectConfig.path } : {}),
+          ...(completedReviewVerdict ? { reviewVerdict: completedReviewVerdict } : {}),
           summary: finalSummary,
           trace
         };
@@ -1177,6 +1406,7 @@ export async function executeWorkerTask(store, opts = {}) {
 
     store.updateRun(run.id, {
       status: endStatus,
+      maxSteps,
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,
       model: lastMeta.model,
@@ -1197,14 +1427,20 @@ export async function executeWorkerTask(store, opts = {}) {
       finishedAt
     });
 
+    const endAction =
+      endStatus === "budget_stopped"
+        ? "触发预算熔断"
+        : endStatus === "loop_stopped"
+          ? "触发防死循环早停"
+          : "已达最大步数上限";
     progress.pushRun({
-      status: "max_steps_reached",
+      status: endStatus,
       providerId: lastMeta.providerId,
       providerName: lastMeta.providerName,
       model: lastMeta.model,
       step: stepsExecuted,
       maxSteps,
-      currentAction: stopReason ? "已触发软故障早停" : "已达最大步数上限",
+      currentAction: endAction,
       summary,
       modifiedFiles: tracker.modifiedFiles,
       createdFiles: tracker.createdFiles,
@@ -1212,7 +1448,7 @@ export async function executeWorkerTask(store, opts = {}) {
     });
     progress.pushStep({
       step: stepsExecuted,
-      action: stopReason ? "触发早停保护，输出收尾摘要" : "已达最大步数上限，输出收尾摘要",
+      action: `${endAction}，输出收尾摘要`,
       tool: "wrap-up",
       phase: "done",
       ok: true,
@@ -1439,6 +1675,76 @@ export async function generateOnce(store, opts = {}) {
     if (isAborted()) return finishAborted();
     const finishedAt = Date.now();
     const latencyMs = finishedAt - started;
+
+    // worker_generate 单轮硬预算校验（maxTurns 规范化为 >= 1，不触发轮数中止）
+    const genBudgetOpts = normalizeBudgetParams(opts, cfg.worker || {}, "generate");
+    const genCostUsd = computeUsageCostUsd(findProviderById(cfg, res.providerId), res.usage, resolveCnyPerUsd(cfg));
+    const genTurns = 1; // 单轮生成的实际轮数固定为 1（不受 opts.maxTurns 影响）
+    const genTotalTokens = Number(res.usage?.totalTokens || ((res.usage?.promptTokens || 0) + (res.usage?.completionTokens || 0)) || 0);
+    let genBudgetHit = "";
+    if (genBudgetOpts.maxTotalTokens > 0 && genTotalTokens >= genBudgetOpts.maxTotalTokens) genBudgetHit = "maxTotalTokens";
+    else if (genBudgetOpts.maxCostUsd > 0 && genCostUsd >= genBudgetOpts.maxCostUsd) genBudgetHit = "maxCostUsd";
+    if (genBudgetHit) {
+      const genBudgetInfo = {
+        exhausted: true,
+        reason: genBudgetHit,
+        turns: genTurns,
+        totalTokens: genTotalTokens,
+        estCostUsd: Number(genCostUsd.toFixed(6))
+      };
+      const genSummary = `[BUDGET_EXHAUSTED] 单轮生成已达到硬预算上限（${genBudgetHit}），已中止并停止后续处理。`;
+      store.updateRun(run.id, {
+        status: "budget_exhausted",
+        providerId: res.providerId,
+        providerName: res.providerName,
+        model: res.model,
+        ...(res.reasoningEffort ? { reasoningEffort: res.reasoningEffort } : {}),
+        fallbackUsed: res.fallbackUsed,
+        attempts: res.attempts,
+        steps: genTurns,
+        usage: res.usage,
+        budget: genBudgetInfo,
+        summary: genSummary,
+        reasoningContent: res.reasoningContent || "",
+        finishedAt,
+        durationMs: latencyMs
+      });
+      progress.pushRun({
+        status: "budget_exhausted",
+        providerId: res.providerId,
+        providerName: res.providerName,
+        model: res.model,
+        step: genTurns,
+        maxSteps: 1,
+        currentAction: "硬预算超限中止",
+        summary: genSummary,
+        finishedAt
+      });
+      progress.pushStep({
+        step: genTurns,
+        action: `硬预算超限中止（${genBudgetHit}）`,
+        tool: "budget_guard",
+        phase: "done",
+        ok: false,
+        detail: genSummary.slice(0, 400)
+      });
+      return {
+        runId: run.id,
+        status: "budget_exhausted",
+        budget: genBudgetInfo,
+        text: String(res.content || ""),
+        reasoningContent: res.reasoningContent || "",
+        providerId: res.providerId,
+        providerName: res.providerName,
+        model: res.model,
+        reasoningEffort: res.reasoningEffort || "",
+        fallbackUsed: res.fallbackUsed,
+        attempts: res.attempts,
+        usage: res.usage,
+        latencyMs,
+        summary: genSummary
+      };
+    }
 
     store.updateRun(run.id, {
       status: "completed",

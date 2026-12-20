@@ -30,14 +30,23 @@ import { writeJsonAtomic, writeTextAtomic, readJsonSafe } from "../vendor/extern
 // 常量
 // ---------------------------------------------------------------------------
 
-/** 默认数据目录 */
-const DEFAULT_DATA_DIR = path.join(os.homedir(), ".gemini", "stitu-o-studio", "chatrooms");
+/** 解析默认数据目录：优先读取 STITUO_DATA_DIR（每次调用动态求值），未设置才回退 ~/.gemini/stitu-o-studio */
+function resolveDefaultDataDir() {
+  const base = process.env.STITUO_DATA_DIR || path.join(os.homedir(), ".gemini", "stitu-o-studio");
+  return path.join(base, "chatrooms");
+}
+
+/** 默认数据目录（保留导出兼容旧引用） */
+const DEFAULT_DATA_DIR = resolveDefaultDataDir();
 
 /** 成员默认超时（与 chatroom-engine.mjs 的 DEFAULT_MEMBER_TIMEOUT_MS 对齐） */
 const DEFAULT_MEMBER_TIMEOUT_MS = 120000;
 
 /** 单房间默认 token 上限（engine 读取 room.rules.maxTokensPerRoom） */
 const DEFAULT_MAX_TOKENS_PER_ROOM = 2048;
+
+/** 房间回收站保留时长：7 天 */
+const ROOM_TRASH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * 讨论模式预设（字段与 chatroom-engine.mjs 内置 FallbackStore 的 MODE_PRESETS 完全一致，
@@ -417,7 +426,7 @@ export class ChatroomStore {
    * @param {string} [opts.dataDir] 数据目录（默认 ~/.gemini/stitu-o-studio/chatrooms；单测可覆盖隔离）
    */
   constructor({ dataDir } = {}) {
-    this.dataDir = dataDir || DEFAULT_DATA_DIR;
+    this.dataDir = dataDir || resolveDefaultDataDir();
     this.roomsDir = path.join(this.dataDir, "rooms");
     fs.mkdirSync(this.roomsDir, { recursive: true });
 
@@ -454,6 +463,9 @@ export class ChatroomStore {
     // 索引里登记过、但 meta.json 缺失的房间，从索引里清掉（防悬挂）
     this._index.rooms = this._index.rooms.filter((r) => r && fs.existsSync(this._roomMetaFile(String(r.id))));
     this._persistIndex();
+
+    // 启动时清理超过 7 天的过期回收站房间
+    try { this.purgeExpiredTrashRooms(); } catch {}
   }
 
   // ---------------- 路径 ----------------
@@ -465,6 +477,22 @@ export class ChatroomStore {
   _personaMemoryFile() { return path.join(this.dataDir, "persona-memory.json"); }
   _personaJournalFile() { return path.join(this.dataDir, "persona-journal.jsonl"); }
   _trashDir() { return path.join(this.dataDir, ".trash"); }
+  _roomTrashRoot() { return path.join(this._trashDir(), "rooms"); }
+  /**
+   * 解析回收站条目目录（防路径穿越）。
+   * trashId 为空、为点目录、含 `..` 或路径分隔符时一律返回 ""（非法）。
+   * 返回值为绝对路径，且必须严格位于 .trash/rooms 之下。
+   */
+  _roomTrashEntryDir(trashId) {
+    const raw = String(trashId ?? "").trim();
+    if (!raw || raw === "." || raw === ".." || raw.includes("..") || raw.includes("/") || raw.includes("\\")) return "";
+    const safe = raw.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    if (!safe || safe === "." || safe === ".." || safe.includes("..")) return "";
+    const root = path.resolve(this._roomTrashRoot());
+    const full = path.resolve(root, safe);
+    if (!full.startsWith(root + path.sep)) return "";
+    return full;
+  }
   _roomDir(roomId) { return path.join(this.roomsDir, sanitizeRoomId(roomId)); }
   _roomMetaFile(roomId) { return path.join(this._roomDir(roomId), "meta.json"); }
   _messagesFile(roomId) { return path.join(this._roomDir(roomId), "messages.jsonl"); }
@@ -627,15 +655,157 @@ export class ChatroomStore {
     return merged;
   }
 
-  deleteRoom(roomId) {
+  deleteRoom(roomId, { permanent = false } = {}) {
     const existed = this.getRoom(roomId) !== null;
+    const id = String(roomId);
+    if (existed && !permanent) {
+      // 软删：把房间目录完整备份进 .trash/rooms/<trashId>/（含 messages.jsonl / meta.json）
+      const now = Date.now();
+      // trashId 只允许 [a-zA-Z0-9_-]（不含点），保证 _roomTrashEntryDir 解析非空且不可穿越
+      const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "room";
+      const trashId = `roomtrash_${safeId}_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const entryDir = this._roomTrashEntryDir(trashId);
+      try {
+        fs.mkdirSync(entryDir, { recursive: true });
+        const srcDir = this._roomDir(id);
+        if (fs.existsSync(srcDir)) {
+          fs.cpSync(srcDir, path.join(entryDir, "room"), { recursive: true, force: true });
+        }
+        const room = this.getRoom(id) || {};
+        let msgCount = 0;
+        try { msgCount = this.listMessages(id).length; } catch {}
+        const trashEntry = {
+          trashId,
+          roomId: id,
+          title: room.title || id,
+          mode: room.mode || "casual",
+          pinned: Boolean(room.pinned),
+          messageCount: msgCount,
+          deletedAt: now,
+          expiresAt: now + ROOM_TRASH_TTL_MS,
+        };
+        writeJsonAtomic(path.join(entryDir, "trash-meta.json"), trashEntry);
+      } catch (err) {
+        // 备份/写 trash-meta 失败：清理半成品回收站条目，保留原房间目录、消息与索引，向上抛错
+        try { if (entryDir) fs.rmSync(entryDir, { recursive: true, force: true }); } catch {}
+        throw err;
+      }
+    }
     this._rooms.delete(roomId);
     this._messages.delete(roomId);
     this._summaries.delete(roomId);
     this._index.rooms = (this._index.rooms || []).filter((r) => String(r?.id) !== String(roomId));
     this._persistIndex();
     try { fs.rmSync(this._roomDir(roomId), { recursive: true, force: true }); } catch {}
+    try { this.purgeExpiredTrashRooms(); } catch {}
     return existed;
+  }
+
+  /** 清理超过 7 天的过期回收站房间 */
+  purgeExpiredTrashRooms(now = Date.now()) {
+    const root = this._roomTrashRoot();
+    if (!fs.existsSync(root)) return 0;
+    let purged = 0;
+    try {
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isDirectory()) continue;
+        const dir = path.join(root, ent.name);
+        const meta = readJsonSafe(path.join(dir, "trash-meta.json"), null);
+        const deletedAt = Number(meta?.deletedAt || 0);
+        const expiresAt = Number(meta?.expiresAt || (deletedAt ? deletedAt + ROOM_TRASH_TTL_MS : 0));
+        if (!meta || !expiresAt || now >= expiresAt) {
+          try { fs.rmSync(dir, { recursive: true, force: true }); purged += 1; } catch {}
+        }
+      }
+    } catch {}
+    return purged;
+  }
+
+  /** 列出回收站内尚未过期的房间（按删除时间倒序） */
+  listTrashRooms(now = Date.now()) {
+    this.purgeExpiredTrashRooms(now);
+    const root = this._roomTrashRoot();
+    if (!fs.existsSync(root)) return [];
+    const out = [];
+    try {
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isDirectory()) continue;
+        const meta = readJsonSafe(path.join(root, ent.name, "trash-meta.json"), null);
+        if (!meta || !meta.trashId) continue;
+        const remainMs = Math.max(0, Number(meta.expiresAt || 0) - now);
+        out.push({
+          ...meta,
+          remainMs,
+          remainDays: Math.max(1, Math.ceil(remainMs / (24 * 60 * 60 * 1000))),
+        });
+      }
+    } catch {}
+    out.sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0));
+    return out;
+  }
+
+  /** 从回收站完整还原房间（含消息流水与纪要）；若原 roomId 已被占用则自动分配新 ID */
+  restoreRoomFromTrash(trashId) {
+    const entryDir = this._roomTrashEntryDir(trashId);
+    if (!entryDir) throw new Error("无效的回收站条目 ID");
+    const meta = readJsonSafe(path.join(entryDir, "trash-meta.json"), null);
+    const savedRoomDir = path.join(entryDir, "room");
+    if (!meta || !fs.existsSync(savedRoomDir)) {
+      throw new Error("未找到回收站房间备份或已过期");
+    }
+    const now = Date.now();
+    if (meta.expiresAt && now >= Number(meta.expiresAt)) {
+      try { fs.rmSync(entryDir, { recursive: true, force: true }); } catch {}
+      throw new Error("该房间已超过 7 天保留期，无法还原");
+    }
+
+    let targetId = String(meta.roomId || "").trim() || `room_${now}`;
+    if (this.getRoom(targetId) !== null) {
+      targetId = `${targetId}_restored_${now.toString(36)}`;
+    }
+    const targetDir = this._roomDir(targetId);
+    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+    fs.cpSync(savedRoomDir, targetDir, { recursive: true, force: true });
+
+    const roomMeta = readJsonSafe(this._roomMetaFile(targetId), null) || {
+      id: targetId,
+      title: meta.title || targetId,
+      mode: meta.mode || "casual",
+    };
+    const merged = { ...roomMeta, id: targetId, updatedAt: now };
+    writeJsonAtomic(this._roomMetaFile(targetId), merged);
+    this._rooms.set(targetId, merged);
+    this._messages.delete(targetId);
+    this._summaries.delete(targetId);
+    this._upsertIndexEntry(merged);
+
+    try { fs.rmSync(entryDir, { recursive: true, force: true }); } catch {}
+    return merged;
+  }
+
+  /** 彻底删除回收站中单个房间 */
+  purgeTrashRoom(trashId) {
+    const entryDir = this._roomTrashEntryDir(trashId);
+    if (!entryDir) return false;
+    if (!fs.existsSync(entryDir)) return false;
+    fs.rmSync(entryDir, { recursive: true, force: true });
+    return true;
+  }
+
+  /** 一键清空房间回收站 */
+  emptyTrashRooms() {
+    const root = this._roomTrashRoot();
+    if (!fs.existsSync(root)) return 0;
+    let cleared = 0;
+    try {
+      for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        try { fs.rmSync(path.join(root, ent.name), { recursive: true, force: true }); cleared += 1; } catch {}
+      }
+    } catch {}
+    return cleared;
   }
 
   /**

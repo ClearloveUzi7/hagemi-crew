@@ -5,6 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import { ChatroomEvalStore, evaluateMessage, SLOTS } from "./chatroom-eval.mjs";
 
+test("ChatroomEvalStore: 默认数据目录动态读取 STITUO_DATA_DIR", () => {
+  const prev = process.env.STITUO_DATA_DIR;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-eval-env-"));
+  try {
+    process.env.STITUO_DATA_DIR = tmp;
+    const s = new ChatroomEvalStore();
+    assert.equal(s.dataDir, path.join(tmp, "chatrooms", "eval"));
+  } finally {
+    if (prev === undefined) delete process.env.STITUO_DATA_DIR;
+    else process.env.STITUO_DATA_DIR = prev;
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+});
+
 function tmpEvalDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-eval-test-"));
 }

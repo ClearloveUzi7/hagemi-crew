@@ -359,6 +359,38 @@ export async function handleChatroomRoutes(ctx) {
             send(200, { ok: true }); return true;
           }
 
+          // ===== 房间回收站路由（7 天保留）=====
+          if (sub === '/trash' && req.method === 'GET') {
+            send(200, { ok: true, trash: crStore.listTrashRooms(), ttlDays: 7 }); return true;
+          }
+          if (sub === '/trash/restore' && req.method === 'POST') {
+            const body = await readBody(req);
+            const trashId = String(body?.trashId || '').trim();
+            if (!trashId || trashId === '.' || trashId === '..' || trashId.includes('..') || /[\\/]/.test(trashId)) {
+              send(400, { ok: false, error: 'invalid trashId' }); return true;
+            }
+            try {
+              const room = crStore.restoreRoomFromTrash(trashId);
+              send(200, { ok: true, room, rooms: crStore.listRooms(), trash: crStore.listTrashRooms() });
+            } catch (err) {
+              send(404, { ok: false, error: String(err?.message || err) });
+            }
+            return true;
+          }
+          if (sub === '/trash/empty' && req.method === 'POST') {
+            const cleared = crStore.emptyTrashRooms();
+            send(200, { ok: true, cleared, trash: [] }); return true;
+          }
+          const trashDelMatch = sub.match(/^\/trash\/([^/]+)$/);
+          if (trashDelMatch && req.method === 'DELETE') {
+            const trashId = safeDecode(trashDelMatch[1] || '').trim();
+            if (!trashId || trashId === '.' || trashId === '..' || trashId.includes('..') || /[\\/]/.test(trashId)) {
+              send(400, { ok: false, error: 'invalid trashId' }); return true;
+            }
+            const deleted = crStore.purgeTrashRoom(trashId);
+            send(200, { ok: true, deleted, trash: crStore.listTrashRooms() }); return true;
+          }
+
           const segs = sub.replace(/^\/+/, '').split('/');
           const roomId = safeDecode(segs[0] || '');
           const action = segs[1] || '';

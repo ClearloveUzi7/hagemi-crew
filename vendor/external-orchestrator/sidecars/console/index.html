@@ -2454,7 +2454,9 @@
       if (st === "failed") return "失败";
       if (st === "running") return "执行中";
       if (st === "max_steps_reached") return "达到步数上限";
-      if (st === "loop_stopped") return "早停保护";
+      if (st === "loop_stopped") return "死循环早停";
+      if (st === "budget_stopped") return "预算熔断";
+      if (st === "budget_exhausted") return "预算耗尽";
       return st || "-";
     }
 

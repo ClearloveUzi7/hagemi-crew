@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 const STATUS_LABELS = new Map([
+  ["budget_exhausted", { zh: "硬预算超限中止", en: "budget exhausted" }],
   ["running", { zh: "运行中", en: "running" }],
   ["completed", { zh: "已完成", en: "completed" }],
   ["error", { zh: "出错", en: "failed" }],

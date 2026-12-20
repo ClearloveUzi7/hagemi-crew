@@ -1,6 +1,6 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { clearProbeCache, parseSpec } from './model-probe.mjs';
@@ -282,5 +282,119 @@ describe('model-probe', () => {
     assert.equal(r.ok, false);
     assert.equal(r.error, 'probe timeout');
     assert.ok(elapsed < 1000, `应在超时内返回，实际耗时 ${elapsed}ms`);
+  });
+});
+
+// ===== 回归：点一下测速后所有测速不可用（3 个根因）=====
+describe('speed-test regression', () => {
+  test('testProvider：慢上游在 timeoutMs 内真中止 fetch 并归一超时文案', async () => {
+    const { createServer } = await import('node:http');
+    const { pathToFileURL } = await import('node:url');
+    const llmUrl = new URL('../vendor/external-orchestrator/lib/llm-client.mjs', import.meta.url).href;
+    const llm = await import(llmUrl);
+
+    let abortedAt = 0;
+    let reqSeen = 0;
+    const timers = [];
+    const server = createServer((req, res) => {
+      reqSeen++;
+      const onClose = () => { if (!abortedAt) abortedAt = Date.now(); };
+      req.on('close', onClose);
+      res.on('close', onClose);
+      // 慢响应：5s 后才回，超时后连接应被客户端 abort
+      timers.push(setTimeout(() => { try { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] })); } catch { /* 已 abort */ } }, 5000));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+
+    const failures = [];
+    const testResults = [];
+    const store = {
+      getProviderWithSecret(id) {
+        return { id, name: 'Slow', baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: 'k', protocol: 'openai', models: ['m'], defaultModel: 'm' };
+      },
+      recordFailure: (id, msg) => failures.push(msg),
+      recordSuccess: () => {},
+      updateProviderTestResult: (id, r) => testResults.push(r),
+    };
+
+    const t0 = Date.now();
+    const startedAt = t0;
+    try {
+      const r = await llm.testProvider(store, 'p', 'm', { timeoutMs: 150 });
+      const elapsed = Date.now() - t0;
+      assert.equal(r.ok, false, '超时应返回 ok:false');
+      assert.ok(elapsed < 2500, `应在超时内返回，实际 ${elapsed}ms`);
+      assert.match(String(r.message), /测试超时/, 'message 含 测试超时');
+      assert.match(String(r.message), /150ms/, 'message 含 timeoutMs 数值');
+      assert.equal(failures.length, 1, 'recordFailure 被调用一次');
+      assert.equal(testResults.length, 1, 'updateProviderTestResult 被调用一次');
+      assert.equal(testResults[0].ok, false);
+      // 确认底层 HTTP 连接被真正 abort（server 端 close 事件在 2000ms 内触发）
+      const deadline = Date.now() + 2000;
+      while (!abortedAt && Date.now() < deadline) await new Promise((r2) => setTimeout(r2, 20));
+      assert.ok(reqSeen >= 1, 'server 端收到请求');
+      assert.ok(abortedAt > 0 && abortedAt - startedAt < 2000, `底层连接应在 2000ms 内被 abort，实际 ${abortedAt ? abortedAt - startedAt : 'never'}ms`);
+    } finally {
+      for (const t of timers) clearTimeout(t);
+      await new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); });
+    }
+  });
+
+  test('isWorkerFailureHealable：仅派工类工具可自愈', async () => {
+    const { isWorkerFailureHealable } = await import('./router.mjs');
+    assert.equal(isWorkerFailureHealable('so_worker_execute'), true);
+    assert.equal(isWorkerFailureHealable('so_worker_generate'), true);
+    assert.equal(isWorkerFailureHealable('so_worker_test_provider'), false);
+    assert.equal(isWorkerFailureHealable('so_worker_list_models'), false);
+  });
+
+  test('router.mjs 源码守卫：worker-failure 触发点被 isWorkerFailureHealable(toolName) 包裹', () => {
+    const src = readFileSync(new URL('./router.mjs', import.meta.url), 'utf8');
+    // 1) 守卫函数存在且只放行派工类工具（见上一条单测的行为断言）
+    assert.match(src, /export function isWorkerFailureHealable\(toolName\)\s*\{/, 'isWorkerFailureHealable 守卫函数必须导出');
+    // 2) emitEvent('worker-failure') 必须位于
+    //    if (route.source === 'external-orchestrator' && isWorkerFailureHealable(toolName)) { ... } 块内
+    const guardRe = /if\s*\(\s*route\.source === 'external-orchestrator' && isWorkerFailureHealable\(toolName\)\s*\)\s*\{[\s\S]{0,400}?emitEvent\('worker-failure'/;
+    assert.match(src, guardRe, "emitEvent('worker-failure') 必须被 isWorkerFailureHealable(toolName) 守卫包裹");
+    // 3) 全文件仅此一处触发点，避免出现绕过守卫的裸 emit
+    const occurrences = src.split("emitEvent('worker-failure'").length - 1;
+    assert.equal(occurrences, 1, "emitEvent('worker-failure') 应仅出现一次（且已在守卫块内）");
+  });
+
+  test('createRouter：只读探活工具失败不触发 bus worker-failure/escalate（不 spawn 子进程）', async () => {
+    const { createRouter } = await import('./router.mjs');
+    const emits = [];
+    let escalated = 0;
+    const bus = {
+      emit: async (name, payload) => { emits.push({ name, payload }); return { escalation: null }; },
+      escalate: async () => { escalated++; return null; },
+      setCurrentRun: () => {},
+      traceNode: () => {},
+      autoDeescalate: () => {},
+      getActivePreset: () => null,
+    };
+    const router = createRouter({ sourcePaths: {}, bus });
+    // 注入桩：拦截 pool.start / pool.sendRpc，彻底避免 spawn 真实 MCP 子进程与 10s 握手等待
+    let startCalls = 0;
+    let rpcCalls = 0;
+    router.pool.start = async () => { startCalls++; return { ok: true }; };
+    router.pool.health = () => ({ modules: { 'external-orchestrator': { status: 'stopped' } } });
+    router.pool.sendRpc = async () => {
+      rpcCalls++;
+      throw new Error('stub rpc failure');
+    };
+
+    const t0 = Date.now();
+    const r = await router.callTool('so_worker_test_provider', { provider: 'p', model: 'm' });
+    const elapsed = Date.now() - t0;
+
+    assert.equal(r.ok, false, '探活失败应返回 ok:false');
+    assert.equal(r.error, 'stub rpc failure', '返回底层桩错误信息');
+    assert.equal(startCalls, 1, '走通 subprocess 分支（start 桩被调用一次）');
+    assert.equal(rpcCalls, 1, 'sendRpc 桩被调用一次');
+    assert.ok(elapsed < 1000, `必须快速返回（无真实子进程/握手等待），实际 ${elapsed}ms`);
+    assert.equal(emits.filter((e) => e.name === 'worker-failure').length, 0, '探活失败不得 emit worker-failure');
+    assert.equal(escalated, 0, '探活失败不得 escalate 召唤专家');
   });
 });

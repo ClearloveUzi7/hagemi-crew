@@ -16,7 +16,11 @@ import path from "node:path";
 import os from "node:os";
 import { DatabaseSync } from "node:sqlite";
 
-const DEFAULT_DB_PATH = path.join(os.homedir(), ".gemini", "stitu-o-studio", "memory-index.sqlite");
+function resolveDefaultDbPath() {
+  const base = process.env.STITUO_DATA_DIR || path.join(os.homedir(), ".gemini", "stitu-o-studio");
+  return path.join(base, "memory-index.sqlite");
+}
+const DEFAULT_DB_PATH = resolveDefaultDbPath();
 
 export const MEMORY_LAYERS = new Set(["anchor", "knowledge", "structural", "episodic", "transient"]);
 
@@ -73,7 +77,7 @@ export class MemoryIndex {
   /**
    * @param {string} dbPath 传 ':memory:' 可用于纯内存单测
    */
-  constructor(dbPath = DEFAULT_DB_PATH) {
+  constructor(dbPath = resolveDefaultDbPath()) {
     this.dbPath = dbPath;
     if (dbPath !== ":memory:") {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });

@@ -11,7 +11,11 @@ import os from "node:os";
 import { writeJsonAtomic, readJsonSafe } from "../vendor/external-orchestrator/lib/fs-atomic.mjs";
 import { recordExternalUsage } from "./usage-recorder.mjs";
 
-const DEFAULT_EVAL_DIR = path.join(os.homedir(), ".gemini", "stitu-o-studio", "chatrooms", "eval");
+function resolveDefaultEvalDir() {
+  const base = process.env.STITUO_DATA_DIR || path.join(os.homedir(), ".gemini", "stitu-o-studio");
+  return path.join(base, "chatrooms", "eval");
+}
+const DEFAULT_EVAL_DIR = resolveDefaultEvalDir();
 
 export const SLOTS = ["proposer", "redteam", "pragmatist", "chair", "wildcard"];
 
@@ -115,7 +119,7 @@ function inferDefaultSlot(member, idx) {
 
 export class ChatroomEvalStore {
   constructor({ dataDir, orchStore = null } = {}) {
-    this.dataDir = dataDir || DEFAULT_EVAL_DIR;
+    this.dataDir = dataDir || resolveDefaultEvalDir();
     this.orchStore = orchStore || null;
     fs.mkdirSync(this.dataDir, { recursive: true });
     this._matrix = readJsonSafe(this._matrixFile(), null) || { schemaVersion: 1, entries: {}, updatedAt: null };

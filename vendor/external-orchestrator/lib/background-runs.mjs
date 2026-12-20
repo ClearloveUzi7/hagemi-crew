@@ -27,8 +27,7 @@ const TERMINAL_STATUSES = new Set([
   "cancelled",
   "max_steps_reached",
   "loop_stopped",
-  "budget_stopped"
-]);
+  "budget_stopped", "budget_exhausted"]);
 
 export const DEFAULT_MAX_CONCURRENT_BACKGROUND = 8;
 export const DEFAULT_WAIT_TIMEOUT_SEC = 30;

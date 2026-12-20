@@ -11,7 +11,11 @@ import { callSingleProvider } from '../vendor/external-orchestrator/lib/llm-clie
 import { recordExternalUsage } from './usage-recorder.mjs';
 import { selectReachableCandidate, recordHealth } from './model-probe.mjs';
 
-const DEFAULT_PIPELINE_DIR = path.join(os.homedir(), '.gemini', 'stitu-o-studio', 'pipelines');
+function resolveDefaultPipelineDir() {
+  const base = process.env.STITUO_DATA_DIR || path.join(os.homedir(), '.gemini', 'stitu-o-studio');
+  return path.join(base, 'pipelines');
+}
+const DEFAULT_PIPELINE_DIR = resolveDefaultPipelineDir();
 
 export const PIPELINE_STAGES = [
   { id: 'review', zh: '盲答评审', en: 'Blind Review' },
@@ -60,7 +64,7 @@ function pickDistinctModels(orchStore, evalStore, count = 3) {
 
 export class AutoPipelineEngine {
   constructor({ dataDir, spaDir, crStore, crEngine, orchStore, evalStore, memoryIndex, callLlm } = {}) {
-    this.dataDir = dataDir || DEFAULT_PIPELINE_DIR;
+    this.dataDir = dataDir || resolveDefaultPipelineDir();
     this.spaDir = spaDir || process.cwd();
     this.crStore = crStore || null;
     this.crEngine = crEngine || null;

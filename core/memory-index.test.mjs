@@ -5,6 +5,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryIndex, tokenizeCjk } from "./memory-index.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+test("MemoryIndex: 默认 dbPath 动态读取 STITUO_DATA_DIR", () => {
+  const prev = process.env.STITUO_DATA_DIR;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "memory-index-env-"));
+  let idx = null;
+  try {
+    process.env.STITUO_DATA_DIR = tmp;
+    idx = new MemoryIndex();
+    assert.equal(idx.dbPath, path.join(tmp, "memory-index.sqlite"));
+  } finally {
+    try { idx?.close?.(); } catch {}
+    if (prev === undefined) delete process.env.STITUO_DATA_DIR;
+    else process.env.STITUO_DATA_DIR = prev;
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+});
 
 test("tokenizeCjk slices Chinese bigrams and preserves English tokens", () => {
   const tok = tokenizeCjk("防附和盲答 Chatroom FTS5");

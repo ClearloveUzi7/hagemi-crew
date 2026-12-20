@@ -214,10 +214,11 @@ async function refreshModelsHub() {
       window.runProviderModelDiagnostics = async (pid, btnEl) => {
         if (!pid) return;
         const oldTxt = btnEl ? btnEl.textContent : '';
-        if (btnEl) { btnEl.disabled = true; btnEl.textContent = '逐模型测速中…'; }
-        const sumEl = document.querySelector(`[data-prov-summary="${CSS.escape(pid)}"]`);
-        if (sumEl) sumEl.textContent = '正在逐一检测模型连通性…';
+        let sumEl = null;
         try {
+          if (btnEl) { btnEl.disabled = true; btnEl.textContent = '逐模型测速中…'; }
+          sumEl = document.querySelector(`[data-prov-summary="${CSS.escape(pid)}"]`);
+          if (sumEl) sumEl.textContent = '正在逐一检测模型连通性…';
           const tr = await API.orchProviderTestModels(pid);
           const list = Array.isArray(tr.results) ? tr.results : [];
           list.forEach(item => {
@@ -243,10 +244,11 @@ async function refreshModelsHub() {
             tr.failed ? 'err' : 'ok'
           );
         } catch (e) {
-          if (sumEl) sumEl.textContent = '检测失败：' + e.message;
-          toast(`渠道 [${pid}] 测试失败：${e.message}`, 'err');
+          const emsg = (e && e.message) ? e.message : String(e || '未知错误');
+          try { if (sumEl) sumEl.textContent = '检测失败：' + emsg; } catch { /* DOM 更新失败不影响按钮恢复 */ }
+          try { toast(`渠道 [${pid}] 测试失败：${emsg}`, 'err'); } catch { /* toast 失败不影响按钮恢复 */ }
         } finally {
-          if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldTxt || '⚡ 测速'; }
+          try { if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldTxt || '⚡ 测速'; } } catch { /* 恢复按钮兜底 */ }
         }
       };
 
@@ -387,9 +389,9 @@ async function refreshModelsHub() {
         $$('[data-orch-test]').forEach(b => b.addEventListener('click', async () => {
           const pid = b.dataset.orchTest;
           const oldTxt = b.textContent;
-          b.disabled = true; b.textContent = '测速中…';
-          toast(`正在测试渠道 [${pid}] 默认模型连通与延迟…`);
           try {
+            b.disabled = true; b.textContent = '测速中…';
+            toast(`正在测试渠道 [${pid}] 默认模型连通与延迟…`);
             const res = await API.orchProviderTest(pid);
             const r = res?.result || res || {};
             const ok = r.ok !== false && !r.error;
@@ -402,9 +404,10 @@ async function refreshModelsHub() {
             );
             refreshModelsHub();
           } catch (e) {
-            toast(`渠道 [${pid}] 测速失败：${e.message}`, 'err');
+            const emsg = (e && e.message) ? e.message : String(e || '未知错误');
+            try { toast(`渠道 [${pid}] 测速失败：${emsg}`, 'err'); } catch { /* toast 失败不影响按钮恢复 */ }
           } finally {
-            b.disabled = false; b.textContent = oldTxt;
+            try { b.disabled = false; b.textContent = oldTxt; } catch { /* 恢复按钮兜底 */ }
           }
         }));
         $$('[data-orch-reset]').forEach(b => b.addEventListener('click', async () => {
@@ -989,7 +992,10 @@ async function refreshModelsHub() {
         const runStatusBadge = (r) => {
           if (r.ok || r.status === 'completed' || r.status === 'ok') return '<span class="tag ok">已完成</span>';
           if (r.status === 'running') return '<span class="tag ice">运行中</span>';
-          if (r.status === 'max_steps_reached') return '<span class="tag warn">达步数上限</span>';
+          if (r.status === 'max_steps_reached') return `<span class="tag warn" title="${esc(r.stopReason || '')}">达步数上限</span>`;
+          if (r.status === 'loop_stopped') return `<span class="tag warn" title="${esc(r.stopReason || '')}">死循环早停</span>`;
+          if (r.status === 'budget_stopped') return `<span class="tag warn" title="${esc(r.stopReason || '')}">预算熔断</span>`;
+          if (r.status === 'budget_exhausted') return `<span class="tag warn" title="${esc(r.stopReason || '')}">预算耗尽</span>`;
           if (r.status === 'cancelled' || r.status === 'aborted') return '<span class="tag warn">已取消</span>';
           if (r.status === 'failed' || r.status === 'error') return '<span class="tag err">执行失败</span>';
           return `<span class="tag err">${esc(r.status || '异常')}</span>`;
@@ -1003,7 +1009,7 @@ async function refreshModelsHub() {
                   <b>${esc(r.providerId || 'gateway')} : ${esc(r.model || 'default')}</b>
                   ${r.effectiveReasoningEffort ? `<span class="tag ice" style="font-size:10.5px;padding:1px 6px">思考:${esc(effortShortLabel(r.effectiveReasoningEffort))}</span>` : ''}
                   ${r.matchedConstraint ? `<span class="tag violet" style="font-size:10.5px;padding:1px 6px" title="派单自动装配的哈基米与 Skill 约束">${esc(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(r.matchedConstraint) : '已装配约束')}</span>` : ''}
-                  ${r.stepsCount ? `<span class="dim"> · ${r.stepsCount}步</span>` : ''}
+                  ${r.stepsCount ? `<span class="dim"> · ${r.stepsCount}${r.maxSteps ? '/' + r.maxSteps : ''}步</span>` : ''}
                   ${r.totalTokens ? `<span class="dim"> · ${r.totalTokens} Tokens</span>` : ''}
                 </div>
                 <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-run-arch="${esc(r.id)}" onclick="event.stopPropagation()">归档</button>
@@ -1029,7 +1035,7 @@ async function refreshModelsHub() {
               : '（单轮无多步工具调用）';
             const tokTotal = run.totalTokens ?? run.usage?.totalTokens ?? '-';
             const summaryTxt = run.summary || run.finalSummary || run.output || run.error || '（无文本摘要）';
-            out.textContent = `任务ID: ${run.id}\n模型: ${run.providerId || '-'} / ${run.model || '-'} · 耗时: ${run.durationMs || '-'}ms · Tokens: ${tokTotal}\n目录: ${run.cwd || '-'}\n装配约束: ${(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(run.matchedConstraint) : (run.matchedConstraint || '未装配'))}\n\n[完整任务]\n${run.task || run.taskPreview || run.prompt || ''}\n\n[工具调用轨迹]\n${stepsTxt}\n\n[最终摘要]\n${summaryTxt}`;
+            out.textContent = `任务ID: ${run.id}\n状态: ${run.status || '-'} · 步数: ${traceArr.length}/${run.maxSteps || '-'} · 停因: ${run.stopReason || '-'}\n模型: ${run.providerId || '-'} / ${run.model || '-'} · 耗时: ${run.durationMs || '-'}ms · Tokens: ${tokTotal}\n目录: ${run.cwd || '-'}\n装配约束: ${(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(run.matchedConstraint) : (run.matchedConstraint || '未装配'))}\n\n[完整任务]\n${run.task || run.taskPreview || run.prompt || ''}\n\n[工具调用轨迹]\n${stepsTxt}\n\n[最终摘要]\n${summaryTxt}`;
           } catch (e) { out.textContent = '加载轨迹失败：' + e.message; }
         }));
         $$('[data-run-arch]').forEach(b => b.addEventListener('click', async () => {
@@ -2001,9 +2007,9 @@ $('#btn-orch-modal-test-all')?.addEventListener('click', async () => {
   if (!id) { toast('请先保存或填写已存在的渠道 ID 后再测速', 'err'); return; }
   const btn = $('#btn-orch-modal-test-all');
   const sum = $('#orch-modal-test-summary');
-  btn.disabled = true; btn.textContent = '测速中…';
-  if (sum) sum.textContent = '正在并发测速全部模型…';
   try {
+    btn.disabled = true; btn.textContent = '测速中…';
+    if (sum) sum.textContent = '正在并发测速全部模型…';
     const tr = await API.orchProviderTestModels(id);
     const list = Array.isArray(tr.results) ? tr.results : [];
     const map = {};
@@ -2018,9 +2024,12 @@ $('#btn-orch-modal-test-all')?.addEventListener('click', async () => {
     window.renderOrchModalChips();
     toast(tr.failed ? `渠道 [${id}]：${tr.passed}/${tr.total} 正常，${tr.failed} 异常` : `渠道 [${id}] 全部 ${tr.passed}/${tr.total} 模型测速正常`, tr.failed ? 'err' : 'ok');
   } catch (e) {
-    if (sum) sum.textContent = '测速失败：' + e.message;
-    toast('测速失败：' + e.message, 'err');
-  } finally { btn.disabled = false; btn.textContent = '⚡ 测速全部模型'; }
+    const emsg = (e && e.message) ? e.message : String(e || '未知错误');
+    try { if (sum) sum.textContent = '测速失败：' + emsg; } catch { /* DOM 更新失败不影响按钮恢复 */ }
+    try { toast('测速失败：' + emsg, 'err'); } catch { /* toast 失败不影响按钮恢复 */ }
+  } finally {
+    try { btn.disabled = false; btn.textContent = '⚡ 测速全部模型'; } catch { /* 恢复按钮兜底 */ }
+  }
 });
 $('#btn-orch-modal-prune-failed')?.addEventListener('click', () => {
   const id = ($('#orch-new-id')?.value || '').trim();

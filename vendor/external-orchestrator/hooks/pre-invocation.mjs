@@ -257,6 +257,10 @@ async function main() {
     const extra = enabledProviders.length > 3 ? ` 等 ${enabledProviders.length} 个` : "";
 
     // 6. 真正把协作约束推入 injectSteps
+    // 异构复核首行判词协议提醒（纯提示注入，不改变档位/鉴权/注入顺序）
+    if (/(复核|审查|audit|review)/i.test(userText)) {
+      inject("[哈基米 · 异构复核判词协议] 本次请求涉及复核/审查，派发只读复核任务时请在任务描述中要求最终回复首行以 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 开头；建议 worker_execute 传 mode:\"readonly\"、review:true，并设置 maxTurns/maxTotalTokens/maxCostUsd 硬预算上限，超限会返回 budget_exhausted。");
+    }
     inject(buildTierMessage(mode, names, extra));
     return emit();
   } catch {

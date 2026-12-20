@@ -110,6 +110,12 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
     assert.equal(allReset.status, 200);
     assert.equal((await allReset.json()).ok, true);
 
+    // 隔离断言：/api/chatrooms 已请求过后，chatroom bundle 必须落在 STITUO_DATA_DIR 下而非真实 ~/.gemini
+    const envDataDir = process.env.STITUO_DATA_DIR;
+    assert.ok(envDataDir, "STITUO_DATA_DIR 未设置");
+    assert.ok(fs.existsSync(path.join(envDataDir, "chatrooms", "rooms")), "隔离目录下缺少 chatrooms/rooms");
+    assert.ok(fs.existsSync(path.join(envDataDir, "memory-index.sqlite")), "隔离目录下缺少 memory-index.sqlite");
+
     // 路由参数校验与错误响应契约（ok:false）
     const pgNoPrompt = await fetch(`${base}/api/orch/playground`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "missing" }) });
     assert.equal(pgNoPrompt.status, 400);

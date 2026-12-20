@@ -134,6 +134,9 @@ function summarizeMainSessionUsage(entries) {
   return summary;
 }
 
+// 渠道/模型测速统一超时（毫秒）：单渠道与逐模型测速均以此作为 AbortSignal 上限
+const SPEED_TEST_TIMEOUT_MS = 8000;
+
 export function createOrchRoutes({ spaDir, orchBase, router = null }) {
   return async function handleOrchRoutes(ctx) {
     const { req, path, url, send, readBody } = ctx;
@@ -460,16 +463,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             let parsed;
             const t0 = Date.now();
             try {
-              if (router && typeof router.callTool === 'function') {
-                const r = await router.callTool('so_worker_test_provider', { provider: pid, ...(body.model ? { model: body.model } : {}) });
-                const raw = r?.result?.content?.[0]?.text || '';
-                try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { raw }; }
-                if (!parsed || typeof parsed !== 'object') parsed = { raw: String(parsed) };
-                if (r && r.ok === false) parsed = { ...parsed, ok: false, error: r.error || parsed?.error || raw || '连通失败' };
-              } else {
-                const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
-                parsed = await llmMod.testProvider(orchStore, pid, body.model || undefined);
-              }
+              // 直连 llm-client：不绕道 MCP/router，避免探活失败触发 worker-failure 自愈与超时不可控
+              const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
+              parsed = await llmMod.testProvider(orchStore, pid, body.model || undefined, { timeoutMs: SPEED_TEST_TIMEOUT_MS });
             } catch (e) {
               parsed = { ok: false, error: e?.message || String(e) };
             }
@@ -494,21 +490,11 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             if (!models.length) {
               { send(200, { ok: true, providerId: pid, total: 0, passed: 0, failed: 0, results: [], skipped: true }); return true; }
             }
-            const llmMod = (!router || typeof router.callTool !== 'function')
-              ? await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href)
-              : null;
+            // 直连 llm-client：不绕道 MCP/router（避免探活失败触发专家自愈），超时由 testProvider 内部 AbortSignal.timeout 真正中止
+            const llmMod = await import(pathToFileURL(join(orchDir, 'llm-client.mjs')).href);
             const runOneTest = async (mid) => {
               try {
-                if (router && typeof router.callTool === 'function') {
-                  const r = await router.callTool('so_worker_test_provider', { provider: pid, model: mid });
-                  const raw = r?.result?.content?.[0]?.text || '';
-                  let parsed = {};
-                  try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = raw ? { raw } : {}; }
-                  if (!parsed || typeof parsed !== 'object') parsed = { raw: String(parsed) };
-                  const ok = Boolean(r && r.ok !== false && parsed?.ok !== false && !parsed?.error);
-                  return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || r?.error || parsed?.raw || raw || '连通失败') };
-                }
-                const parsed = await llmMod.testProvider(orchStore, pid, mid);
+                const parsed = await llmMod.testProvider(orchStore, pid, mid, { timeoutMs: SPEED_TEST_TIMEOUT_MS });
                 const ok = Boolean(parsed && parsed.ok !== false && !parsed.error);
                 return { ok, latencyMs: parsed?.latencyMs, error: ok ? '' : (parsed?.error || parsed?.message || parsed?.raw || '连通失败') };
               } catch (e) {
@@ -523,13 +509,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                 const idx = cursor++;
                 const mid = models[idx];
                 const t0 = Date.now();
-                let timer = null;
                 try {
-                  const timeoutPromise = new Promise((_, rej) => {
-                    timer = setTimeout(() => rej(new Error('测试超时 (>9s)')), 9000);
-                    timer.unref?.();
-                  });
-                  const r = await Promise.race([runOneTest(mid), timeoutPromise]);
+                  // 依赖 testProvider 内部 AbortSignal.timeout 真正中止底层 fetch，不再外层 Promise.race 假超时
+                  const r = await runOneTest(mid);
                   results[idx] = {
                     model: mid,
                     ok: Boolean(r.ok),
@@ -538,8 +520,6 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                   };
                 } catch (e) {
                   results[idx] = { model: mid, ok: false, latencyMs: Date.now() - t0, error: e?.message || '测试异常' };
-                } finally {
-                  if (timer) clearTimeout(timer);
                 }
               }
             }));

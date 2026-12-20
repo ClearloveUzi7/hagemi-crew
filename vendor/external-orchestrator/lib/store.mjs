@@ -244,11 +244,9 @@ export function isProcessAlive(pid) {
   return true;
 }
 
-const ACTIVE_RUN_STATUSES = new Set(["running", "completed", "error", "max_steps_reached"]);
+const ACTIVE_RUN_STATUSES = new Set(["running", "completed", "error", "max_steps_reached", "loop_stopped", "budget_stopped", "budget_exhausted"]);
 const HISTORY_STATUS_ALIASES = new Map([
-  ["failed", "error"],
-  ["loop_stopped", "max_steps_reached"],
-  ["budget_stopped", "max_steps_reached"]
+  ["failed", "error"]
 ]);
 
 function normalizePricing(raw, fallback = null) {
@@ -320,7 +318,7 @@ function applyRunDeltaToLedger(ledger, run, sign, providerMap) {
   const isCompleted = status === "completed";
   const isFailed = status === "failed" || status === "error";
   const isLoopStopped = status === "loop_stopped";
-  const isBudgetStopped = status === "budget_stopped";
+  const isBudgetStopped = status === "budget_stopped" || status === "budget_exhausted";
   const isResumed = Boolean(run.resumedFrom);
   const isRolledBack = Boolean(run.rolledBackAt);
   const isOverDelegated = Boolean(run.overDelegated);
@@ -519,7 +517,7 @@ function normalizeActiveStatus(status, fallback = "running") {
   return fallback;
 }
 
-function normalizeActiveRun(input) {
+export function normalizeActiveRun(input) {
   if (!input || typeof input !== "object") return null;
   const runId = String(input.runId || input.id || "").trim();
   if (!runId) return null;
@@ -1599,7 +1597,8 @@ export class OrchestratorStore {
       mode: item.mode || "",
       taskPreview: item.taskPreview || "",
       step: item.steps || 0,
-      maxSteps: 0,
+      maxSteps: Number(item.maxSteps || 0),
+      stopReason: item.stopReason || "",
       currentAction: "",
       startedAt: item.startedAt || 0,
       updatedAt: item.finishedAt || item.startedAt || 0,
@@ -1782,6 +1781,8 @@ export class OrchestratorStore {
           ? run.attempts.filter((a) => a && a.status === "anomaly_fallback").length
           : Number(run.anomalyFallbackCount || existingEntry?.anomalyFallbackCount || 0),
         steps: run.steps || 0,
+        maxSteps: Number(run.maxSteps || existingEntry?.maxSteps || 0),
+        stopReason: String(run.stopReason || existingEntry?.stopReason || ""),
         usage: run.usage || { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
         createdCount: Array.isArray(run.createdFiles) ? run.createdFiles.length : 0,
         modifiedCount: Array.isArray(run.modifiedFiles) ? run.modifiedFiles.length : 0,

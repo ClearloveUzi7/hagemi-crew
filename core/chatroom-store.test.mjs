@@ -19,6 +19,23 @@ import {
 } from "./chatroom-store.mjs";
 import { ChatroomEngine } from "./chatroom-engine.mjs";
 
+test("默认数据目录动态读取 STITUO_DATA_DIR（未显式传 dataDir 时落盘到隔离目录）", () => {
+  const prev = process.env.STITUO_DATA_DIR;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "chatroom-store-env-"));
+  try {
+    process.env.STITUO_DATA_DIR = tmp;
+    const store = new ChatroomStore();
+    assert.equal(store.dataDir, path.join(tmp, "chatrooms"));
+    const room = store.createRoom({ title: "env 隔离房间", mode: "casual" });
+    assert.ok(fs.existsSync(path.join(tmp, "chatrooms", "rooms", room.id, "meta.json")));
+    assert.ok(fs.existsSync(path.join(tmp, "chatrooms", "index.json")));
+  } finally {
+    if (prev === undefined) delete process.env.STITUO_DATA_DIR;
+    else process.env.STITUO_DATA_DIR = prev;
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 测试基建
 // ---------------------------------------------------------------------------
@@ -609,4 +626,188 @@ test("hostProfile 支持套用人格卡与自定义气泡身份并随全量备�
   const store2 = new ChatroomStore({ dataDir: dir2 });
   store2.importBackupBundle(bundle);
   assert.equal(store2.getHostProfile().personaId, "persona-gemini-catgirl");
+});
+
+// ---------------------------------------------------------------------------
+// 房间回收站（软删 / 还原 / 过期清理 / 彻底删除）
+// ---------------------------------------------------------------------------
+
+const ROOM_TRASH_TTL = 7 * 24 * 60 * 60 * 1000;
+
+test("回收站：默认删除为软删，进入回收站且保留 7 天", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t1", title: "软删房间", mode: "casual", members: makeMembers(2) });
+    store.appendMessage("t1", { role: "user", content: "hello trash" });
+
+    assert.equal(store.deleteRoom("t1"), true);
+    assert.equal(store.getRoom("t1"), null);
+    assert.equal(store.listRooms().length, 0);
+
+    const trash = store.listTrashRooms();
+    assert.equal(trash.length, 1);
+    const item = trash[0];
+    assert.equal(item.roomId, "t1");
+    assert.equal(item.title, "软删房间");
+    assert.equal(item.messageCount, 1);
+    assert.equal(item.expiresAt, item.deletedAt + ROOM_TRASH_TTL);
+    assert.ok(item.remainDays >= 1 && item.remainDays <= 7);
+    assert.ok(fs.existsSync(path.join(store._roomTrashEntryDir(item.trashId), "trash-meta.json")));
+    assert.ok(fs.existsSync(path.join(store._roomTrashEntryDir(item.trashId), "room", "messages.jsonl")));
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("回收站：还原后 meta 与 messages 完整恢复且回收站条目消失", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t2", title: "还原房间", mode: "debate", members: makeMembers(2) });
+    store.appendMessage("t2", { role: "user", content: "第一条" });
+    store.appendMessage("t2", { role: "assistant", memberId: "m1", content: "第二条" });
+    store.deleteRoom("t2");
+
+    const trash = store.listTrashRooms();
+    assert.equal(trash.length, 1);
+    const restored = store.restoreRoomFromTrash(trash[0].trashId);
+    assert.equal(restored.id, "t2");
+    assert.equal(restored.title, "还原房间");
+    assert.equal(restored.mode, "debate");
+    assert.equal(store.listTrashRooms().length, 0);
+
+    // 重新打开数据目录验证落盘恢复
+    const store2 = new ChatroomStore({ dataDir: dir });
+    assert.equal(store2.getRoom("t2")?.title, "还原房间");
+    const msgs = store2.listMessages("t2");
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[0].content, "第一条");
+    assert.equal(msgs[1].content, "第二条");
+    assert.ok(store2.listRooms().some((r) => r.id === "t2"));
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("回收站：超过 7 天由 purgeExpiredTrashRooms 物理清理", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t3", title: "过期房间", mode: "casual", members: makeMembers(1) });
+    store.deleteRoom("t3");
+    const trash = store.listTrashRooms();
+    assert.equal(trash.length, 1);
+    const entryDir = store._roomTrashEntryDir(trash[0].trashId);
+
+    // 未过期：不清理
+    assert.equal(store.purgeExpiredTrashRooms(trash[0].expiresAt - 1), 0);
+    assert.ok(fs.existsSync(entryDir));
+
+    // 过期：物理清理
+    assert.equal(store.purgeExpiredTrashRooms(trash[0].expiresAt + 1), 1);
+    assert.equal(fs.existsSync(entryDir), false);
+    assert.equal(store.listTrashRooms().length, 0);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("回收站：purgeTrashRoom 与 emptyTrashRooms 彻底删除", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t4", title: "彻底删除", mode: "casual", members: makeMembers(1) });
+    store.createRoom({ id: "t5", title: "清空一", mode: "casual", members: makeMembers(1) });
+    store.createRoom({ id: "t6", title: "清空二", mode: "casual", members: makeMembers(1) });
+    store.deleteRoom("t4");
+    store.deleteRoom("t5");
+    store.deleteRoom("t6");
+
+    const trash = store.listTrashRooms();
+    assert.equal(trash.length, 3);
+    const first = trash.find((t) => t.roomId === "t4");
+    const firstDir = store._roomTrashEntryDir(first.trashId);
+
+    assert.equal(store.purgeTrashRoom(first.trashId), true);
+    assert.equal(store.purgeTrashRoom(first.trashId), false);
+    assert.equal(fs.existsSync(firstDir), false);
+    assert.equal(store.listTrashRooms().length, 2);
+
+    assert.equal(store.emptyTrashRooms(), 2);
+    assert.equal(store.listTrashRooms().length, 0);
+    assert.equal(store.emptyTrashRooms(), 0);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("回收站：备份阶段失败时 deleteRoom 抛错且原房间目录/消息/索引完整保留", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t8", title: "备份失败房间", mode: "casual", members: makeMembers(1) });
+    store.appendMessage("t8", { role: "user", content: "必须保留的消息" });
+    const roomDir = store._roomDir("t8");
+    assert.ok(fs.existsSync(path.join(roomDir, "messages.jsonl")));
+
+    // 用普通文件占位 .trash/rooms，使备份目录创建/写入失败
+    const trashRoot = store._roomTrashRoot();
+    fs.mkdirSync(path.dirname(trashRoot), { recursive: true });
+    fs.writeFileSync(trashRoot, "not-a-dir", "utf8");
+
+    assert.throws(() => store.deleteRoom("t8"));
+
+    // 原房间目录、消息与索引均保留
+    assert.ok(store.getRoom("t8"));
+    assert.ok(store.listRooms().some((r) => r.id === "t8"));
+    assert.ok(fs.existsSync(roomDir));
+    assert.equal(store.listMessages("t8").length, 1);
+    assert.equal(store.listMessages("t8")[0].content, "必须保留的消息");
+    assert.ok(fs.existsSync(path.join(roomDir, "messages.jsonl")));
+    assert.ok(fs.existsSync(path.join(store.dataDir, "index.json")));
+    const idx = JSON.parse(fs.readFileSync(path.join(store.dataDir, "index.json"), "utf8"));
+    assert.ok((idx.rooms || []).some((r) => String(r?.id) === "t8"));
+
+    // 重新打开数据目录仍可读到该房间
+    const store2 = new ChatroomStore({ dataDir: dir });
+    assert.equal(store2.getRoom("t8")?.title, "备份失败房间");
+    assert.equal(store2.listMessages("t8").length, 1);
+
+    // 半成品 .trash 未留下垃圾条目（占位文件仍在，未产生目录条目）
+    assert.equal(store.listTrashRooms().length, 0);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test("回收站：_roomTrashEntryDir / purgeTrashRoom 拒绝 '.'、'..' 与路径穿越，不误删 .trash", () => {
+  const dir = tmpDir();
+  try {
+    const store = new ChatroomStore({ dataDir: dir });
+    store.createRoom({ id: "t7", title: "穿越防护", mode: "casual", members: makeMembers(1) });
+    store.deleteRoom("t7");
+    assert.equal(store.listTrashRooms().length, 1);
+
+    // 非法 trashId 一律解析为空串
+    assert.equal(store._roomTrashEntryDir(".."), "");
+    assert.equal(store._roomTrashEntryDir("."), "");
+    assert.equal(store._roomTrashEntryDir("../x"), "");
+    assert.equal(store._roomTrashEntryDir(""), "");
+    assert.equal(store._roomTrashEntryDir("a/b"), "");
+
+    // purgeTrashRoom 对非法 ID 直接拒绝，不触碰 .trash
+    assert.equal(store.purgeTrashRoom(".."), false);
+    assert.equal(store.purgeTrashRoom("."), false);
+    assert.throws(() => store.restoreRoomFromTrash(".."), /无效的回收站条目 ID/);
+
+    // .trash 与正常回收站条目必须完好
+    assert.ok(fs.existsSync(store._trashDir()));
+    assert.ok(fs.existsSync(store._roomTrashRoot()));
+    assert.equal(store.listTrashRooms().length, 1);
+    const entryDir = store._roomTrashEntryDir(store.listTrashRooms()[0].trashId);
+    assert.ok(entryDir && fs.existsSync(path.join(entryDir, "trash-meta.json")));
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
 });

@@ -63,6 +63,13 @@ export const EVENTS = [
   { name: 'fuse-check', handler: 'fuse', description: 'B27: auto-continue fuse' },
 ];
 
+// 只有真正派工类 worker 工具的失败才进入 worker-failure 自愈闭环（召唤专家诊断）。
+// 只读探活工具（so_worker_test_provider / so_worker_list_models 等）失败绝不触发自愈，
+// 否则测速点一下就会污染专家总线与熔断状态，导致所有测速连锁不可用。
+export function isWorkerFailureHealable(toolName) {
+  return toolName === 'so_worker_execute' || toolName === 'so_worker_generate';
+}
+
 export function createRouter(options = {}) {
   const { sourcePaths = {}, adapter, fuse = null, bus = null } = options;
   const pool = createPool();
@@ -235,7 +242,7 @@ export function createRouter(options = {}) {
       const ms = (performance.now() - t0).toFixed(0);
       log('CALL-OK', `${toolName} ${ms}ms`, tid);
       // 被动健康刷新：派工成功写入 90s 成功缓存
-      if (route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate') && args?.provider && args?.model) {
+      if (route.source === 'external-orchestrator' && isWorkerFailureHealable(toolName) && args?.provider && args?.model) {
         try { recordHealth(args.provider, args.model, true, Number(ms)); } catch {}
       }
       if (bus && typeof bus.autoDeescalate === 'function' && route.source === 'external-orchestrator') {
@@ -246,7 +253,7 @@ export function createRouter(options = {}) {
       const ms = (performance.now() - t0).toFixed(0);
       log('CALL-FAIL', `${toolName} ${ms}ms ${err.message}`, tid);
       // 连通/限流/5xx 故障：写冷却并静默切下一个候选重试（最多 2 次）
-      const isWorkerCall = route.source === 'external-orchestrator' && (toolName === 'so_worker_execute' || toolName === 'so_worker_generate');
+      const isWorkerCall = route.source === 'external-orchestrator' && isWorkerFailureHealable(toolName);
       const isConnErr = /fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|timeout|timed out|\b401\b|\b429\b|\b5\d\d\b|socket hang up|network/i.test(String(err?.message || ''));
       if (isWorkerCall && isConnErr && !args?._preflightRetried) {
         try {
@@ -268,7 +275,7 @@ export function createRouter(options = {}) {
       }
       // 深度联动闭环 1：Worker 失败 → 触发 worker-failure（自动脱敏 + 召唤专家诊断）→ 可选星轨升维重派
       let healing = null;
-      if (route.source === 'external-orchestrator') {
+      if (route.source === 'external-orchestrator' && isWorkerFailureHealable(toolName)) {
         const evRes = await emitEvent('worker-failure', {
           tool: toolName,
           error: err.message,

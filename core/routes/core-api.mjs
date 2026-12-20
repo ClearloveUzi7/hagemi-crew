@@ -324,7 +324,10 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
           const text = await r.text();
           let data; try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
           // 兜底：若运行中的旧版 18797 尚未支持 /api/resume-after-compact（返回 404）或 /api/state 缺该字段，由 spa-proxy 持久化到 ~/.gemini/stitu-o-studio/rac-config.json
-          const racFile = join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'stitu-o-studio', 'rac-config.json');
+          const racFile = join(
+            process.env.STITUO_DATA_DIR || join(process.env.HOME || process.env.USERPROFILE || '.', '.gemini', 'stitu-o-studio'),
+            'rac-config.json',
+          );
           const readRac = () => {
             try { return JSON.parse(readFileSync(racFile, 'utf8')); } catch { return { enabled: false, dryRun: true, mode: 'notify', scope: 'loop-only' }; }
           };

@@ -4,8 +4,12 @@
  */
 import { execFileSync } from "node:child_process";
 
+const strictE2e = process.argv.includes("--strict-e2e");
+const strictAgy = process.argv.includes("--strict-agy");
+
 const steps = [
   ["syntax-check", ["scripts/syntax-check.mjs"]],
+  ["agy-validate", ["scripts/check-agy-plugin.mjs", ...(strictAgy ? ["--strict-agy"] : [])]],
   ["audit-i18n", ["scripts/audit-en-chinese.mjs"]],
   ["assemble-dry", ["core/assemble.mjs", "--dry-run"]],
   ["plugin-sync", ["scripts/check-plugin-sync.mjs"]],
@@ -30,8 +34,15 @@ const steps = [
       "core/skills-session-inject.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/external-orchestrator/test/reinforce-4tier.test.mjs",
+      "vendor/external-orchestrator/test/worker-budget.test.mjs",
+      "vendor/external-orchestrator/test/early-stop-status.test.mjs",
+      "vendor/external-orchestrator/test/review-verdict.test.mjs",
       "vendor/azure-orbit/tests/native-slots.test.mjs"
     ]
+  ],
+  [
+    "e2e-console-smoke",
+    ["scripts/e2e-console-smoke.mjs", ...(strictE2e ? ["--strict"] : [])]
   ]
 ];
 

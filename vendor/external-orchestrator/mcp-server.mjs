@@ -60,7 +60,11 @@ const TOOLS = [
         model: { type: "string", description: "可选：显式指定模型 ID" },
         mode: { type: "string", enum: ["readonly", "edit", "full"], description: "工具权限：readonly 仅只读探索；edit 可读写改文件；full 额外允许执行终端命令" },
         contextFiles: { type: "array", items: { type: "string" }, description: "可选：最多 5 个相对 cwd 的文件路径，预加载给执行手作为起始上下文" },
-        maxSteps: { type: "number", description: "可选：最大工具循环步数（默认 28，上限受 config.worker.maxStepsLimit 限制，默认上限 60）" },
+        maxSteps: { type: "number", description: "可选：最大工具循环步数（建议省略以自动使用控制台配置的 defaultMaxSteps，默认 100；上限受 config.worker.maxStepsLimit 限制，默认 500）" },
+        maxTurns: { type: "number", description: "可选：硬预算轮数上限（编辑模式默认 40、只读模式默认 20；与 maxSteps 取较小值，下限 1）。达到上限且模型仍请求工具调用时立即中止并返回 budget_exhausted" },
+        maxTotalTokens: { type: "number", description: "可选：硬预算累计 Token 上限（>0 生效）。每轮 LLM 返回并累计 usage 后校验，达到/超过即中止并返回 budget_exhausted" },
+        maxCostUsd: { type: "number", description: "可选：硬预算费用上限（美元，>0 生效）。按渠道 pricing 逐轮累计估算费用，超限即中止并返回 budget_exhausted" },
+        review: { type: "boolean", description: "可选：只读复核模式（mode 需为 readonly）。开启后强制最终回复首行输出 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 判词，并在返回中附带 reviewVerdict" },
         systemHint: { type: "string", description: "可选：主规划手给执行手的额外约束提示" },
         resumeRunId: { type: "string", description: "可选：传入近期派单的 runId（默认 15 分钟内有效）无缝续聊并保留上下文与缓存；严格继承原权限与写域，禁止提权" },
         allowedPaths: { type: "array", items: { type: "string" }, description: "可选：相对 cwd 的写域白名单 Glob（如 ['src/auth/**', 'tests/auth.test.js']），仅限制写操作、不限制读取" },
@@ -85,7 +89,10 @@ const TOOLS = [
         provider: { type: "string", description: "可选指定渠道 ID" },
         model: { type: "string", description: "可选指定模型 ID" },
         temperature: { type: "number", description: "可选温度参数" },
-        maxTokens: { type: "number", description: "可选最大输出 token 数" }
+        maxTokens: { type: "number", description: "可选最大输出 token 数" },
+        maxTurns: { type: "number", description: "可选：硬预算轮数上限（单轮生成规范化为 >=1，不触发轮数中止）" },
+        maxTotalTokens: { type: "number", description: "可选：硬预算 Token 上限（>0 生效）。单轮返回并累计 usage 后达到/超过即中止并返回 budget_exhausted" },
+        maxCostUsd: { type: "number", description: "可选：硬预算费用上限（美元，>0 生效）。按渠道 pricing 估算本轮费用，超限即中止并返回 budget_exhausted" }
       }
     },
     _meta: {

@@ -518,8 +518,11 @@ export async function callSingleProvider({ provider, model, messages, tools, tem
   return callOpenAI({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
 }
 
-export async function fetchProviderModels(provider) {
-  const signal = AbortSignal.timeout(Math.min(30000, provider.timeoutMs || 20000));
+export async function fetchProviderModels(provider, options = {}) {
+  const optTimeoutMs = Number(options?.timeoutMs);
+  const signal = (Number.isFinite(optTimeoutMs) && optTimeoutMs > 0)
+    ? AbortSignal.timeout(optTimeoutMs)
+    : (options?.signal || AbortSignal.timeout(Math.min(30000, provider.timeoutMs || 20000)));
   if (provider.protocol === "anthropic") {
     const endpoint = normalizeAnthropicEndpoint(provider.baseUrl, "/models");
     const headers = {
@@ -563,7 +566,14 @@ export async function fetchProviderModels(provider) {
   return ids;
 }
 
-export async function testProvider(store, providerId, modelOverride) {
+export async function testProvider(store, providerId, modelOverride, options = {}) {
+  // 支持 testProvider(store, pid, model, { timeoutMs }) 或 testProvider(store, pid, model, 8000)
+  const rawTimeout = (typeof options === "number" || typeof options === "string")
+    ? options
+    : ((options && typeof options === "object") ? options.timeoutMs : undefined);
+  const optTimeoutMs = Number(rawTimeout);
+  const timeoutMs = (Number.isFinite(optTimeoutMs) && optTimeoutMs > 0) ? optTimeoutMs : 8000;
+
   const provider = store.getProviderWithSecret(providerId);
   if (!provider) {
     throw new Error(`未找到渠道：${providerId}`);
@@ -575,7 +585,7 @@ export async function testProvider(store, providerId, modelOverride) {
   let model = String(modelOverride || provider.defaultModel || provider.models?.[0] || "").trim();
   if (!model) {
     try {
-      const fetched = await fetchProviderModels(provider);
+      const fetched = await fetchProviderModels(provider, { timeoutMs });
       if (fetched.length > 0) {
         model = fetched[0];
       }
@@ -592,7 +602,7 @@ export async function testProvider(store, providerId, modelOverride) {
       model,
       messages: [{ role: "user", content: "Reply with OK" }],
       maxTokens: 16,
-      signal: AbortSignal.timeout(Math.min(30000, provider.timeoutMs || 30000))
+      signal: AbortSignal.timeout(timeoutMs)
     });
     const latencyMs = Date.now() - started;
     store.recordSuccess(providerId);
@@ -607,7 +617,11 @@ export async function testProvider(store, providerId, modelOverride) {
     return { ...lastTest, providerId, providerName: provider.name };
   } catch (err) {
     const latencyMs = Date.now() - started;
-    const msg = err?.message || String(err);
+    let msg = err?.message || String(err);
+    const isTimeout = err?.name === "TimeoutError" || /timeout|aborted/i.test(msg);
+    if (isTimeout) {
+      msg = `测试超时 (${timeoutMs}ms)：上游未在该时限内响应 (${String(msg).slice(0, 160)})`;
+    }
     store.recordFailure(providerId, msg);
     const lastTest = {
       ok: false,

@@ -305,7 +305,11 @@ function copyToClipboard(text) {
   if (syncOk) return Promise.resolve(true);
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(value).then(() => true, () => false);
+      // 1.5s 超时兜底：页面失焦/权限挂起时 navigator.clipboard 可能永不 resolve
+      return Promise.race([
+        navigator.clipboard.writeText(value).then(() => true, () => false),
+        new Promise((resolve) => setTimeout(() => resolve(false), 1500)),
+      ]);
     }
   } catch {}
   return Promise.resolve(false);
@@ -334,44 +338,80 @@ function extractText(result) {
 
 const API = {
   async j(path, opts = {}) {
-    const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
-    const text = await r.text();
-    let data;
-    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
-    if (!r.ok) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), { status: r.status, data });
-    return data;
+    // 前端超时 + 外部 signal 合并：timeoutMs 仅用于本地 AbortController，绝不透传给 fetch
+    const { timeoutMs = 15000, signal: extSignal, ...rest } = opts || {};
+    const timeoutNum = Number(timeoutMs) || 0;
+    let controller = null;
+    let timer = null;
+    let timedOut = false;
+    let onExtAbort = null;
+    if (timeoutNum > 0) {
+      controller = new AbortController();
+      if (extSignal) {
+        if (extSignal.aborted) controller.abort();
+        else {
+          onExtAbort = () => controller.abort();
+          extSignal.addEventListener('abort', onExtAbort, { once: true });
+        }
+      }
+      timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutNum);
+    }
+    const effSignal = controller ? controller.signal : extSignal;
+    try {
+      const r = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...rest,
+        ...(effSignal ? { signal: effSignal } : {}),
+      });
+      const text = await r.text();
+      let data;
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+      if (!r.ok) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), { status: r.status, data });
+      return data;
+    } catch (e) {
+      if (timedOut) {
+        const err = new Error(`请求超时 (${timeoutNum}ms)：${path}`);
+        err.name = 'TimeoutError';
+        throw err;
+      }
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (extSignal && onExtAbort) extSignal.removeEventListener('abort', onExtAbort);
+    }
   },
   health: () => API.j('/api/health'),
   tools: () => API.j('/api/tools'),
-  callTool: (name, args, traceId) => API.j('/api/tool', { method: 'POST', body: JSON.stringify({ name, args, traceId }) }),
+  // 长耗时外派（so_worker_execute / so_worker_generate / so_agency_summon_*）禁用前端超时
+  callTool: (name, args, traceId) => API.j('/api/tool', { method: 'POST', body: JSON.stringify({ name, args, traceId }), timeoutMs: 0 }),
   traces: () => API.j('/api/traces'),
   preset: (preset) => API.j('/api/preset', { method: 'POST', body: JSON.stringify({ preset }) }),
   rules: () => API.j('/api/rules'),
   addRule: (rule) => API.j('/api/rules', { method: 'POST', body: JSON.stringify(rule) }),
   deleteRule: (id) => API.j('/api/rules/delete', { method: 'POST', body: JSON.stringify({ id }) }),
-  fuseCheck: (payload) => API.j('/api/fuse-check', { method: 'POST', body: JSON.stringify(payload) }),
+  fuseCheck: (payload) => API.j('/api/fuse-check', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 30000 }),
   acState: () => API.j('/api/autocontinue/state'),
   acToggle: () => API.j('/api/autocontinue/toggle', { method: 'POST', body: '{}' }),
   acRacToggle: (enabled) => API.j('/api/autocontinue/resume-after-compact', { method: 'POST', body: JSON.stringify({ enabled }) }),
   skillsSearch: (q, limit = 60, model = '', translate = false, eco = 'skills', domain = '') =>
-    API.j(`/api/skills/search?q=${encodeURIComponent(q)}&limit=${limit}${model ? `&model=${encodeURIComponent(model)}` : ''}${translate ? '&translate=1' : ''}&eco=${encodeURIComponent(eco || 'skills')}${domain ? `&domain=${encodeURIComponent(domain)}` : ''}`),
-  skillsSfDomains: () => API.j('/api/skills/sf-domains'),
-  skillsRepoMeta: (source) => API.j(`/api/skills/repo-meta?source=${encodeURIComponent(source || '')}`),
-  skillsRepoReadme: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`),
-  skillsRepoUpdates: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-updates?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`),
-  skillsTranslateMd: (payload) => API.j('/api/skills/translate-md', { method: 'POST', body: JSON.stringify(payload || {}) }),
-  skillDescs: (ids) => API.j(`/api/skills/descs?ids=${encodeURIComponent((ids || []).join(','))}`),
-  skillPretranslate: (items) => API.j('/api/skills/pretranslate', { method: 'POST', body: JSON.stringify({ items }) }),
-  skillsInstall: (payload) => API.j('/api/skills/install', { method: 'POST', body: JSON.stringify(payload) }),
+    API.j(`/api/skills/search?q=${encodeURIComponent(q)}&limit=${limit}${model ? `&model=${encodeURIComponent(model)}` : ''}${translate ? '&translate=1' : ''}&eco=${encodeURIComponent(eco || 'skills')}${domain ? `&domain=${encodeURIComponent(domain)}` : ''}`, { timeoutMs: 30000 }),
+  skillsSfDomains: () => API.j('/api/skills/sf-domains', { timeoutMs: 25000 }),
+  skillsRepoMeta: (source) => API.j(`/api/skills/repo-meta?source=${encodeURIComponent(source || '')}`, { timeoutMs: 25000 }),
+  skillsRepoReadme: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`, { timeoutMs: 30000 }),
+  skillsRepoUpdates: (source, slug = '', sfId = '', githubUrl = '') => API.j(`/api/skills/repo-updates?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${githubUrl ? `&githubUrl=${encodeURIComponent(githubUrl)}` : ''}`, { timeoutMs: 30000 }),
+  skillsTranslateMd: (payload) => API.j('/api/skills/translate-md', { method: 'POST', body: JSON.stringify(payload || {}), timeoutMs: 60000 }),
+  skillDescs: (ids) => API.j(`/api/skills/descs?ids=${encodeURIComponent((ids || []).join(','))}`, { timeoutMs: 30000 }),
+  skillPretranslate: (items) => API.j('/api/skills/pretranslate', { method: 'POST', body: JSON.stringify({ items }), timeoutMs: 60000 }),
+  skillsInstall: (payload) => API.j('/api/skills/install', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 12000 }),
   skillsUninstall: (payload) => API.j('/api/skills/uninstall', { method: 'POST', body: JSON.stringify(payload) }),
   skillsInstalled: (cwd) => API.j(`/api/skills/installed?cwd=${encodeURIComponent(cwd || '')}`),
-  skillsStars: (repos) => API.j(`/api/skills/stars?repos=${encodeURIComponent((repos || []).join(','))}`),
-  skillsReadme: (source, slug, sfId = '', cwd = '', local = false) => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${cwd ? `&cwd=${encodeURIComponent(cwd)}` : ''}${local ? '&local=1' : ''}`),
+  skillsStars: (repos) => API.j(`/api/skills/stars?repos=${encodeURIComponent((repos || []).join(','))}`, { timeoutMs: 25000 }),
+  skillsReadme: (source, slug, sfId = '', cwd = '', local = false) => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${cwd ? `&cwd=${encodeURIComponent(cwd)}` : ''}${local ? '&local=1' : ''}`, { timeoutMs: 30000 }),
   skillsImportCustom: (payload) => API.j('/api/skills/import-custom', { method: 'POST', body: JSON.stringify(payload) }),
-  projectsList: () => API.j('/api/projects'),
-  translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }) }),
-  promptOptimize: (payload) => API.j('/api/prompt/optimize', { method: 'POST', body: JSON.stringify(payload) }),
-  promptPlayground: (payload) => API.j('/api/prompt/playground', { method: 'POST', body: JSON.stringify(payload) }),
+  projectsList: () => API.j('/api/projects', { timeoutMs: 25000 }),
+  translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }), timeoutMs: 60000 }),
+  promptOptimize: (payload) => API.j('/api/prompt/optimize', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),
+  promptPlayground: (payload) => API.j('/api/prompt/playground', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),
   orchState: () => API.j('/api/orch/state'),
   orchLedger: () => API.j('/api/orch/ledger'),
   orchHealth: () => API.j('/api/orch/health'),
@@ -380,9 +420,9 @@ const API = {
   orchProviderSave: (payload) => API.j('/api/orch/provider', { method: 'POST', body: JSON.stringify(payload) }),
   orchProviderToggle: (id, enabled) => API.j('/api/orch/provider/toggle', { method: 'POST', body: JSON.stringify({ id, enabled: !!enabled }) }),
   orchProviderDelete: (id) => API.j('/api/orch/provider/delete', { method: 'POST', body: JSON.stringify({ id }) }),
-  orchProviderTest: (provider, model) => API.j('/api/orch/provider/test', { method: 'POST', body: JSON.stringify({ provider, model }) }),
-  orchProviderTestModels: (provider) => API.j('/api/orch/provider/test-models', { method: 'POST', body: JSON.stringify({ provider }) }),
-  orchProviderFetchModels: (id) => API.j('/api/orch/provider/models', { method: 'POST', body: JSON.stringify({ id }) }),
+  orchProviderTest: (provider, model) => API.j('/api/orch/provider/test', { method: 'POST', body: JSON.stringify({ provider, model }), timeoutMs: 15000 }),
+  orchProviderTestModels: (provider) => API.j('/api/orch/provider/test-models', { method: 'POST', body: JSON.stringify({ provider }), timeoutMs: 45000 }),
+  orchProviderFetchModels: (id) => API.j('/api/orch/provider/models', { method: 'POST', body: JSON.stringify({ id }), timeoutMs: 30000 }),
   orchSaveRole: (payload) => API.j('/api/orch/routing/profile', { method: 'POST', body: JSON.stringify(payload) }),
   orchDeleteRole: (role) => API.j('/api/orch/routing/profile/delete', { method: 'POST', body: JSON.stringify({ role }) }),
   orchSaveSettings: (payload) => API.j('/api/orch/settings', { method: 'POST', body: JSON.stringify(payload) }),
@@ -395,7 +435,7 @@ const API = {
   orchRunDetail: (id) => API.j('/api/orch/run?id=' + encodeURIComponent(id)),
   orchBreakerReset: (id) => API.j('/api/orch/breaker/reset', { method: 'POST', body: JSON.stringify({ id }) }),
   orchBreakerResetAll: () => API.j('/api/orch/breaker/reset', { method: 'POST', body: JSON.stringify({ all: true }) }),
-  orchPlayground: (payload) => API.j('/api/orch/playground', { method: 'POST', body: JSON.stringify(payload) }),
+  orchPlayground: (payload) => API.j('/api/orch/playground', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),
   orchClearRuns: () => API.j('/api/orch/runs/clear', { method: 'POST', body: '{}' }),
   orchArchiveRuns: (ids) => API.j('/api/orch/runs/archive', { method: 'POST', body: JSON.stringify({ ids }) }),
   orchUnarchiveRuns: (ids) => API.j('/api/orch/runs/unarchive', { method: 'POST', body: JSON.stringify({ ids }) }),
@@ -405,15 +445,15 @@ const API = {
   orchRunRollback: (runId, force = false) => API.j('/api/orch/run/rollback', { method: 'POST', body: JSON.stringify({ runId, force }) }),
   orchSaveRouting: (payload) => API.j('/api/orch/routing', { method: 'POST', body: JSON.stringify(payload) }),
   orbitClearAll: (body = {}) => API.j('/api/orbit/native/clear-all', { method: 'POST', body: JSON.stringify(body) }),
-  orchAutoAssign: (body = {}) => API.j('/api/orch/routing/auto-assign', { method: 'POST', body: JSON.stringify(body) }),
+  orchAutoAssign: (body = {}) => API.j('/api/orch/routing/auto-assign', { method: 'POST', body: JSON.stringify(body), timeoutMs: 60000 }),
   orchSavePricing: (id, pricing) => API.j('/api/orch/provider/pricing', { method: 'POST', body: JSON.stringify({ id, pricing }) }),
   orbitState: () => API.j('/api/orbit/state'),
   orbitUpdateModel: (payload) => API.j('/api/orbit/native/update', { method: 'POST', body: JSON.stringify(payload) }),
   orbitRefreshMenu: () => API.j('/api/orbit/native/refresh', { method: 'POST', body: '{}' }),
-  orbitProbeModel: (name) => API.j('/api/orbit/native/probe', { method: 'POST', body: JSON.stringify({ name }) }),
+  orbitProbeModel: (name) => API.j('/api/orbit/native/probe', { method: 'POST', body: JSON.stringify({ name }), timeoutMs: 60000 }),
   orbitGenerateBat: (action, resourcesDir = '') => API.j('/api/orbit/patch/generate-bat', { method: 'POST', body: JSON.stringify({ action, resourcesDir }) }),
   orbitOpenFile: () => API.j('/api/orbit/open-custom-models', { method: 'POST', body: '{}' }),
-  orbitSyncFromOrch: () => API.j('/api/orbit/sync-orchestrator', { method: 'POST', body: JSON.stringify({ removeDemos: true, alsoMountModels: true }) }),
+  orbitSyncFromOrch: () => API.j('/api/orbit/sync-orchestrator', { method: 'POST', body: JSON.stringify({ removeDemos: true, alsoMountModels: true }), timeoutMs: 60000 }),
   orbitPruneOrphans: () => API.j('/api/orbit/native/prune-orphans', { method: 'POST', body: '{}' }),
   orbitCleanDemos: () => API.j('/api/orbit/native/clean-demos', { method: 'POST', body: '{}' }),
   expertPin: (kind, slug, pinned) => API.j('/api/pin', { method: 'POST', body: JSON.stringify({ kind, slug, pinned: !!pinned }) }),

@@ -85,11 +85,13 @@ export async function atomicPublish(pluginDir, options = {}) {
   // Step 3: 健康检查（如果 verify）
   if (verify) {
     const pluginJson = JSON.parse(readFileSync(join(versionDir, 'plugin.json'), 'utf8'));
-    if (!pluginJson.id || pluginJson.id !== 'stitu-o-workbench') {
+    const manifestName = String(pluginJson.name || pluginJson.id || '').trim();
+    const okName = pluginJson.id === 'stitu-o-workbench' || manifestName === 'stitu-o-workbench' || manifestName === 'hagemi-crew';
+    if (!okName) {
       step('HEALTH-CHECK', 'invalid plugin.json', 'fail');
       results.ok = false;
     } else {
-      step('HEALTH-CHECK', `id=${pluginJson.id} tools=${pluginJson.toolCount}`);
+      step('HEALTH-CHECK', `name=${manifestName}`);
     }
   }
 

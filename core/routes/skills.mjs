@@ -477,11 +477,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
       writeFileSync(p, md, 'utf8');
     } catch {}
   }
-  async function fetchTextWithTimeout(url, timeoutMs = 4500) {
+  async function fetchTextWithTimeout(url, timeoutMs = 4500, externalSignal = null) {
     const ctrl = new AbortController();
     const tm = setTimeout(() => ctrl.abort(), Math.max(300, timeoutMs));
+    const signal = externalSignal
+      ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([externalSignal, ctrl.signal]) : ctrl.signal)
+      : ctrl.signal;
     try {
-      const resp = await fetch(url, { headers: { 'User-Agent': 'stitu-o-workbench/2.3' }, signal: ctrl.signal });
+      const resp = await fetch(url, { headers: { 'User-Agent': 'stitu-o-workbench/2.3' }, signal });
       if (!resp.ok) return null;
       const txt = await resp.text();
       if (txt && txt.length > 20 && !txt.trim().startsWith('<!DOCTYPE')) return txt;
@@ -1056,11 +1059,25 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           fromLocal = true;
         }
         if (!skillMd && rawSource !== 'local') {
-          const deadline = Date.now() + 10000;
-          for (const u of candidates) {
-            if (Date.now() >= deadline) break;
-            const txt = await fetchTextWithTimeout(u, Math.min(4500, Math.max(400, deadline - Date.now())));
-            if (txt) { skillMd = txt; fetchedFrom = u; break; }
+          // 并发竞速：任一候选 URL 先返回即用，整体上限 3500ms，避免串行等待拖死按钮
+          try {
+            if (candidates.length) {
+              // 共享 AbortController：任一源先返回或全部失败后中止其余挂起候选，避免连接泄漏
+              const ac = new AbortController();
+              try {
+                const won = await Promise.any(candidates.map(async (u) => {
+                  const txt = await fetchTextWithTimeout(u, 3500, ac.signal);
+                  if (!txt) throw new Error('empty');
+                  return { txt, u };
+                }));
+                skillMd = won.txt;
+                fetchedFrom = won.u;
+              } finally {
+                ac.abort();
+              }
+            }
+          } catch {
+            // 全部候选失败 → 走缓存/降级
           }
           if (skillMd) {
             writeCachedSkillMd(slug, skillMd);
@@ -1083,6 +1100,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           ? `npx skills add https://github.com/${repoPart} --skill ${slug}`
           : (isSkillForge ? `${SKILLFORGE_BASE}/skill/${encodeURIComponent(sfCandidateId)}` : `npx skills add ${source} --skill ${slug}`);
         if (body?.mode === 'session-inject') {
+          // 远端不可达时按市场简介降级生成 SKILL.md，避免整个注入直接失败
+          const fallbackDesc = String(body?.fallbackDesc || '').trim();
+          let degraded = false;
+          if (!skillMd && fallbackDesc) {
+            skillMd = `# ${slug}\n\n${fallbackDesc}\n\n（注：远端 SKILL.md 暂不可达，已按市场简介降级注入）`;
+            fetchedFrom = 'fallback:' + (sourceLabel || 'market');
+            degraded = true;
+          }
           // 把真实 SKILL.md 正文（保留 Markdown 结构）写入项目规则库，并按 id 幂等覆盖
           if (!skillMd) {
             send(404, {
@@ -1122,6 +1147,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             mode: 'session-inject',
             slug,
             fetchedFrom,
+            degraded,
             local: fromLocal,
             chars: md.length,
             ruleChars: content.length,

@@ -329,34 +329,20 @@ export async function assemble(options = {}) {
         }
       }
     }
-    // 写 plugin.json（保留 id='stitu-o-workbench' 兼容 publish.mjs，其余元数据与根目录 plugin.json / public-surface.lock.json 对齐）
+    // 写 plugin.json（仅输出 agy manifest 认可的合法字段，避免 --strict 下 unknown field 警告）
     const rootPlugin = JSON.parse(readFileSync(join(ROOT, 'plugin.json'), 'utf8'));
     const surfaceLock = JSON.parse(readFileSync(join(ROOT, 'public-surface.lock.json'), 'utf8'));
     const realToolCount = Number(surfaceLock?.summary?.totalTools) || (Array.isArray(surfaceLock?.tools) ? surfaceLock.tools.length : 25);
-    const pluginJson = {
-      id: 'stitu-o-workbench',
-      name: rootPlugin.displayName || rootPlugin.name || '哈基米工程队 (HaGemi Crew)',
-      version: rootPlugin.version || SELF_VERSION,
-      description: rootPlugin.description || '',
-      buildMetadata: buildMeta,
-      toolPrefix: 'so_',
-      envPrefix: 'STITUO_',
-      logTag: '[stitu-o]',
-      dataDir: '~/.gemini/stitu-o-studio/',
-      toolCount: realToolCount,
-      processModel: 'hybrid',
-      upstreams: upstreamList.map(u => ({
-        id: u.id,
-        control: u.control,
-        processModel: u.control === 'controlled' ? 'in-process' : 'subprocess-mcp',
-        mcpTools: u.mcpTools,
-        version: u.version,
-        sha256: u.sha256,
-      })),
-      generatedAt: new Date().toISOString(),
-    };
-    writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify(pluginJson, null, 2), 'utf8');
-    step('PLUGIN-JSON', `id=${pluginJson.id} tools=${pluginJson.toolCount}`);
+    const pick = (k) => (rootPlugin[k] !== undefined ? rootPlugin[k] : undefined);
+    const pluginJson = {};
+    for (const k of ['$schema', 'name', 'displayName', 'description', 'version', 'logo', 'author', 'homepage', 'repository', 'license', 'keywords', 'suggestedPrompts', 'category']) {
+      const v = pick(k);
+      if (v !== undefined && v !== null && v !== '') pluginJson[k] = v;
+    }
+    if (!pluginJson.name) pluginJson.name = 'hagemi-crew';
+    if (!pluginJson.version) pluginJson.version = SELF_VERSION;
+    writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify(pluginJson, null, 2) + '\n', 'utf8');
+    step('PLUGIN-JSON', `name=${pluginJson.name} version=${pluginJson.version} tools=${realToolCount}`);
   } else {
     step('PLUGIN-GEN', 'dry-run skip');
   }

@@ -65,7 +65,7 @@
       budgetSave: '保存预算', budgetReset: '重置已用计数', budgetResetDone: '已重置本房间累计 Token 计数',
       budgetSaved: '已更新房间预算上限', budgetExhaustedHint: '已达上限：点此调高预算或重置计数',
       forkBtn: '🌿 分叉', forkTitleSuffix: ' (分叉)', forkedNotify: '已从该消息分叉出平行房间',
-      saveRuleMsg: '🛡️ 入避坑库', deleteConfirm: '彻底删除该房间？删除后无法从界面找回。',
+      saveRuleMsg: '🛡️ 入避坑库', deleteConfirm: '确定删除该房间？将移入回收站保留 7 天，期间可随时还原。',
       autoStoppedBudget: '已达房间预算上限，提前停止',
       exportDone: '已导出 Markdown', exportFailed: '导出失败：', exportEmpty: '导出内容为空', exportDownloadHint: '（浏览器默认下载目录）',
       exportMdTitle: '📄 导出 Markdown', exportDirLabel: '保存目录', exportGo: '前往', exportUp: '⬆ 上级目录',
@@ -141,7 +141,7 @@
       budgetSave: 'Save Budget', budgetReset: 'Reset Counter', budgetResetDone: 'Room token counter reset',
       budgetSaved: 'Room budget cap updated', budgetExhaustedHint: 'Limit reached: raise budget or reset counter here',
       forkBtn: '🌿 Fork', forkTitleSuffix: ' (Fork)', forkedNotify: 'Forked a parallel room from this message',
-      saveRuleMsg: '🛡️ To Rules', deleteConfirm: 'Permanently delete this room? This cannot be undone in UI.',
+      saveRuleMsg: '🛡️ To Rules', deleteConfirm: 'Delete this room? It will move to Trash and be kept for 7 days (restorable anytime).',
       autoStoppedBudget: 'Stopped early: room budget reached',
       exportDone: 'Markdown exported', exportFailed: 'Export failed: ', exportEmpty: 'Export returned empty content', exportDownloadHint: ' (browser download folder)',
       exportMdTitle: '📄 Export Markdown', exportDirLabel: 'Save to folder', exportGo: 'Go', exportUp: '⬆ Parent folder',
@@ -165,6 +165,33 @@
     if (typeof obj === 'string') return obj;
     return isEn() ? (obj.en || obj.zh || '') : (obj.zh || obj.en || '');
   }
+  // 页内确认弹窗优先（内嵌 sidecar 页面会静默压制原生 window.confirm 返回 false）
+  function hasUsableConfirmModal() {
+    if (typeof window.stituConfirm !== 'function') return false;
+    const modal = document.getElementById('stitu-confirm-modal');
+    if (!modal) return false;
+    if (!document.getElementById('stitu-confirm-ok') || !document.getElementById('stitu-confirm-cancel')) return false;
+    // 上一次确认弹窗仍未收尾（open 残留）属于非预期状态，退回原生 confirm 以免并发点击串台
+    if (modal.classList.contains('open')) return false;
+    return true;
+  }
+  async function confirmDialog(message, opts = {}) {
+    const o = opts || {};
+    const msg = String(message == null ? '' : message);
+    const title = o.title || (isEn() ? 'Confirm' : '确认操作');
+    const okText = o.okText || (isEn() ? 'Confirm' : '确认');
+    const cancelText = o.cancelText || (isEn() ? 'Cancel' : '取消');
+    const danger = o.danger !== false; // 默认危险操作样式
+    if (hasUsableConfirmModal()) {
+      try {
+        const res = await window.stituConfirm({ title, message: msg, okText, cancelText, danger });
+        return !!res;
+      } catch (err) {
+        console.warn('[chatroom] stituConfirm failed, fallback to window.confirm', err);
+      }
+    }
+    try { return !!window.confirm(msg); } catch { return false; }
+  }
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -173,14 +200,43 @@
   function notify(msg, type) {
     if (typeof window.toast === 'function') window.toast(msg, type || 'ok');
   }
+  const API_TIMEOUT_MS = 15000;
   async function api(url, opts) {
-    const r = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      ...(opts || {})
-    });
-    const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
-    if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
-    return j;
+    const { timeoutMs = API_TIMEOUT_MS, signal: extSignal, ...rest } = opts || {};
+    const ctrl = new AbortController();
+    let timer = null;
+    let timedOut = false;
+    const onExtAbort = () => { try { ctrl.abort(extSignal?.reason); } catch { try { ctrl.abort(); } catch {} } };
+    if (extSignal) {
+      if (extSignal.aborted) onExtAbort();
+      else { try { extSignal.addEventListener('abort', onExtAbort, { once: true }); } catch {} }
+    }
+    if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try { ctrl.abort(new Error('timeout')); } catch { try { ctrl.abort(); } catch {} }
+      }, timeoutMs);
+    }
+    try {
+      const r = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...rest,
+        signal: ctrl.signal
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+      if (!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    } catch (err) {
+      if (timedOut) {
+        const te = new Error(`请求超时（${timeoutMs}ms）：${url}`);
+        te.name = 'TimeoutError';
+        throw te;
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (extSignal) { try { extSignal.removeEventListener('abort', onExtAbort); } catch {} }
+    }
   }
   function renderFatal(err) {
     const el = state.root;
@@ -218,6 +274,8 @@
     memSearchQuery: '',
     memSearchResults: [],
     trashPersonas: [],
+    trashRooms: [],
+    roomTrashOpen: false,
     journalEntries: [],
     replyTo: null,
     msgFilterText: '',
@@ -243,6 +301,9 @@
     atStartPos: -1,
     rightTab: 'members',
     sse: null,
+    sseRoomId: null,
+    roomLoadSeq: 0,
+    roomLoadAbort: null,
     statusText: '',
     budgetMenuOpen: false,
     snippetMenuOpen: false,
@@ -254,6 +315,7 @@
 
   function closeSse() {
     if (state.sse) { try { state.sse.close(); } catch {} state.sse = null; }
+    state.sseRoomId = null;
   }
 
   function saveLastSeen() {
@@ -304,6 +366,7 @@
     try {
       const es = new EventSource('/api/chatrooms/' + encodeURIComponent(roomId) + '/events');
       state.sse = es;
+      state.sseRoomId = roomId;
       es.onmessage = (ev) => {
         try {
           const data = JSON.parse(ev.data);
@@ -511,6 +574,10 @@
         render();
       }
       startUnreadPoller();
+      api('/api/chatrooms/trash').then(r => {
+        state.trashRooms = r.trash || [];
+        renderRoomsOnly();
+      }).catch(() => {});
     } catch (err) {
       console.error('[chatroom] loadOverview failed', err);
       notify(t('loadFailedPrefix') + (err?.message || String(err)), 'err');
@@ -521,44 +588,68 @@
   async function loadRoomDetail(roomId, quiet) {
     if (!roomId) return;
     const prevId = state.activeRoomId;
-    const res = await api('/api/chatrooms/' + encodeURIComponent(roomId));
-    state.activeRoomId = roomId;
-    state.room = res.room;
-    state.messages = res.messages || [];
-    state.summaries = res.summaries || [];
-    state.snapshot = res.snapshot || null;
-    markRoomRead(roomId, state.messages.length);
+    const seq = ++state.roomLoadSeq;
+    if (state.roomLoadAbort) { try { state.roomLoadAbort.abort(); } catch {} }
+    const abort = new AbortController();
+    state.roomLoadAbort = abort;
+    const signal = abort.signal;
+    // 切换房间前先断开旧 SSE，释放 HTTP/1.1 连接（同一 origin 连接数有限，否则并发请求会被饿死）
+    if (prevId !== roomId) closeSse();
     try {
-      const [memRes, evRes] = await Promise.all([
-        api('/api/chatrooms/' + encodeURIComponent(roomId) + '/memory').catch(() => null),
-        api('/api/chatrooms/eval-matrix').catch(() => null)
-      ]);
-      if (memRes) {
-        state.memory = memRes.memory || { sharedFacts: [], memberNotes: {} };
-        state.episodes = memRes.episodes || [];
-        state.globalNotes = memRes.globalNotes || {};
+      let res;
+      try {
+        res = await api('/api/chatrooms/' + encodeURIComponent(roomId), { signal });
+      } catch (err) {
+        if (seq !== state.roomLoadSeq) return;
+        throw err;
       }
-      if (evRes) { state.evalMatrix = evRes.matrix?.entries || []; }
-    } catch {}
-    if (prevId !== roomId) {
-      state.selectedMentions.clear();
-      state.rulesMenuOpen = false;
-      state.filterMenuOpen = false;
-      state.budgetMenuOpen = false;
-      state.snippetMenuOpen = false;
-      state.voteMenuOpen = false;
-      state.blindRevealAnim = false;
-      window.HaGemiTheater?.stopSpeaking?.();
-      connectSse(roomId);
-      render();
-      const box = state.root && state.root.querySelector('#cr-messages');
-      if (box) box.scrollTop = box.scrollHeight;
-    } else if (quiet) {
-      renderMessagesOnly(false);
-    } else {
-      render();
-      const box = state.root && state.root.querySelector('#cr-messages');
-      if (box) box.scrollTop = box.scrollHeight;
+      if (seq !== state.roomLoadSeq) return;
+      state.activeRoomId = roomId;
+      state.room = res.room;
+      state.messages = res.messages || [];
+      state.summaries = res.summaries || [];
+      state.snapshot = res.snapshot || null;
+      markRoomRead(roomId, state.messages.length);
+      try {
+        const [memRes, evRes] = await Promise.all([
+          api('/api/chatrooms/' + encodeURIComponent(roomId) + '/memory', { signal }).catch(() => null),
+          api('/api/chatrooms/eval-matrix', { signal }).catch(() => null)
+        ]);
+        if (seq !== state.roomLoadSeq) return;
+        if (memRes) {
+          state.memory = memRes.memory || { sharedFacts: [], memberNotes: {} };
+          state.episodes = memRes.episodes || [];
+          state.globalNotes = memRes.globalNotes || {};
+        }
+        if (evRes) { state.evalMatrix = evRes.matrix?.entries || []; }
+      } catch {}
+      if (seq !== state.roomLoadSeq) return;
+      if (prevId !== roomId) {
+        state.selectedMentions.clear();
+        state.rulesMenuOpen = false;
+        state.filterMenuOpen = false;
+        state.budgetMenuOpen = false;
+        state.snippetMenuOpen = false;
+        state.voteMenuOpen = false;
+        state.blindRevealAnim = false;
+        window.HaGemiTheater?.stopSpeaking?.();
+        connectSse(roomId);
+        render();
+        const box = state.root && state.root.querySelector('#cr-messages');
+        if (box) box.scrollTop = box.scrollHeight;
+      } else {
+        // 快速 A→B→A 切回原 active 房间时 SSE 已在切离时关闭，此处补连
+        if (state.sseRoomId !== roomId) connectSse(roomId);
+        if (quiet) {
+          renderMessagesOnly(false);
+        } else {
+          render();
+          const box = state.root && state.root.querySelector('#cr-messages');
+          if (box) box.scrollTop = box.scrollHeight;
+        }
+      }
+    } finally {
+      if (state.roomLoadAbort === abort) state.roomLoadAbort = null;
     }
   }
 
@@ -626,7 +717,8 @@
     try {
       const turnRes = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/turn', {
         method: 'POST',
-        body: JSON.stringify({ content, mentions, attachments, replyTo })
+        body: JSON.stringify({ content, mentions, attachments, replyTo }),
+        timeoutMs: 0
       });
       if (turnRes?.modelHealth) state.modelHealth = turnRes.modelHealth;
       api('/api/chatrooms').then(r => { state.rooms = r.rooms || []; renderRoomsOnly(); }).catch(() => {});
@@ -643,7 +735,7 @@
     state.statusText = isEn() ? 'Running next round…' : '正在进行下一轮交锋…';
     updateStatusStrip();
     try {
-      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/next-round', { method: 'POST', body: '{}' });
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/next-round', { method: 'POST', body: '{}', timeoutMs: 0 });
       await loadRoomDetail(state.room.id, false);
     } catch (e) { notify(e.message, 'err'); }
     finally { state.statusText = ''; updateStatusStrip(); }
@@ -654,7 +746,7 @@
     state.statusText = isEn() ? 'HaGemi members are chatting on their own (3 rounds)…' : '🔥 哈基米们正在自由热聊（连聊 3 轮，随时可点暂停）…';
     updateStatusStrip();
     try {
-      const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-chat', { method: 'POST', body: JSON.stringify({ rounds: 3 }) });
+      const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-chat', { method: 'POST', body: JSON.stringify({ rounds: 3 }), timeoutMs: 0 });
       const r = res?.result || {};
       if (r.stoppedByBudget) {
         notify(isEn()
@@ -681,7 +773,7 @@
     state.statusText = isEn() ? 'Synthesizing summary…' : '主席正在提炼结构化纪要…';
     updateStatusStrip();
     try {
-      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/summarize', { method: 'POST', body: '{}' });
+      await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/summarize', { method: 'POST', body: '{}', timeoutMs: 0 });
       state.rightTab = 'summary';
       notify(isEn() ? 'Summary generated' : '结构化纪要已生成');
       await loadRoomDetail(state.room.id, true);
@@ -816,7 +908,13 @@
           res = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md', { method: 'POST', body: JSON.stringify(payload) });
         } catch (e) {
           if (/already exists/i.test(String(e.message || ''))) {
-            if (!window.confirm(t('exportOverwriteConfirm'))) return;
+            const okOverwrite = await confirmDialog(t('exportOverwriteConfirm'), {
+              title: isEn() ? 'Overwrite File' : '覆盖文件',
+              okText: isEn() ? 'Overwrite' : '覆盖',
+              cancelText: isEn() ? 'Cancel' : '取消',
+              danger: true
+            });
+            if (!okOverwrite) return;
             res = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/export-md', { method: 'POST', body: JSON.stringify({ ...payload, overwrite: true }) });
           } else {
             throw e;
@@ -1075,7 +1173,7 @@
 
   function buildRoomsHtml() {
     const modes = t('modes');
-    return state.rooms.length ? state.rooms.map(rm => {
+    const roomsHtml = state.rooms.length ? state.rooms.map(rm => {
       const unread = getUnreadCount(rm);
       return `
       <div class="cr-room-item ${rm.id === state.activeRoomId ? 'active' : ''} ${rm.pinned ? 'pinned' : ''}" data-cr-room="${esc(rm.id)}">
@@ -1089,6 +1187,40 @@
       </div>
     `;
     }).join('') : `<div class="cr-empty">${esc(t('emptyHint'))}</div>`;
+    return roomsHtml + buildRoomTrashHtml();
+  }
+
+  function buildRoomTrashHtml() {
+    const items = state.trashRooms || [];
+    const title = isEn() ? `Trash (${items.length})` : `回收站 (${items.length})`;
+    const hint = isEn() ? 'Kept up to 7 days' : '最多保留 7 天';
+    const body = !state.roomTrashOpen ? '' : (
+      items.length
+        ? `<div class="cr-trash-list" style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+             <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--sub)">
+               <span>${esc(hint)}</span>
+               <button type="button" class="cr-mini-btn" data-cr-trash-empty="1" style="color:var(--err,#f87171)">${isEn() ? 'Empty' : '清空'}</button>
+             </div>
+             ${items.map(tr => `
+               <div class="cr-trash-item" data-cr-trash-row="${esc(tr.trashId)}" style="opacity:.82;padding:6px 8px;display:flex;gap:6px;align-items:center;border-radius:8px">
+                 <div style="min-width:0;flex:1">
+                   <div class="r-title" style="font-size:12px">${esc(tr.title || tr.roomId)}</div>
+                   <div class="r-meta">${isEn() ? `${esc(tr.remainDays)}d left` : `剩 ${esc(tr.remainDays)} 天`} · ${esc(tr.messageCount || 0)} ${isEn() ? 'msgs' : '条消息'}</div>
+                 </div>
+                 <button type="button" class="cr-mini-btn" data-cr-trash-restore="${esc(tr.trashId)}" title="${isEn() ? 'Restore' : '还原房间'}">↩</button>
+                 <button type="button" class="cr-mini-btn" data-cr-trash-purge="${esc(tr.trashId)}" style="color:var(--err,#f87171)" title="${isEn() ? 'Delete permanently' : '彻底删除'}">✕</button>
+               </div>
+             `).join('')}
+           </div>`
+        : `<div class="cr-empty" style="padding:8px 4px;font-size:11.5px">${isEn() ? 'Trash is empty (kept 7 days)' : '回收站为空（删除的房间最多保留 7 天）'}</div>`
+    );
+    return `<div style="margin-top:10px;border-top:1px dashed var(--border);padding-top:8px">
+      <button type="button" class="cr-mini-btn" data-cr-trash-toggle="1" style="width:100%;display:flex;justify-content:space-between;align-items:center">
+        <span>🗑 ${esc(title)}</span>
+        <span>${state.roomTrashOpen ? '▾' : '▸'}</span>
+      </button>
+      ${body}
+    </div>`;
   }
 
   function renderRoomsOnly() {
@@ -1864,25 +1996,8 @@
     if (!root) return;
     root.querySelectorAll('[data-cr-tpl]').forEach(b => b.addEventListener('click', () => createFromTemplate(b.dataset.crTpl).catch(e => notify(e.message, 'err'))));
     root.querySelector('#cr-btn-new-room')?.addEventListener('click', () => createBlankRoom().catch(e => notify(e.message, 'err')));
-    root.querySelectorAll('[data-cr-room]').forEach(el => el.addEventListener('click', (e) => {
-      if (e.target.closest('[data-cr-del]') || e.target.closest('[data-cr-pin]')) return;
-      loadRoomDetail(el.dataset.crRoom, false).catch(err => notify(err.message, 'err'));
-    }));
-    root.querySelectorAll('[data-cr-pin]').forEach(b => b.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const id = b.dataset.crPin;
-      const nextPinned = b.dataset.crPinned !== '1';
-      await api('/api/chatrooms/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ pinned: nextPinned }) });
-      const res = await api('/api/chatrooms');
-      state.rooms = res.rooms || [];
-      renderRoomsOnly();
-    }));
-    root.querySelectorAll('[data-cr-del]').forEach(b => b.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (!window.confirm(t('deleteConfirm'))) return;
-      await api('/api/chatrooms/' + encodeURIComponent(b.dataset.crDel), { method: 'DELETE' });
-      await loadOverview();
-    }));
+    // [data-cr-room] / [data-cr-pin] / [data-cr-del] 统一由 ensureDelegatedListeners() 在 root 上事件委托处理，
+    // 此处不可再直接绑定，否则一次点击会并发触发两次 loadRoomDetail。
     root.querySelectorAll('[data-cr-rtab]').forEach(b => b.addEventListener('click', () => { state.rightTab = b.dataset.crRtab; render(); }));
     root.querySelector('#cr-btn-attach')?.addEventListener('click', () => {
       root.querySelector('#cr-file-inp')?.click();
@@ -1926,7 +2041,7 @@
       if (!state.room) return;
       notify(isEn() ? 'Checking member models…' : '正在检测各成员模型在线状态…');
       try {
-        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/check-health', { method: 'POST', body: '{}' });
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/check-health', { method: 'POST', body: '{}', timeoutMs: 0 });
         state.modelHealth = res.modelHealth || {};
         notify(isEn() ? 'Online status updated' : '在线状态检测完成');
         render();
@@ -2101,7 +2216,7 @@
       state.statusText = t('voting');
       updateStatusStrip();
       try {
-        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/vote', { method: 'POST', body: JSON.stringify({ topic }) });
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/vote', { method: 'POST', body: JSON.stringify({ topic }), timeoutMs: 0 });
         state.voteMenuOpen = false;
         notify(t('voteDone'));
         await loadRoomDetail(state.room.id, false);
@@ -2286,7 +2401,7 @@
     }));
     root.querySelectorAll('[data-cr-regen]').forEach(b => b.addEventListener('click', async () => {
       try {
-        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crRegen }) });
+        await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: b.dataset.crRegen }), timeoutMs: 0 });
         await loadRoomDetail(state.room.id, true);
       } catch (e) { notify(e.message, 'err'); }
     }));
@@ -2311,7 +2426,8 @@
         notify(isEn() ? `Benchmarking ${m.modelBinding.model}…` : `正在用 3 道考卷摸底测试 ${m.modelBinding.model}…`);
         const res = await api('/api/chatrooms/eval/benchmark', {
           method: 'POST',
-          body: JSON.stringify({ providerId: m.modelBinding.providerId, model: m.modelBinding.model, slot: m.slot || 'redteam' })
+          body: JSON.stringify({ providerId: m.modelBinding.providerId, model: m.modelBinding.model, slot: m.slot || 'redteam' }),
+          timeoutMs: 0
         });
         if (res.matrix?.entries) state.evalMatrix = res.matrix.entries;
         notify(isEn() ? 'Benchmark finished & saved to leaderboard' : '摸底考卷完成，已更新评测榜单');
@@ -2320,7 +2436,7 @@
     });
     root.querySelector('#cr-btn-smart-seat')?.addEventListener('click', async () => {
       try {
-        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/smart-seat', { method: 'POST', body: '{}' });
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/smart-seat', { method: 'POST', body: '{}', timeoutMs: 0 });
         state.room = res.room;
         if (res.matrix?.entries) state.evalMatrix = res.matrix.entries;
         notify(isEn() ? '5-slot smart seating applied' : '已完成 5 槽位智能排座与异构模型分配');
@@ -2390,8 +2506,14 @@
     });
     root.querySelectorAll('[data-cr-del-fact]').forEach(b => b.addEventListener('click', async () => {
       const isHard = b.dataset.crHard === '1';
-      if (isHard && !window.confirm(isEn() ? 'This memory has high importance (>=0.7). Confirm delete?' : '该记忆受重要度硬保护（>=0.7），确定要删除吗？')) {
-        return;
+      if (isHard) {
+        const okHard = await confirmDialog(isEn() ? 'This memory has high importance (>=0.7). Confirm delete?' : '该记忆受重要度硬保护（>=0.7），确定要删除吗？', {
+          title: isEn() ? 'Delete Protected Memory' : '删除受保护记忆',
+          okText: isEn() ? 'Delete' : '删除',
+          cancelText: isEn() ? 'Cancel' : '取消',
+          danger: true
+        });
+        if (!okHard) return;
       }
       try {
         const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/memory/fact/' + encodeURIComponent(b.dataset.crDelFact) + (isHard ? '?force=1' : ''), { method: 'DELETE' });
@@ -2432,7 +2554,7 @@
     }));
     root.querySelector('#cr-btn-auto-assign')?.addEventListener('click', async () => {
       try {
-        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-assign', { method: 'POST', body: '{}' });
+        const res = await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/auto-assign', { method: 'POST', body: '{}', timeoutMs: 0 });
         state.room = res.room;
         notify(isEn() ? 'Heterogeneous models assigned' : '已完成一键异构模型分配');
         render();
@@ -2590,9 +2712,92 @@
       const delRoomBtn = target.closest('[data-cr-del]');
       if (delRoomBtn) {
         e.stopPropagation();
-        if (!window.confirm(t('deleteConfirm'))) return;
-        await api('/api/chatrooms/' + encodeURIComponent(delRoomBtn.dataset.crDel), { method: 'DELETE' });
-        await loadOverview();
+        const delRoomId = delRoomBtn.dataset.crDel;
+        const okDel = await confirmDialog(t('deleteConfirm'), {
+          title: isEn() ? 'Delete Room' : '删除房间',
+          okText: isEn() ? 'Delete' : '删除',
+          cancelText: isEn() ? 'Cancel' : '取消',
+          danger: true
+        });
+        if (!okDel) return;
+        try {
+          await api('/api/chatrooms/' + encodeURIComponent(delRoomId), { method: 'DELETE' });
+          await loadOverview();
+          try {
+            const trRes = await api('/api/chatrooms/trash');
+            state.trashRooms = trRes.trash || [];
+            renderRoomsOnly();
+          } catch {}
+        } catch (err) {
+          notify((isEn() ? 'Delete failed: ' : '删除失败：') + (err?.message || String(err)), 'err');
+        }
+        return;
+      }
+      if (target.closest('[data-cr-trash-toggle]')) {
+        state.roomTrashOpen = !state.roomTrashOpen;
+        if (state.roomTrashOpen) {
+          try {
+            const r = await api('/api/chatrooms/trash');
+            state.trashRooms = r.trash || [];
+          } catch {}
+        }
+        renderRoomsOnly();
+        return;
+      }
+      const restoreTrashBtn = target.closest('[data-cr-trash-restore]');
+      if (restoreTrashBtn) {
+        e.stopPropagation();
+        try {
+          const r = await api('/api/chatrooms/trash/restore', {
+            method: 'POST',
+            body: JSON.stringify({ trashId: restoreTrashBtn.dataset.crTrashRestore })
+          });
+          state.trashRooms = r.trash || [];
+          notify(isEn() ? 'Room restored from trash' : '已从回收站还原房间');
+          await loadOverview();
+          if (r?.room?.id) await loadRoomDetail(r.room.id, false);
+        } catch (err) { notify(err?.message || String(err), 'err'); }
+        return;
+      }
+      const purgeTrashBtn = target.closest('[data-cr-trash-purge]');
+      if (purgeTrashBtn) {
+        e.stopPropagation();
+        const okPurge = await confirmDialog(
+          isEn() ? 'Permanently delete this room? This cannot be undone.' : '确定彻底删除该房间？此操作不可恢复。',
+          {
+            title: isEn() ? 'Delete Permanently' : '彻底删除',
+            okText: isEn() ? 'Delete' : '彻底删除',
+            cancelText: isEn() ? 'Cancel' : '取消',
+            danger: true
+          }
+        );
+        if (!okPurge) return;
+        try {
+          const r = await api('/api/chatrooms/trash/' + encodeURIComponent(purgeTrashBtn.dataset.crTrashPurge), { method: 'DELETE' });
+          state.trashRooms = r.trash || [];
+          notify(isEn() ? 'Room permanently deleted' : '已彻底删除房间');
+          renderRoomsOnly();
+        } catch (err) { notify(err?.message || String(err), 'err'); }
+        return;
+      }
+      if (target.closest('[data-cr-trash-empty]')) {
+        e.stopPropagation();
+        const okEmpty = await confirmDialog(
+          isEn() ? 'Empty room trash permanently?' : '确定清空房间回收站？清空后不可恢复。',
+          {
+            title: isEn() ? 'Empty Trash' : '清空回收站',
+            okText: isEn() ? 'Empty' : '清空',
+            cancelText: isEn() ? 'Cancel' : '取消',
+            danger: true
+          }
+        );
+        if (!okEmpty) return;
+        try {
+          await api('/api/chatrooms/trash/empty', { method: 'POST', body: '{}' });
+          state.trashRooms = [];
+          notify(isEn() ? 'Room trash emptied' : '已清空房间回收站');
+          renderRoomsOnly();
+        } catch (err) { notify(err?.message || String(err), 'err'); }
         return;
       }
       const replyBtn = target.closest('[data-cr-reply]');
@@ -2639,7 +2844,7 @@
       const regenBtn = target.closest('[data-cr-regen]');
       if (regenBtn && state.room) {
         try {
-          await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: regenBtn.dataset.crRegen }) });
+          await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/regenerate', { method: 'POST', body: JSON.stringify({ msgId: regenBtn.dataset.crRegen }), timeoutMs: 0 });
           await refreshMessagesQuietly(state.room.id);
         } catch (err) { notify(err.message, 'err'); }
         return;

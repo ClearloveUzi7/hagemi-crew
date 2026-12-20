@@ -111,7 +111,7 @@ function skillWakeText(slug, source) {
 
 // 统一「注入会话」入口：须在点击事件同步栈内调用（内部先同步写剪贴板，再等后端）
 async function injectSkillToSession(opts = {}) {
-  const { slug, source = '', sfId = '', cwd = '', eco = '', local = false, button = null, toastSuccess = true } = opts;
+  const { slug, source = '', sfId = '', cwd = '', eco = '', local = false, button = null, toastSuccess = true, fallbackDesc = '' } = opts;
   const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
   const displaySource = local ? '' : source;
   const clipPromise = copyToClipboard(skillWakeText(slug, displaySource));
@@ -130,31 +130,37 @@ async function injectSkillToSession(opts = {}) {
       cwd: cwd || ($('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools'),
     };
     if (eco) payload.eco = eco;
+    payload.fallbackDesc = String(fallbackDesc || '').slice(0, 1200);
     const res = await API.skillsInstall(payload);
     const copied = await clipPromise;
     const len = Number(res?.chars || (res?.skillMd ? String(res.skillMd).length : 0)) || 0;
     const ruleId = res?.ruleId || ('skill-' + slug);
+    const degraded = Boolean(res?.degraded);
     if (toastSuccess) {
+      const degradeHintEn = 'remote SKILL.md unreachable — injected brief description only (not the full spec)';
+      const degradeHintZh = '远端 SKILL.md 不可达，本次注入的是简略描述（非完整规范）';
       if (isEn) {
         toast(copied
-          ? `Injected rule ${ruleId} (${len} chars) & copied @${slug}`
-          : `Injected rule ${ruleId} (${len} chars), but clipboard copy failed — please type @${slug} manually`,
-          copied ? undefined : 'err');
+          ? `Injected rule ${ruleId} (${len} chars) & copied @${slug}${degraded ? ` — ${degradeHintEn}` : ''}`
+          : `Injected rule ${ruleId} (${len} chars), but clipboard copy failed — please type @${slug} manually${degraded ? ` — ${degradeHintEn}` : ''}`,
+          degraded ? 'warn' : (copied ? undefined : 'err'));
       } else {
         toast(copied
-          ? `已注入规则 ${ruleId}（${len} 字符），并复制唤醒词 @${slug} 到剪贴板`
-          : `已注入规则 ${ruleId}（${len} 字符），但剪贴板写入失败，请手动输入 @${slug}`,
-          copied ? undefined : 'err');
+          ? `已注入规则 ${ruleId}（${len} 字符），并复制唤醒词 @${slug} 到剪贴板${degraded ? ` —— ${degradeHintZh}` : ''}`
+          : `已注入规则 ${ruleId}（${len} 字符），但剪贴板写入失败，请手动输入 @${slug}${degraded ? ` —— ${degradeHintZh}` : ''}`,
+          degraded ? 'warn' : (copied ? undefined : 'err'));
       }
     }
     if (typeof loadRules === 'function') loadRules();
-    return { ok: true, copied, len, ruleId, res };
+    return { ok: true, copied, len, ruleId, degraded, res };
   } catch (e) {
     const copied = await clipPromise;
-    if (isEn) {
-      toast(`Inject session failed: ${e.message || e}${copied ? ' (wake prompt copied to clipboard)' : ''}`, 'err');
-    } else {
-      toast(`注入会话失败：${e.message || e}${copied ? '（唤醒词已复制到剪贴板）' : ''}`, 'err');
+    if (toastSuccess) {
+      if (isEn) {
+        toast(`Inject session failed: ${e.message || e}${copied ? ' (wake prompt copied to clipboard)' : ''}`, 'err');
+      } else {
+        toast(`注入会话失败：${e.message || e}${copied ? '（唤醒词已复制到剪贴板）' : ''}`, 'err');
+      }
     }
     return { ok: false, copied, error: e };
   } finally {
@@ -678,7 +684,7 @@ function renderCustomAndFavSkills() {
     const act = b.dataset.favAct;
     const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
     if (act === 'session') {
-      await injectSkillToSession({ slug: s.slug, source: s.source, sfId: s.sfId || '', cwd, local: s.source === 'local', button: b });
+      await injectSkillToSession({ slug: s.slug, source: s.source, sfId: s.sfId || '', cwd, local: s.source === 'local', button: b, fallbackDesc: s.description || '' });
       return;
     }
     b.disabled = true;
@@ -890,7 +896,7 @@ function renderSkillCards() {
     const sfId = item?.sfId || '';
     const cwd = $('#skill-target-cwd').value.trim() || 'E:/AGY-Office/AGY-Tools';
     if (act === 'session') {
-      await injectSkillToSession({ slug, source, sfId, cwd, eco: CUR_SKILL_ECO, button: btn });
+      await injectSkillToSession({ slug, source, sfId, cwd, eco: CUR_SKILL_ECO, button: btn, fallbackDesc: item?.description || '' });
       return;
     }
     btn.disabled = true;
@@ -923,24 +929,34 @@ function renderSkillCards() {
   }));
 
   // 一键将 Skill 带入执行控制台（同时自动注入会话规则并预填执行控制台任务）
-  $$('[data-skill-cockpit]').forEach(btn => btn.addEventListener('click', async () => {
+  $$('[data-skill-cockpit]').forEach(btn => btn.addEventListener('click', () => {
     const slug = btn.dataset.skillCockpit;
     const source = btn.dataset.ssrc;
     const desc = btn.dataset.sdesc || '';
     const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
     const cwd = $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
-    const injectRes = await injectSkillToSession({ slug, source, sfId: item?.sfId || '', cwd, eco: CUR_SKILL_ECO, toastSuccess: false });
-    const curTask = $('#flow-task').value.trim();
-    const skillPrefix = `[挂载技能规范: @${slug} (${source})] ${desc}\n`;
-    $('#flow-task').value = curTask ? `${skillPrefix}\n当前任务：${curTask}` : `${skillPrefix}\n请按该技能标准工作流执行任务：`;
-    switchPerspective('cockpit');
-    if (injectRes?.ok) {
-      toast(injectRes.copied
-        ? `已将 Skill [${slug}] 挂载到执行控制台 Step 01，已注入会话并复制唤醒词`
-        : `已将 Skill [${slug}] 挂载到执行控制台 Step 01，已注入会话（剪贴板不可用）`);
-    } else {
-      toast(`已将 Skill [${slug}] 带入执行控制台，但会话注入失败：${injectRes?.error?.message || injectRes?.error || '未知错误'}`, 'err');
+    // 同步先切控制台 + 预填任务，保证 UI 立即响应（<500ms），不被网络阻塞
+    const taskEl = $('#flow-task');
+    if (taskEl) {
+      const curTask = taskEl.value.trim();
+      const skillPrefix = `[挂载技能规范: @${slug} (${source})] ${desc}\n`;
+      taskEl.value = curTask ? `${skillPrefix}\n当前任务：${curTask}` : `${skillPrefix}\n请按该技能标准工作流执行任务：`;
     }
+    switchPerspective('cockpit');
+    toast(`已带入执行控制台：@${slug}（会话注入后台进行中…）`);
+    // 后台异步注入，失败只轻提示，绝不阻塞按钮
+    injectSkillToSession({
+      slug, source, sfId: item?.sfId || '', cwd, eco: CUR_SKILL_ECO,
+      toastSuccess: false, fallbackDesc: desc, button: btn,
+    }).then((injectRes) => {
+      if (!injectRes?.ok) {
+        toast(`会话注入失败（不影响控制台执行）：${injectRes?.error?.message || injectRes?.error || '未知错误'}`, 'err');
+      } else if (injectRes?.degraded) {
+        toast(`已注入规则 ${injectRes.ruleId}，但远端 SKILL.md 不可达，本次注入的是简略描述（非完整规范）`, 'warn');
+      }
+    }).catch((err) => {
+      toast(`会话注入失败（不影响控制台执行）：${err?.message || err}`, 'err');
+    });
   }));
 
   // 六维互相赋能：Skill 市场 -> 提示词优化二次编译
@@ -1272,6 +1288,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
         cwd,
         local: !!MODAL_SKILL._isLocal,
         button: $('#sm-btn-session'),
+        fallbackDesc: desc || MODAL_SKILL.description || '',
       });
       return;
     }
