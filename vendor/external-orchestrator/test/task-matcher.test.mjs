@@ -52,6 +52,24 @@ tags: ui, verify
 - 写入 src/ 源码文件并提交
 `;
 
+const RUST_EXPERT_MD = `---
+name: Rust 重构工程师
+description: 负责 Rust 项目重构、生命周期与性能优化，熟悉 cargo 与 clippy。
+tags: rust, refactor, cargo
+---
+# Rust 重构工程师
+
+## 定位
+- 负责 Rust 代码重构与性能优化
+
+## 验收标准
+- cargo test 全部通过
+- clippy 无警告
+
+## 禁区
+- 不要引入 unsafe 代码
+`;
+
 function makeFixture() {
   const root = mkTmp("tm-fixture-");
   const skillsRoot = path.join(root, "skills");
@@ -150,6 +168,57 @@ test("匹配器：readonly 模式过滤写操作指令", () => {
     assert.equal(edit.injected, true);
     // 非只读模式不附加只读横幅
     assert.doesNotMatch(edit.summary, /只读任务/);
+  } finally {
+    rmTmp(root);
+  }
+});
+
+test("匹配器：C++ 头文件任务不再误匹配 Rust 专家（不混入模式词、语言过滤）", () => {
+  const root = mkTmp("tm-lang-");
+  try {
+    const expertsRoot = path.join(root, "agency", "engineering");
+    fs.mkdirSync(expertsRoot, { recursive: true });
+    fs.writeFileSync(path.join(expertsRoot, "engineering-rust-refactor.md"), RUST_EXPERT_MD, "utf8");
+    const roots = { skillDirs: [], expertDirs: [path.join(root, "agency")] };
+    clearMatcherCache();
+
+    const cpp = matchTaskConstraints({
+      task: "重构 C++ 头文件 client/l3_eval.h 中的评估逻辑",
+      mode: "edit",
+      roots
+    });
+    assert.equal(cpp.expert, null, "C++ 任务不得命中 Rust 专家");
+    assert.doesNotMatch(cpp.summary, /Rust 重构工程师/);
+
+    const cppWithContext = matchTaskConstraints({
+      task: "改一下这个头文件的常量定义",
+      mode: "edit",
+      contextFiles: ["client/l3_eval.h"],
+      roots
+    });
+    assert.equal(cppWithContext.expert, null, "contextFiles 指向 .h 头文件时也不得命中 Rust 专家");
+  } finally {
+    rmTmp(root);
+  }
+});
+
+test("匹配器：Rust 任务正常命中 Rust 重构工程师", () => {
+  const root = mkTmp("tm-rust-");
+  try {
+    const expertsRoot = path.join(root, "agency", "engineering");
+    fs.mkdirSync(expertsRoot, { recursive: true });
+    fs.writeFileSync(path.join(expertsRoot, "engineering-rust-refactor.md"), RUST_EXPERT_MD, "utf8");
+    const roots = { skillDirs: [], expertDirs: [path.join(root, "agency")] };
+    clearMatcherCache();
+
+    const res = matchTaskConstraints({
+      task: "重构 Rust 模块 src/eval.rs，运行 cargo test 并修复 clippy 警告",
+      mode: "edit",
+      roots
+    });
+    assert.ok(res.expert, "Rust 任务应命中专家");
+    assert.equal(res.expert.name, "Rust 重构工程师");
+    assert.ok(res.expert.confidence >= MIN_CONFIDENCE);
   } finally {
     rmTmp(root);
   }

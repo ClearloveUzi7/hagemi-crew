@@ -383,8 +383,8 @@ export const ORCHESTRATOR_PAUSED_CODE = "ORCHESTRATOR_PAUSED";
 
 function buildPausedResult(kind = "execute") {
   const summary =
-    "苍蓝协奏台总开关当前处于关闭状态（休眠模式），已自动跳过本次外部模型派单（零外部请求、零扣费）。" +
-    "请由主规划手直接完成当前任务；如需恢复外部执行手调度，请在苍蓝协奏台顶部开启总开关。";
+    "思图工作台总开关当前处于关闭状态（休眠模式），已自动跳过本次外部模型派单（零外部请求、零扣费）。" +
+    "请由主规划手直接完成当前任务；如需恢复外部执行手调度，请在思图工作台顶部开启总开关。";
   return {
     paused: true,
     skipped: true,
@@ -471,11 +471,12 @@ export function prepareWorkerTask(store, opts = {}) {
 
   const maxLimit = Number(workerCfg.maxStepsLimit || 500);
   const maxSteps = Math.max(1, Math.min(maxLimit, Number(opts.maxSteps) || Number(workerCfg.defaultMaxSteps || 100)));
-  // 硬预算上限：有效轮数上限 = min(maxTurns, maxSteps)，下限 1
+  // 硬预算上限：仅显式传入 opts.maxTurns>0 时启用轮数硬预算并返回 budget_exhausted；
+  // 未传时不再用硬编码默认轮数（40/20）覆盖控制台配置的 maxSteps（defaultMaxSteps / maxStepsLimit）。
   const budget = normalizeBudgetParams(opts, workerCfg, mode);
   const maxTurns = budget.maxTurns;
-  const effectiveMaxTurns = Math.max(1, Math.min(maxTurns, maxSteps));
-  const enforceMaxTurnsBudget = budget.explicitTurns || maxSteps > budget.defaultTurns;
+  const effectiveMaxTurns = budget.explicitTurns ? Math.max(1, Math.min(maxTurns, maxSteps)) : maxSteps;
+  const enforceMaxTurnsBudget = budget.explicitTurns;
   const maxTotalTokens = budget.maxTotalTokens;
   const maxCostUsd = budget.maxCostUsd;
   const reviewMode = isReviewMode(mode, opts, profileName);
@@ -642,7 +643,12 @@ export async function executeWorkerTask(store, opts = {}) {
   const __eoConstraint =
     __eoWorkerConfig.autoMatchConstraints === false
       ? null
-      : matchTaskConstraints({ task: __eoTask, mode: __eoMode, cwd: __eoCwd });
+      : matchTaskConstraints({
+          task: __eoTask,
+          mode: __eoMode,
+          cwd: __eoCwd,
+          contextFiles: __eoArgs?.contextFiles || opts.contextFiles
+        });
   const __eoMatched =
     __eoConstraint && __eoConstraint.injected
       ? {
@@ -695,6 +701,18 @@ export async function executeWorkerTask(store, opts = {}) {
     candidates
   } = prep;
 
+  const run = opts._preCreatedRun || store.createRun({
+    kind: "execute",
+    task,
+    cwd,
+    mode,
+    profile: profileName,
+    profileLabel,
+    resumedFrom: resumeRunId || "",
+    allowedPaths,
+    verifyCommand
+  });
+
   // 预算熔断前置门禁：窗口内 token 或连续失败超阈值时直接拒绝派单，不消耗任何模型调用
   if (typeof store.checkBudgetGuard === "function") {
     const guard = store.checkBudgetGuard();
@@ -712,18 +730,6 @@ export async function executeWorkerTask(store, opts = {}) {
       };
     }
   }
-
-  const run = opts._preCreatedRun || store.createRun({
-    kind: "execute",
-    task,
-    cwd,
-    mode,
-    profile: profileName,
-    profileLabel,
-    resumedFrom: resumeRunId || "",
-    allowedPaths,
-    verifyCommand
-  });
 
   const progress = createProgressWriter(store, {
     runId: run.id,

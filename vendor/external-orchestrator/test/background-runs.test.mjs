@@ -274,7 +274,7 @@ test("MCP server e2e: worker_execute(background:true) + worker_wait works over s
   assert.ok(store.configPath);
 
   const child = spawn(process.execPath, [MCP_SERVER_PATH], {
-    env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dir },
+    env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dir, EXTERNAL_ORCHESTRATOR_SYNC_GRACE_MS: "30" },
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true
   });
@@ -310,9 +310,24 @@ test("MCP server e2e: worker_execute(background:true) + worker_wait works over s
 
   try {
     const toolsRes = await rpc(1, "tools/list", {});
-    const toolNames = (toolsRes.result?.tools || []).map((t) => t.name);
+    const toolList = toolsRes.result?.tools || [];
+    const toolNames = toolList.map((t) => t.name);
     assert.ok(toolNames.includes("worker_cancel"));
     assert.ok(toolNames.includes("worker_wait"), "tools/list should expose worker_wait");
+    const byName = Object.fromEntries(toolList.map((t) => [t.name, t]));
+    assert.equal(byName.worker_execute?.inputSchema?.properties?.background?.type, "boolean", "worker_execute schema should expose background");
+    assert.equal(byName.worker_generate?.inputSchema?.properties?.background?.type, "boolean", "worker_generate schema should expose background");
+
+    // 未开启 background 的长任务超过同步宽限后应返回 running + runId，而非让客户端超时失联
+    const syncResp = await rpc(20, "tools/call", {
+      name: "worker_execute",
+      arguments: { task: "task sync grace", cwd: dir, mode: "readonly" }
+    });
+    assert.equal(syncResp.result?.isError, false);
+    const pSync = syncResp.result.structuredContent;
+    assert.equal(pSync.background, true);
+    assert.equal(pSync.status, "running");
+    assert.ok(pSync.runId);
 
     const d1 = await rpc(2, "tools/call", {
       name: "worker_execute",
@@ -333,14 +348,17 @@ test("MCP server e2e: worker_execute(background:true) + worker_wait works over s
 
     const waited = await rpc(4, "tools/call", {
       name: "worker_wait",
-      arguments: { runIds: [p1.runId, p2.runId], mode: "all", timeoutSec: 10 }
+      arguments: { runIds: [pSync.runId, p1.runId, p2.runId], mode: "all", timeoutSec: 10 }
     });
     assert.equal(waited.result?.isError, false);
     const wData = waited.result.structuredContent;
     assert.equal(wData.done, true);
-    assert.equal(wData.completedCount, 2);
-    assert.equal(wData.results[0].summary, "mcp-bg-finished");
-    assert.equal(wData.results[1].summary, "mcp-bg-finished");
+    assert.equal(wData.completedCount, 3);
+    for (const id of [pSync.runId, p1.runId, p2.runId]) {
+      const hit = wData.results.find((r) => r.runId === id);
+      assert.ok(hit, `worker_wait should include result for ${id}`);
+      assert.equal(hit.summary, "mcp-bg-finished");
+    }
   } finally {
     try { child.kill(); } catch {}
     await mock.close();
@@ -423,7 +441,7 @@ test("PreInvocation reminds native models only while completed runs are uncollec
     await bg.register({ runId, runner: () => ({ status: "completed" }) }).donePromise;
     const invoke = () => {
       const child = spawnSync(process.execPath, [path.resolve(__dirname, "../hooks/pre-invocation.mjs")], {
-        env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dir },
+        env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dir, STITUO_DATA_DIR: dir },
         input: JSON.stringify({ modelName: "auto" }), encoding: "utf8", timeout: 5000
       });
       assert.equal(child.status, 0, child.stderr);

@@ -118,11 +118,51 @@ const CLEANUP_CMD_PATTERNS = [
   /\b(?:Remove-Item|ri|rm|rmdir|del|erase|taskkill|unlink)\b/i,
   /\$env:TEMP\b|\bTemp\b|\.tmp\b|\.log\b|\.pid\b/i,
 ];
+const SILENT_FLAG_RE = /(?:-ErrorAction\s+(?:SilentlyContinue|Ignore)\b|(?:^|\s)-ea\s+(?:0|SilentlyContinue|Ignore)\b)/i;
+// 只读环境探测 cmdlet（PowerShell 常用 Get-Command/Get-Process ... -ErrorAction SilentlyContinue 做存在性探测）
+const READONLY_PROBE_CMD_RE =
+  /^(?:&\s*)?(?:(?:Microsoft\.PowerShell\.(?:Management|Utility|Core))\\)?(?:Get-Command|Get-Process|Get-Service|Get-Item|Get-ChildItem|Test-Path|Resolve-Path|Get-Module)\b/i;
+// 只读探测允许接的只读管道阶段，防止把执行/删除挂到探测后面享受豁免
+const READONLY_PIPE_CMD_RE =
+  /^(?:Select-String|Select-Object|Where-Object|Sort-Object|Format-Table|Format-List|Out-String|Measure-Object|ConvertTo-Json|ConvertFrom-Json|Test-Path|Resolve-Path|Get-Module)\b/i;
+
 function isCleanupCommand(line) {
   try {
     const s = String(line);
     if (!/-ErrorAction\s+(?:SilentlyContinue|Ignore)/i.test(s)) return false;
     return CLEANUP_CMD_PATTERNS.some((re) => re.test(s));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 是否属于「安全使用 SilentlyContinue/Ignore」的命令：
+ * - 只读环境探测（Get-Command/Get-Process/Get-Service/Get-Item/Get-ChildItem/Test-Path/Resolve-Path/Get-Module）
+ * - 进程/临时文件清理
+ * 但测试/构建命令（npm test、node --test、cargo test、pytest、msbuild 等）上的静默忽略仍严格拦截。
+ */
+export function isSafeSilentlyContinueCommand(line) {
+  try {
+    const s = String(line == null ? "" : line).trim();
+    if (!SILENT_FLAG_RE.test(s)) return false;
+    const segs = s.split(/\s*(?:;|&&|\|\|)\s*/).filter(Boolean);
+    let safe = false;
+    for (const rawSeg of segs) {
+      const seg = rawSeg.trim().replace(/^[({]+\s*/, "");
+      if (!SILENT_FLAG_RE.test(seg)) continue;
+      if (isCleanupCommand(seg)) {
+        safe = true;
+        continue;
+      }
+      const stages = seg.split("|").map((x) => x.trim());
+      if (!READONLY_PROBE_CMD_RE.test(stages[0])) return false;
+      for (let i = 1; i < stages.length; i++) {
+        if (!READONLY_PIPE_CMD_RE.test(stages[i])) return false;
+      }
+      safe = true;
+    }
+    return safe;
   } catch {
     return false;
   }
@@ -210,7 +250,7 @@ export function detectFakeGreen(input = {}) {
         rule.re.lastIndex = 0;
         if (rule.re.test(scanTarget)) {
           // 抗误报：进程/临时文件清理命令搭 SilentlyContinue 属常规防御写法
-          if (source === "command" && /^ma\{\{sk-\}\}ps-(silentlycontinue|ea0)$/.test(rule.id) && isCleanupCommand(line)) {
+          if (source === "command" && /^mask-ps-(silentlycontinue|ea0)$/.test(rule.id) && (isCleanupCommand(line) || isSafeSilentlyContinueCommand(line))) {
             continue;
           }
           hits.push({ rule: rule.id, severity: rule.severity, label: rule.label, snippet: clip(line), source });

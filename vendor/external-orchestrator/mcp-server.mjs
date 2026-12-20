@@ -37,6 +37,59 @@ const PLUGIN_VERSION = readPluginVersion();
 const store = new OrchestratorStore();
 const bgRuns = new BackgroundRunManager();
 
+// 同步调用宽限：快速任务保持同步返回完整结果，长任务超宽限后返回 runId 避免客户端超时状态撕裂
+const SYNC_GRACE_MS = (() => {
+  const n = Number(process.env.EXTERNAL_ORCHESTRATOR_SYNC_GRACE_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 30000) : 15000;
+})();
+
+async function runWithSyncGrace(dispatchResult, store) {
+  if (!dispatchResult || dispatchResult.background !== true || !dispatchResult.runId) {
+    return applyCompactReturn(dispatchResult, store);
+  }
+  const runId = dispatchResult.runId;
+  const job = bgRuns.jobs.get(runId);
+  if (!job) return applyCompactReturn(dispatchResult, store);
+
+  let timer = null;
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ __syncGraceTimeout: true }), SYNC_GRACE_MS);
+    timer.unref?.();
+  });
+  let outcome;
+  try {
+    outcome = await Promise.race([
+      job.donePromise.then(() => ({ __syncGraceDone: true })),
+      timeoutPromise
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  if (outcome && outcome.__syncGraceDone) {
+    const result = job.result || {
+      runId,
+      status: job.status,
+      error: job.error || "后台任务执行失败",
+      durationMs: job.finishedAt ? Math.max(0, job.finishedAt - job.startedAt) : 0
+    };
+    return applyCompactReturn({ ...result, runId: result.runId || runId }, store);
+  }
+
+  const progress = store.getProgressRunDetail?.(runId) || null;
+  return applyCompactReturn({
+    ...dispatchResult,
+    runId,
+    status: "running",
+    background: true,
+    step: Number(progress?.step || 0),
+    maxSteps: Number(progress?.maxSteps || dispatchResult.maxSteps || 0),
+    currentAction: String(progress?.currentAction || "后台执行中"),
+    elapsedMs: Math.max(0, Date.now() - Number(dispatchResult.startedAt || Date.now())),
+    message: `任务仍在后台执行 (${runId})，已返回 runId 避免状态撕裂；请调用 worker_wait / so_worker_wait(runIds: ["${runId}"]) 获取结果，或 worker_cancel / so_worker_cancel(runIds: ["${runId}"]) 取消。`
+  }, store);
+}
+
 const TOOLS = [
   {
     name: "worker_list_models",
@@ -48,20 +101,21 @@ const TOOLS = [
   },
   {
     name: "worker_execute",
-    description: "将多步代码编写、文件阅读/修改、文本批处理或命令检查任务委派给外部执行手模型（如 DeepSeek / OpenAI 兼容渠道），自动完成多步工具调用并返回改动摘要。反委派边界：单文件 15 行以内的极小微调、强依赖当前对话隐式上下文的修改、或一步即可直接回答的小问题请由主规划手直接完成，勿过度外派。",
+    description: "将多步代码编写、文件阅读/修改、文本批处理或命令检查任务委派给外部执行手模型（如 DeepSeek / OpenAI 兼容渠道），自动完成多步工具调用并返回改动摘要。长任务/并发任务建议传 background:true 立即后台派发并拿 runId，之后用 worker_wait / so_worker_wait 查询结果、worker_cancel / so_worker_cancel 取消；未开启 background 时短任务同步返回，超过宽限会自动转为后台运行并返回 runId。反委派边界：单文件 15 行以内的极小微调、强依赖当前对话隐式上下文的修改、或一步即可直接回答的小问题请由主规划手直接完成，勿过度外派。",
     inputSchema: {
       type: "object",
       required: ["task", "cwd"],
       properties: {
         task: { type: "string", description: "清晰具体的执行指令与完成标准（续聊时直接写追问或纠偏指令）" },
         cwd: { type: "string", description: "工作目录绝对路径，执行手工具被限制在此目录内（除非全局允许越界）" },
+        background: { type: "boolean", description: "可选：true 时立即后台派发并返回 runId，长任务/并发任务建议开启；随后用 worker_wait(runIds) 或 so_worker_wait(runIds) 查询结果，用 worker_cancel(runIds) 或 so_worker_cancel(runIds) 取消" },
         profile: { type: "string", description: "路由角色名（如 default / coder / fast / reasoner），省略则用默认角色" },
         provider: { type: "string", description: "可选：显式指定渠道 ID（会优先尝试该渠道，失败再按路由 fallback）" },
         model: { type: "string", description: "可选：显式指定模型 ID" },
         mode: { type: "string", enum: ["readonly", "edit", "full"], description: "工具权限：readonly 仅只读探索；edit 可读写改文件；full 额外允许执行终端命令" },
         contextFiles: { type: "array", items: { type: "string" }, description: "可选：最多 5 个相对 cwd 的文件路径，预加载给执行手作为起始上下文" },
         maxSteps: { type: "number", description: "可选：最大工具循环步数（建议省略以自动使用控制台配置的 defaultMaxSteps，默认 100；上限受 config.worker.maxStepsLimit 限制，默认 500）" },
-        maxTurns: { type: "number", description: "可选：硬预算轮数上限（编辑模式默认 40、只读模式默认 20；与 maxSteps 取较小值，下限 1）。达到上限且模型仍请求工具调用时立即中止并返回 budget_exhausted" },
+        maxTurns: { type: "number", description: "可选：硬预算轮数上限（仅显式传入 >0 时生效，与 maxSteps 取较小值；省略时不额外截断，直接遵循控制台配置的 maxSteps）。达到上限且模型仍请求工具调用时立即中止并返回 budget_exhausted" },
         maxTotalTokens: { type: "number", description: "可选：硬预算累计 Token 上限（>0 生效）。每轮 LLM 返回并累计 usage 后校验，达到/超过即中止并返回 budget_exhausted" },
         maxCostUsd: { type: "number", description: "可选：硬预算费用上限（美元，>0 生效）。按渠道 pricing 逐轮累计估算费用，超限即中止并返回 budget_exhausted" },
         review: { type: "boolean", description: "可选：只读复核模式（mode 需为 readonly）。开启后强制最终回复首行输出 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 判词，并在返回中附带 reviewVerdict" },
@@ -78,7 +132,7 @@ const TOOLS = [
   },
   {
     name: "worker_generate",
-    description: "使用外部模型执行单轮快速文本/代码生成、总结、翻译或分析（不读写本地文件系统）。",
+    description: "使用外部模型执行单轮快速文本/代码生成、总结、翻译或分析（不读写本地文件系统）。长耗时/并发任务建议传 background:true 立即后台派发并拿 runId，之后用 worker_wait / so_worker_wait 查询结果、worker_cancel / so_worker_cancel 取消；未开启 background 时超过宽限会自动转为后台运行并返回 runId。",
     inputSchema: {
       type: "object",
       required: ["prompt"],
@@ -88,6 +142,7 @@ const TOOLS = [
         profile: { type: "string", description: "可选路由角色名" },
         provider: { type: "string", description: "可选指定渠道 ID" },
         model: { type: "string", description: "可选指定模型 ID" },
+        background: { type: "boolean", description: "可选：true 时立即后台派发并返回 runId；随后用 worker_wait(runIds) 或 so_worker_wait(runIds) 查询结果，用 worker_cancel(runIds) 或 so_worker_cancel(runIds) 取消" },
         temperature: { type: "number", description: "可选温度参数" },
         maxTokens: { type: "number", description: "可选最大输出 token 数" },
         maxTurns: { type: "number", description: "可选：硬预算轮数上限（单轮生成规范化为 >=1，不触发轮数中止）" },
@@ -170,7 +225,7 @@ const TOOLS = [
   },
   {
     name: "worker_progress_api",
-    description: "苍蓝协奏实时进度 UI 内部接口（仅对 MCP App 可见）。",
+    description: "思图工作台实时进度 UI 内部接口（仅对 MCP App 可见）。",
     inputSchema: {
       type: "object",
       required: ["action"],
@@ -209,23 +264,23 @@ async function dispatchTool(name, args = {}) {
         ...(masterEnabled
           ? {}
           : {
-              notice: "苍蓝协奏台总开关当前已关闭（休眠模式），外部执行手派单已暂停，请由主脑直接完成当前任务。"
+              notice: "思图工作台总开关当前已关闭（休眠模式），外部执行手派单已暂停，请由主脑直接完成当前任务。"
             }),
         breakerStates: store.getBreakerStates(),
         configPath: store.configPath,
-        sidecarLink: "[苍蓝协奏台](sidecar://external-orchestrator/console/)"
+        sidecarLink: "[思图工作台](sidecar://external-orchestrator/console/)"
       };
     }
     case "worker_execute":
       if (args.background === true) {
         return applyCompactReturn(dispatchWorkerTaskBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
       }
-      return applyCompactReturn(await executeWorkerTask(store, { ...args, ignoreMasterSwitch: false }), store);
+      return await runWithSyncGrace(dispatchWorkerTaskBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
     case "worker_generate":
       if (args.background === true) {
         return applyCompactReturn(dispatchGenerateBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
       }
-      return applyCompactReturn(await generateOnce(store, { ...args, ignoreMasterSwitch: false }), store);
+      return await runWithSyncGrace(dispatchGenerateBackground(store, bgRuns, { ...args, ignoreMasterSwitch: false }), store);
     case "worker_cancel":
       return bgRuns.cancel(store, args);
     case "worker_wait": {
@@ -282,7 +337,7 @@ async function handleLine(line) {
         sendResponse(id, {
           protocolVersion: params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "external-orchestrator", version: PLUGIN_VERSION }
+          serverInfo: { name: "stitu-o-workbench", version: PLUGIN_VERSION }
         });
         break;
       case "ping":
@@ -355,6 +410,6 @@ async function handleLine(line) {
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   handleLine(line).catch((err) => {
-    process.stderr.write(`[external-orchestrator mcp] unhandled error: ${err?.stack || err}\n`);
+    process.stderr.write(`[stitu-o-workbench mcp] unhandled error: ${err?.stack || err}\n`);
   });
 });

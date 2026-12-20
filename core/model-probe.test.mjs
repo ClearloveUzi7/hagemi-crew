@@ -120,6 +120,78 @@ describe('model-probe', () => {
     assert.equal(r.tried[1].providerId, 'p2');
   });
 
+  test('selectReachableCandidate：store 无 listProviders 时回退 getPublicConfig().providers，显式渠道失败自动切备用渠道', async () => {
+    const mp = await freshModule();
+    const providers = [
+      { id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' },
+      { id: 'p2', name: 'P2', enabled: true, models: ['m2'], defaultModel: 'm2' },
+    ];
+    const map = new Map(providers.map(p => [p.id, p]));
+    // 模拟已安装的旧版 store：没有 listProviders 方法
+    const store = {
+      getProviderWithSecret(id) { return map.get(id) || null; },
+      getPublicConfig() { return { providers, routing: { profiles: {} } }; },
+    };
+    const router = mockRouter({
+      'p1::m1': { ok: false, error: 'timeout' },
+      'p2::m2': { ok: true, latencyMs: 77 },
+    });
+
+    const r = await mp.selectReachableCandidate(store, router, { provider: 'p1', model: 'm1' });
+    assert.equal(r.ok, true);
+    assert.equal(r.provider, 'p2');
+    assert.equal(r.model, 'm2');
+    assert.equal(r._preflight.tried.length, 1);
+    assert.equal(r._preflight.tried[0].providerName, 'P1');
+  });
+
+  test('selectReachableCandidate：冷却中的候选在错误信息中透出剩余秒数与 retryAfterSec', async () => {
+    const mp = await freshModule();
+    const store = mockStore([
+      { id: 'p1', name: '蚂蚁177', enabled: true, models: ['m1'], defaultModel: 'm1' },
+    ]);
+    const router = mockRouter({ 'p1::m1': { ok: false, error: 'probe timeout' } });
+    // 先探活一次进入失败冷却
+    await mp.probeModel(store, router, 'p1', 'm1', { timeoutMs: 100 });
+
+    const r = await mp.selectReachableCandidate(store, router, { provider: 'p1', model: 'm1' });
+    assert.equal(r.ok, false);
+    assert.ok(r.retryAfterSec > 0, `应返回 retryAfterSec，实际 ${r.retryAfterSec}`);
+    assert.match(r.error, /候选链全部不可用（tried 1）/);
+    assert.match(r.error, /蚂蚁177:m1/);
+    assert.match(r.error, /剩余\d+s/);
+    assert.match(r.error, /probe timeout/);
+    assert.ok(r.tried[0].cooldownRemainingSec > 0);
+    assert.equal(r.tried[0].status, 'cooldown');
+  });
+
+  test('selectReachableCandidate：断路器打开的渠道被跳过并提示剩余秒数', async () => {
+    const mp = await freshModule();
+    const providers = [
+      { id: 'p1', name: 'P1', enabled: true, models: ['m1'], defaultModel: 'm1' },
+      { id: 'p2', name: 'P2', enabled: true, models: ['m2'], defaultModel: 'm2' },
+    ];
+    const map = new Map(providers.map(p => [p.id, p]));
+    const store = {
+      getProviderWithSecret(id) { return map.get(id) || null; },
+      listProviders() { return providers; },
+      getPublicConfig() { return { providers, routing: { profiles: {} } }; },
+      getBreakerStates() {
+        return { p1: { isOpen: true, remainingSec: 42, lastError: 'HTTP 503' } };
+      },
+    };
+    const router = mockRouter({
+      'p1::m1': { ok: true, latencyMs: 10 },
+      'p2::m2': { ok: true, latencyMs: 80 },
+    });
+    const r = await mp.selectReachableCandidate(store, router, { provider: 'p1', model: 'm1' });
+    assert.equal(r.ok, true);
+    assert.equal(r.provider, 'p2');
+    assert.equal(r._preflight.tried[0].status, 'cooldown');
+    assert.equal(r._preflight.tried[0].breakerRemainingSec, 42);
+    assert.match(r._preflight.tried[0].reason, /断路器熔断中，剩余 42s/);
+  });
+
   test('probeProviderModels：严格限定 providerIds，空数组返回空池', async () => {
     const mp = await freshModule();
     const store = mockStore([

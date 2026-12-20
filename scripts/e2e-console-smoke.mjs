@@ -506,6 +506,14 @@ async function run() {
 
     // === 断言 1：假绿守卫「单次放行」防反弹闭环 ===
     await openPerspective("guard");
+    const allowBtnInToolbar = await page.evaluate(() => {
+      const btn = document.querySelector("#btn-fg-allow-once");
+      const hdr = document.querySelector("#panel-fake-green-guard .panel-hdr");
+      if (!btn || !hdr) return false;
+      const cs = getComputedStyle(btn);
+      return hdr.contains(btn) && cs.display !== "none" && cs.visibility !== "hidden";
+    });
+    assert.equal(allowBtnInToolbar, true, "单次放行按钮应常驻在面板顶部 .panel-hdr 工具栏且可见可点击");
     await page.waitForFunction(() => {
       const el = document.querySelector("#ac-fake-green-warn");
       return el && getComputedStyle(el).display === "flex";
@@ -528,8 +536,10 @@ async function run() {
 
     // 整页重载，确认持久化生效、徽标为「单次放行已就绪」且告警条不复活
     await page.reload({ waitUntil: "networkidle" });
+    await openPerspective("guard");
     const warnDisplayAfterReload = await page.evaluate(() => getComputedStyle(document.querySelector("#ac-fake-green-warn")).display);
     assert.equal(warnDisplayAfterReload, "none", "重载后假绿告警条反弹复现！");
+    assert.equal(await page.locator("#btn-fg-allow-once").isVisible(), true, "告警条隐藏时单次放行按钮仍应常驻可见可点击");
     const badgeAfterReload = (await page.locator("#ac-fake-green-badge").textContent())?.trim();
     assert.equal(badgeAfterReload, "单次放行已就绪", `重载后徽标应为「单次放行已就绪」，实际: ${badgeAfterReload}`);
     console.log("  [PASS] 1. 假绿守卫「单次放行」点击 + 轮询 + 重载防反弹闭环");

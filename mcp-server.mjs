@@ -140,7 +140,11 @@ async function handleRequest(req) {
       const r = await router.callTool(name, args || {}, traceId);
       // r.result 已是 MCP 标准 { content: [...], isError? }，直接转发，不再双层套娃
       if (r.ok) return send({ jsonrpc: '2.0', id: req.id, result: r.result });
-      return send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify({ error: r.error, tool: r.tool }) }], isError: true } });
+      const errPayload = { error: r.error, tool: r.tool };
+      for (const k of ['runId', 'status', 'background', 'preflight', 'retryAfterSec', 'hint', 'timeout', 'healing']) {
+        if (r[k] !== undefined && r[k] !== null) errPayload[k] = r[k];
+      }
+      return send({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(errPayload) }], isError: true } });
     } catch (e) {
       return send({ jsonrpc: '2.0', id: req.id, error: { code: -32603, message: e.message } });
     }

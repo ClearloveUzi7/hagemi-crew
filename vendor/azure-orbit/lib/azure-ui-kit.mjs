@@ -2579,7 +2579,7 @@ export function injectAzureUiKit(html, pluginId) {
       "azure-lens": { title: "苍蓝星瞳", repo: "A16Nights/antigravity-azure-lens" },
       "azure-orbit": { title: "苍蓝星轨", repo: "A16Nights/antigravity-azure-orbit" },
       "azure-wand": { title: "苍蓝魔杖", repo: "A16Nights/antigravity-azure-wand" },
-      "external-orchestrator": { title: "苍蓝协奏台", repo: "A16Nights/antigravity-external-orchestrator" },
+      "external-orchestrator": { title: "思图工作台", repo: "A16Nights/antigravity-external-orchestrator" },
       "lanxi-memory": { title: "蓝汐认知图谱", repo: "A16Nights/antigravity-lanxi-memory" },
       "soul-md": { title: "苍蓝灵枢", repo: "A16Nights/antigravity-soul-md" },
       "think-zh": { title: "苍蓝思语", repo: "A16Nights/antigravity-think-zh" },

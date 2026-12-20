@@ -71,13 +71,13 @@ async function layer1() {
     assert('layer1', 'B17-L1-lock-readable', false, e.message);
   }
 
-  // B27-L1: public-surface.lock.json 20 工具全部 schemaHash 非 TBD
+  // B27-L1: public-surface.lock.json 26 工具全部 schemaHash 非 TBD
   // 不变量：出品面锁定，schemaHash 不可留占位符
   try {
     const ps = JSON.parse(readFileSync(join(ROOT, 'public-surface.lock.json'), 'utf8'));
     const tools = Object.values(ps.tools || {});
-    // S2/S7 契约：20 工具全锁入（含 so_worker_cancel + so_agency_open_ui）；agy 8 工具已填 schemaHash，其余 TBD-S4 运行时缓存
-    assert('layer1', 'B27-L1-20-tools', tools.length === 20, `count=${tools.length}`);
+    // S2/S7 契约：26 工具全锁入（含 so_worker_wait / so_worker_cancel + so_agency_open_ui）；agy 8 工具已填 schemaHash，其余 TBD-S4 运行时缓存
+    assert('layer1', 'B27-L1-26-tools', tools.length === 26, `count=${tools.length}`);
     const agyTools = tools.filter(t => t.source === 'agy-agency-agents' || t.name.startsWith('so_agency_'));
     const agyNoTbd = agyTools.every(t => t.schemaHash && t.schemaHash !== 'TBD-S4');
     assert('layer1', 'B27-L1-agy-no-tbd', agyNoTbd, `agyNoTBD=${agyNoTbd} agyCount=${agyTools.length}`);
@@ -87,10 +87,10 @@ async function layer1() {
     assert('layer1', 'B27-L1-ps-readable', false, e.message);
   }
 
-  // 结构不变量：20 工具路由表 + 4 事件
+  // 结构不变量：21 工具路由表 + 4 事件
   try {
     const { TOOL_ROUTES, EVENTS } = await import('./router.mjs');
-    assert('layer1', 'B16-L1-20-routes', TOOL_ROUTES.length === 20, `routes=${TOOL_ROUTES.length}`);
+    assert('layer1', 'B16-L1-21-routes', TOOL_ROUTES.length === 21, `routes=${TOOL_ROUTES.length}`);
     assert('layer1', 'B16-L1-4-events', EVENTS.length === 4, `events=${EVENTS.length}`);
     const allSo = TOOL_ROUTES.every(r => r.name.startsWith('so_'));
     assert('layer1', 'B16-L1-route-so-prefix', allSo, `soPrefix=${allSo}`);

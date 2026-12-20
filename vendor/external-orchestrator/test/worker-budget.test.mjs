@@ -30,7 +30,7 @@ before(async () => {
       : {
         role: "assistant",
         content: "",
-        tool_calls: [{ id: `call_${requestCount}`, type: "function", function: { name: "read_file", arguments: JSON.stringify({ path: "a.txt" }) } }]
+        tool_calls: [{ id: `call_${requestCount}`, type: "function", function: { name: "read_file", arguments: JSON.stringify({ path: `f${requestCount}.txt` }) } }]
       };
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({
@@ -48,6 +48,10 @@ function makeEnv(t) {
   const dataDir = mkTmp("eo-budget-data-");
   const workDir = mkTmp("eo-budget-work-");
   fs.writeFileSync(path.join(workDir, "a.txt"), "hello budget\n", "utf8");
+  // 每次请求读取不同文件：避免触及防死循环早停阈值，使步数能稳定走到 maxSteps
+  for (let i = 1; i <= 80; i++) {
+    fs.writeFileSync(path.join(workDir, `f${i}.txt`), `hello budget ${i}\n`, "utf8");
+  }
   t.after(() => { rmTmp(dataDir); rmTmp(workDir); });
   const store = new OrchestratorStore(dataDir);
   const provider = store.upsertProvider({
@@ -141,6 +145,26 @@ test("budget: 未超限时正常 completed（最后一轮给出最终文本）",
   assert.ok(String(res.summary).includes("FINAL_OK"));
   assert.equal(res.budget, undefined);
   assert.equal(store.getRun(res.runId).status, "completed");
+});
+
+test("budget: 未传 maxTurns 时遵循 maxSteps（readonly maxSteps=25 超过旧默认 20 不提前 budget_exhausted）", async (t) => {
+  const { store, workDir, providerId } = makeEnv(t);
+  const res = await executeWorkerTask(store, {
+    task: 'DIRECTIVE {"final":false} 请持续读取文件',
+    cwd: workDir,
+    mode: "readonly",
+    provider: providerId,
+    model: "mock-model",
+    maxSteps: 25
+  });
+  assert.equal(res.budget, undefined, "未显式传 maxTurns 不应返回 budget 对象");
+  assert.notEqual(res.status, "budget_exhausted", "未传 maxTurns 不应被旧默认 20 轮提前截断");
+  assert.equal(res.status, "max_steps_reached");
+  assert.equal(res.steps, 25);
+  assert.ok(res.steps > 20, "实际执行步数应超过旧默认 20");
+  assert.equal(store.getRun(res.runId).status, "max_steps_reached");
+  assert.equal(store.getRun(res.runId).maxSteps, 25);
+  assert.equal(store.getRun(res.runId).budget, undefined);
 });
 
 test("budget: 纯函数 normalizeBudgetParams 默认值与下限", () => {

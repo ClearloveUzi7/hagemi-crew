@@ -35,13 +35,14 @@ export const TOOL_ROUTES = [
   { name: 'so_orbit_unmount_model', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_unmount_model' },
   { name: 'so_orbit_sync_from_orchestrator', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_sync_from_orchestrator' },
   { name: 'so_orbit_patch_status', source: 'azure-orbit', transport: 'subprocess', upstream: 'orbit_patch_status' },
-  // external-orchestrator (6) — subprocess RPC
+  // external-orchestrator (7) — subprocess RPC
   { name: 'so_worker_execute', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_execute' },
   { name: 'so_worker_generate', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_generate' },
   { name: 'so_worker_history', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_history' },
   { name: 'so_worker_list_models', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_list_models' },
   { name: 'so_worker_test_provider', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_test_provider' },
   { name: 'so_worker_cancel', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_cancel' },
+  { name: 'so_worker_wait', source: 'external-orchestrator', transport: 'subprocess', upstream: 'worker_wait' },
   // agy-agency-agents (8) — in-process adapter call
   { name: 'so_agency_search_experts', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_search_experts' },
   { name: 'so_agency_recommend_experts', source: 'agy-agency-agents', transport: 'in-process', upstream: 'agency_recommend_experts' },
@@ -206,7 +207,7 @@ export function createRouter(options = {}) {
               });
               if (!preRes.ok) {
                 log('PREFLIGHT-FAIL', `${toolName} ${explicitPid || '(profile)'}/${explicitModel} ${preRes.error}`, tid);
-                return { ok: false, error: `派工前预检失败: ${preRes.error}`, tool: toolName, traceId: tid, preflight: preRes };
+                return { ok: false, error: `派工前预检失败: ${preRes.error}`, tool: toolName, traceId: tid, preflight: preRes, retryAfterSec: preRes.retryAfterSec || 0 };
               }
               if (preRes.provider !== explicitPid || (explicitModel && preRes.model !== explicitModel)) {
                 log('PREFLIGHT-SWITCH', `${toolName} ${explicitPid || '(auto)'}/${explicitModel} -> ${preRes.provider}/${preRes.model}`, tid);
@@ -216,7 +217,17 @@ export function createRouter(options = {}) {
               args = { ...args, provider: preRes.provider, model: preRes.model };
             }
           }
-          result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, 30000);
+          let rpcTimeoutMs = 30000;
+          if (route.source === 'external-orchestrator') {
+            if (toolName === 'so_worker_execute' || toolName === 'so_worker_generate') {
+              rpcTimeoutMs = 45000;
+            } else if (toolName === 'so_worker_wait') {
+              const rawWait = Number(args?.timeoutSec);
+              const boundedSec = Number.isFinite(rawWait) ? Math.max(0, Math.min(120, rawWait)) : 30;
+              rpcTimeoutMs = Math.min(125000, Math.max(10000, (boundedSec + 10) * 1000));
+            }
+          }
+          result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, rpcTimeoutMs);
         } else {
           throw new Error('in-process without adapter');
         }
@@ -320,7 +331,24 @@ export function createRouter(options = {}) {
           };
         }
       }
-      return { ok: false, tool: toolName, source: route.source, error: err.message, durationMs: Number(ms), traceId: tid, healing };
+      const isTimeoutErr = /timeout|timed out/i.test(String(err?.message || ''));
+      let timeoutRunInfo = null;
+      if (isWorkerCall && isTimeoutErr) {
+        try {
+          const orchStore = await getOrchStore();
+          const active = (orchStore?.listProgressRuns?.(20) || []).filter(r => r && r.status === 'running');
+          const cwdHint = String(args?.cwd || '').trim();
+          const taskHead = String(args?.task || args?.prompt || '').trim().slice(0, 40);
+          const match = active.find(r => (!cwdHint || r.cwd === cwdHint) && (!taskHead || String(r.taskPreview || '').includes(taskHead.slice(0, 20))))
+            || active.find(r => !cwdHint || r.cwd === cwdHint)
+            || active[0];
+          if (match?.runId) timeoutRunInfo = { runId: match.runId, background: true, timeout: true };
+        } catch {}
+      }
+      const errMsg = timeoutRunInfo
+        ? `${err.message}；任务可能仍在后台执行，runId=${timeoutRunInfo.runId}，请用 so_worker_wait / so_worker_history 查询或 so_worker_cancel 取消`
+        : err.message;
+      return { ok: false, tool: toolName, source: route.source, error: errMsg, durationMs: Number(ms), traceId: tid, healing, ...(timeoutRunInfo || {}) };
     }
   }
 

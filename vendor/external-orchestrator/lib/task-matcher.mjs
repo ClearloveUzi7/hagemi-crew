@@ -38,6 +38,20 @@ const MODE_HINTS = {
   full: "架构 architecture 设计 design 规划 并行 全套"
 };
 
+// 语言信号：用于专家路由时避免跨语言误匹配（如 C++ 头文件命中 Rust 专家）
+const RUST_SIGNAL_RE = /(\.rs\b|\bcargo(?:\.toml)?\b|\brustc\b|\bclippy\b|\brustfmt\b|\brust\b|rust\s*(?:工程|语言|模块|代码|项目|重写|重构))/i;
+const CPP_SIGNAL_RE = /(\.(?:cpp|cc|cxx|c\+\+|hpp|hh|hxx|h)\b|\bc\+\+\b|\bcpp\b|\bcxx\b|\bclang\+\+\b|\bg\+\+\b|\bcmake\b|\bstd::|\b头文件\b|\bclang\b)/i;
+const C_SIGNAL_RE = /(\.(?:c|h)\b|\bc语言\b|\bgcc\b|\bclang\b|\bc\s*语言)/i;
+
+export function detectLanguages(text) {
+  const s = String(text || "");
+  const langs = new Set();
+  if (RUST_SIGNAL_RE.test(s)) langs.add("rust");
+  if (CPP_SIGNAL_RE.test(s)) langs.add("cpp");
+  if (C_SIGNAL_RE.test(s)) langs.add("c");
+  return langs;
+}
+
 const indexCache = new Map();
 
 function tokenize(text) {
@@ -197,6 +211,7 @@ function collectExpertCandidates(expertDirs) {
       const tags = String(meta.tags || meta.vibe || "")
         .split(/[,，\s]+/)
         .filter(Boolean);
+      const langText = [name, id, description, tags.join(" ")].join(" ");
       out.push({
         kind: "expert",
         id,
@@ -205,7 +220,8 @@ function collectExpertCandidates(expertDirs) {
         tags,
         path: file,
         bodyExcerpt: body.slice(0, 2000),
-        kw: new Set(tokenize([name, id, description, tags.join(" ")].join(" ")))
+        languages: detectLanguages(langText),
+        kw: new Set(tokenize(langText))
       });
     }
   }
@@ -260,9 +276,17 @@ function confidenceOf(score) {
   return Number((score / (score + SCORE_SATURATION)).toFixed(4));
 }
 
-function bestCandidate(taskTokens, candidates) {
+function bestCandidate(taskTokens, candidates, { languages } = {}) {
+  const taskLangs = languages && languages.size ? languages : null;
   let best = null;
   for (const cand of candidates) {
+    if (taskLangs && cand.languages && cand.languages.size) {
+      let overlap = false;
+      for (const lang of taskLangs) {
+        if (cand.languages.has(lang)) { overlap = true; break; }
+      }
+      if (!overlap) continue; // 任务语言与专家语言明确不重叠时跳过，避免跨语言误匹配
+    }
     const confidence = confidenceOf(scoreCandidate(taskTokens, cand));
     if (!best || confidence > best.confidence) best = { cand, confidence };
   }
@@ -354,10 +378,17 @@ export function matchTaskConstraints(params = {}) {
   const mode = ["readonly", "edit", "full"].includes(params.mode) ? params.mode : "edit";
   const maxChars = Number(params.maxChars) > 0 ? Number(params.maxChars) : MAX_SUMMARY_CHARS;
   const index = params.candidates || collectCandidates(params);
-  const tokens = tokenize(`${task} ${MODE_HINTS[mode] || ""}`);
+  const contextFiles = Array.isArray(params.contextFiles)
+    ? params.contextFiles.map((f) => (typeof f === "string" ? f : (f?.path || f?.name || ""))).filter(Boolean).join(" ")
+    : "";
+  const rawTaskText = `${task} ${contextFiles}`;
+  // 专家打分只用任务文本与上下文文件路径，不混入模式词（避免 edit 档的「重构」把任务推给 Rust 重构专家）
+  const expertTokens = tokenize(rawTaskText);
+  const skillTokens = tokenize(`${rawTaskText} ${MODE_HINTS[mode] || ""}`);
+  const taskLanguages = detectLanguages(rawTaskText);
 
-  const expertHit = bestCandidate(tokens, index.experts || []);
-  const skillHit = bestCandidate(tokens, index.skills || []);
+  const expertHit = bestCandidate(expertTokens, index.experts || [], { languages: taskLanguages });
+  const skillHit = bestCandidate(skillTokens, index.skills || []);
 
   const toPublic = (hit) =>
     hit

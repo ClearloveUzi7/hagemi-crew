@@ -305,6 +305,29 @@ export async function assemble(options = {}) {
             return true;
           },
         });
+        // 仓库内 vendor/<id> 保存本地跟踪的覆盖文件（如 auto-continue 的 fake-green 守卫与引擎修复）；
+        // 将其叠加到上游副本上，避免装配时只拷贝外部源而丢失本地改动。
+        const localOverlay = join(vendorRoot, u.id);
+        if (existsSync(localOverlay) && resolve(localOverlay) !== resolve(u.sourcePath)) {
+          cpSync(localOverlay, destVendor, {
+            recursive: true,
+            force: true,
+            filter: (src) => {
+              if (src.includes(`${sep}.git`) || src.endsWith('.git') || src.includes(`${sep}node_modules`)) return false;
+              if (/\.bak|\.backup|\.tmp$/i.test(basename(src)) || /\.pyc$/i.test(src)) return false;
+              if (/\.test\.mjs$/i.test(basename(src)) || /^package-lock\.json$/i.test(basename(src))) return false;
+              const rel = relative(localOverlay, src);
+              const parts = rel.split(sep);
+              const top = parts[0];
+              if (SKIP_TOP.has(top)) return false;
+              if (u.id === 'agy-agency-agents' && parts[0] === 'assets' && parts[1] === 'branding' && /\.png$/i.test(src)) {
+                return false;
+              }
+              return true;
+            },
+          });
+          step('COPY-LOCAL-OVERLAY', u.id);
+        }
         step('COPY-LOCAL-VENDOR', u.id);
         // 可选：重编码专家头像 JPEG 以进一步压缩发行包（无 Python/Pillow 时自动跳过）
         if (u.id === 'agy-agency-agents') {

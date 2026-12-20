@@ -253,8 +253,13 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
   else if (provider) candidates.push({ providerId: provider, model: null, source: 'explicit-provider' });
 
   // 2. profile primary + fallbacks（统一 parseSpec，兼容 "provider:model" 字符串与对象）
+  //    profile 省略时自动采用默认 profile，确保显式渠道失败后仍能回退到 profile 备选
   const cfg = typeof orchStore.getPublicConfig === 'function' ? orchStore.getPublicConfig() : {};
-  const prof = cfg?.routing?.profiles?.[String(profile || '').trim()];
+  const profiles = cfg?.routing?.profiles || {};
+  const requestedProfile = String(profile || '').trim();
+  const defaultProfileName = String(cfg?.routing?.defaultProfile || (profiles.default ? 'default' : '')).trim();
+  const effectiveProfile = requestedProfile || defaultProfileName;
+  const prof = effectiveProfile ? profiles[effectiveProfile] : null;
   if (prof) {
     const prim = parseSpec(prof.primary);
     if (prim && prim.providerId && prim.providerId !== 'auto') {
@@ -273,10 +278,30 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
 
   // 3. 兜底池：其他已启用渠道的模型（不在候选链中，无论是否有缓存）
   // 有缓存成功的按延迟升序排前，无缓存的追加在后（让 select 去实测）
+  // 注意：旧版/已安装 store 可能没有 listProviders()，必须回退到 getPublicConfig().providers
   const seen = new Set(candidates.map(c => cacheKey(c.providerId, c.model || '')));
   const healthyTail = [];
   const uncachedTail = [];
-  const allProviders = typeof orchStore.listProviders === 'function' ? orchStore.listProviders() : [];
+  const rawAllProviders = typeof orchStore.listProviders === 'function' ? orchStore.listProviders() : (cfg?.providers || []);
+  const allProviders = Array.isArray(rawAllProviders) ? rawAllProviders : [];
+  const providerNames = new Map();
+  for (const p of allProviders) {
+    if (p && p.id) providerNames.set(String(p.id), String(p.name || p.id));
+  }
+  const displayNameOf = (pid) => {
+    if (providerNames.has(pid)) return providerNames.get(pid);
+    try {
+      const p = orchStore.getProviderWithSecret?.(pid);
+      if (p?.name) return String(p.name);
+    } catch {}
+    return pid;
+  };
+  let breakerStates = {};
+  try {
+    breakerStates = typeof orchStore.getBreakerStates === 'function' ? (orchStore.getBreakerStates() || {}) : {};
+  } catch { breakerStates = {}; }
+  let healthTracker = null;
+  try { healthTracker = getProviderHealthTracker(); } catch {}
   for (const p of allProviders) {
     if (!p || p.enabled === false) continue;
     const pid = p.id;
@@ -357,38 +382,84 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
     const pid = cand.providerId;
     let finalModel = cand.model;
     if (!pid) continue;
+    const providerName = displayNameOf(pid);
+    const breaker = breakerStates?.[pid];
+    if (breaker && (breaker.isOpen || Number(breaker.remainingSec) > 0)) {
+      const sec = Math.max(1, Math.ceil(Number(breaker.remainingSec) || 0));
+      tried.push({
+        providerId: pid, providerName, model: finalModel || '', source: cand.source,
+        status: 'cooldown',
+        reason: `断路器熔断中，剩余 ${sec}s${breaker.lastError ? `（${String(breaker.lastError).slice(0, 80)}）` : ''}`,
+        breakerRemainingSec: sec,
+        cooldownRemainingSec: sec
+      });
+      continue; // 熔断打开直接跳过，不消耗探活额度
+    }
     if (!finalModel) {
       let prov;
       try { prov = orchStore.getProviderWithSecret(pid); } catch { prov = null; }
       if (!prov || prov.enabled === false) {
-        tried.push({ providerId: pid, model: '', status: 'skipped', reason: 'provider disabled or missing' });
+        tried.push({ providerId: pid, providerName, model: '', source: cand.source, status: 'skipped', reason: 'provider disabled or missing' });
         continue;
       }
       finalModel = prov.defaultModel || (Array.isArray(prov.models) && prov.models[0] && (typeof prov.models[0] === 'string' ? prov.models[0] : prov.models[0].id)) || '';
     }
     if (!finalModel) {
-      tried.push({ providerId: pid, model: '', status: 'skipped', reason: 'no model configured' });
+      tried.push({ providerId: pid, providerName, model: '', source: cand.source, status: 'skipped', reason: 'no model configured' });
       continue;
     }
 
     const cached = getCached(pid, finalModel);
     if (cached && cached.ok && (Date.now() - cached.checkedAt) < RECENT_SUCCESS_MS) {
-      return { ok: true, provider: pid, model: finalModel, profile, _preflight: { tried, final: `${pid}::${finalModel}`, cached: true } };
+      return { ok: true, provider: pid, model: finalModel, profile: effectiveProfile || profile, _preflight: { tried, final: `${pid}::${finalModel}`, cached: true } };
     }
     if (cached && !cached.ok && (Date.now() - cached.checkedAt) < FAILURE_TTL_MS) {
-      tried.push({ providerId: pid, model: finalModel, status: 'cooldown', reason: cached.error });
+      const cooldownRemainingSec = Math.max(0, Math.ceil((FAILURE_TTL_MS - (Date.now() - cached.checkedAt)) / 1000));
+      tried.push({
+        providerId: pid, providerName, model: finalModel, source: cand.source,
+        status: 'cooldown', reason: cached.error, cooldownRemainingSec
+      });
       continue; // 冷却属 0ms 快速跳过，不计入实时探活切换额度
     }
 
     const r = await probeModel(orchStore, router, pid, finalModel, { timeoutMs: FAST_PROBE_TIMEOUT_MS, spaDir });
     if (r.ok) {
-      return { ok: true, provider: pid, model: finalModel, profile, _preflight: { tried, final: `${pid}::${finalModel}`, latencyMs: r.latencyMs } };
+      return { ok: true, provider: pid, model: finalModel, profile: effectiveProfile || profile, _preflight: { tried, final: `${pid}::${finalModel}`, latencyMs: r.latencyMs } };
     }
-    tried.push({ providerId: pid, model: finalModel, status: 'failed', reason: r.error, latencyMs: r.latencyMs });
+    let quarantinedRemainingSec = 0;
+    try {
+      const st = healthTracker?.getStatus?.(pid);
+      if (st?.state === 'quarantined' && Number(st.quarantinedUntil) > Date.now()) {
+        quarantinedRemainingSec = Math.max(1, Math.ceil((Number(st.quarantinedUntil) - Date.now()) / 1000));
+      }
+    } catch {}
+    tried.push({
+      providerId: pid, providerName, model: finalModel, source: cand.source,
+      status: 'failed', reason: r.error, latencyMs: r.latencyMs,
+      ...(quarantinedRemainingSec ? { quarantinedRemainingSec } : {})
+    });
     switched++;
   }
 
-  return { ok: false, error: `候选链全部不可用（tried ${tried.length}）`, tried, profile };
+  const remainingList = tried
+    .map((t) => Number(t.cooldownRemainingSec || t.breakerRemainingSec || t.quarantinedRemainingSec || 0))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const retryAfterSec = remainingList.length ? Math.min(...remainingList) : 0;
+  const detail = tried
+    .slice(0, 6)
+    .map((t) => {
+      const name = t.providerName || t.providerId;
+      const label = t.model ? `${name}:${t.model}` : name;
+      const rem = Number(t.cooldownRemainingSec || t.breakerRemainingSec || t.quarantinedRemainingSec || 0);
+      const statusText = rem > 0 ? `${t.status}，剩余${rem}s` : t.status;
+      const reason = String(t.reason || '').replace(/\s+/g, ' ').slice(0, 80);
+      return `${label}(${statusText}${reason ? `：${reason}` : ''})`;
+    })
+    .join('；');
+  const error = detail
+    ? `候选链全部不可用（tried ${tried.length}）：${detail}`
+    : `候选链全部不可用（tried ${tried.length}）`;
+  return { ok: false, error, tried, profile: effectiveProfile || profile, retryAfterSec };
 }
 
 /**

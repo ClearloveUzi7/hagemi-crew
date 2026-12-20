@@ -314,14 +314,21 @@ function pushFakeGreenRecord(state, entry) {
  * - commands: 自上次用户输入以来调用过的命令
  * - results : 工具输出尾部（只用于判断「有没有真实测试输出 / 有没有失败」）
  */
-export function collectFakeGreenInput(entries, tail, payload = {}) {
+export function collectFakeGreenInput(entries, tail, payload = {}, opts = {}) {
   let lastUserIndex = -1;
   for (let i = 0; i < entries.length; i++) if (entries[i].type === "USER_INPUT") lastUserIndex = i;
+  const baseStart = lastUserIndex + 1;
+  const cursorRaw = Number(opts && opts.cursor);
+  const cursorActive = Number.isFinite(cursorRaw) && cursorRaw > 0 && cursorRaw >= baseStart && cursorRaw <= entries.length;
+  const start = cursorActive ? Math.floor(cursorRaw) : baseStart;
   const commands = [];
   const results = [];
-  for (let i = lastUserIndex + 1; i < entries.length; i++) {
+  let scannedLastPlannerText = "";
+  for (let i = start; i < entries.length; i++) {
     const e = entries[i];
     if (e.type === "PLANNER_RESPONSE") {
+      const t = textOf(e.content).trim();
+      if (t) scannedLastPlannerText = t;
       for (const c of e.tool_calls || []) {
         const a = c && typeof c.args === "object" && c.args ? c.args : {};
         const cmd = a.command ?? a.cmd ?? a.script ?? a.CommandLine ?? a.commandLine ?? "";
@@ -332,7 +339,9 @@ export function collectFakeGreenInput(entries, tail, payload = {}) {
       if (t) results.push(t.slice(0, 2000));
     }
   }
-  const text = [String(tail?.lastPlannerText || ""), String(payload.last_assistant_message || payload.assistant_message || payload.output || "")]
+  // 拦截复扫去重：cursor 生效时只用游标之后的新模型文本，避免旧宣称/旧负向输出反复触发
+  const tailText = cursorActive ? scannedLastPlannerText : String(tail?.lastPlannerText || "");
+  const text = [tailText, String(payload.last_assistant_message || payload.assistant_message || payload.output || "")]
     .filter((s) => s.trim())
     .join("\n");
   return { text: text.slice(-20000), commands: commands.slice(-20), results: results.slice(-10) };
@@ -613,21 +622,28 @@ export async function handleStop(payload, cfg, dir, deps = {}) {
   const userKey = tail.lastUserIndex >= 0 ? `${tail.lastUserIndex}:${hash(textOf(entries[tail.lastUserIndex].content))}` : "";
   if (userKey && userKey !== st.lastUserKey) {
     st.count = 0; st.loopCount = 0; st.lastUserKey = userKey; st.lastLoopWarnAt = 0;
-    st.fakeGreenKey = ""; st.fakeGreenBlocks = 0;
+    st.fakeGreenKey = ""; st.fakeGreenBlocks = 0; st.fakeGreenCursor = 0; st.fakeGreenUserAllowUsedKey = "";
   }
 
   // ---- 模块 B：Fake-green 假绿守卫 ----
   // 在「是否续跑 / 是否算正常结束」落盘之前先扫一遍：
   // 命中假绿 → 不续跑、不记正常完成，而是阻断并把清晰告警写进状态与日志，要求先真实验证。
   if (cfg.fakeGreenGuard !== false && reason === "NO_TOOL_CALL") {
-    const fg = detectFakeGreen(collectFakeGreenInput(entries, tail, payload));
+    const fg = detectFakeGreen(collectFakeGreenInput(entries, tail, payload, { cursor: st.fakeGreenCursor }));
     if (fg.detected) {
       const fromPayload = payload.allowOnce === true;
-      const allowOnce = fromPayload || cfg.fakeGreenAllowOnce === true;
+      const fromConfig = cfg.fakeGreenAllowOnce === true;
+      const lastUserText = tail.lastUserIndex >= 0 ? textOf(entries[tail.lastUserIndex]?.content) : "";
+      const hasUserAllowCmd = /\/allow-fake-green|放行假绿/.test(lastUserText);
+      const fromUserCommand =
+        !fromPayload && !fromConfig && hasUserAllowCmd && st.fakeGreenUserAllowUsedKey !== userKey;
+      const allowOnce = fromPayload || fromConfig || fromUserCommand;
       if (allowOnce) {
+        const allowSource = fromPayload ? "payload" : fromConfig ? "config" : "user-command";
         // 一次性放行：放行即消费，避免开关长期打开把守卫变成摆设
         if (!fromPayload) consumeFakeGreenAllowOnce();
         cfg.fakeGreenAllowOnce = false;
+        if (fromUserCommand) st.fakeGreenUserAllowUsedKey = userKey;
         // 放行后清零同证据的连续拦截计数：下一次再命中从第 1 次重新计，避免刚放行就被判超限降级
         st.fakeGreenKey = "";
         st.fakeGreenBlocks = 0;
@@ -636,9 +652,9 @@ export async function handleStop(payload, cfg, dir, deps = {}) {
         pushFakeGreenRecord(state, {
           conversationId: conv, severity: fg.severity, reason: fg.reason,
           evidence: fg.evidence.slice(0, 5), blocked: false, allowed: true,
-          allowSource: fromPayload ? "payload" : "config",
+          allowSource,
         });
-        log(dir, cfg, `fake-green allow-once conv=${conv} source=${fromPayload ? "payload" : "config"} severity=${fg.severity} reason=${fg.reason}`);
+        log(dir, cfg, `fake-green allow-once conv=${conv} source=${allowSource} severity=${fg.severity} reason=${fg.reason}`);
         saveState(dir, state);
       } else {
         const key = `${userKey}|${fg.severity}|${fg.reason}`;
@@ -647,6 +663,8 @@ export async function handleStop(payload, cfg, dir, deps = {}) {
         const overCap = cap > 0 && blocks > cap;
         st.fakeGreenKey = key;
         st.fakeGreenBlocks = blocks;
+        // 记录本轮触发拦截时的转录游标：后续 Stop 只扫描游标之后新产生的命令与输出
+        st.fakeGreenCursor = entries.length;
         st.lastFakeGreenAt = Date.now();
         pushFakeGreenRecord(state, {
           conversationId: conv, severity: fg.severity, reason: fg.reason,

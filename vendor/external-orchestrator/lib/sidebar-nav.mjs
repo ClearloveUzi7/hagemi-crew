@@ -33,8 +33,8 @@ export const OWNED_PLUGINS = [
   },
   {
     id: "external-orchestrator",
-    title: "苍蓝协奏台",
-    desc: "外部执行手路由与实时执行监控",
+    title: "思图工作台",
+    desc: "外部执行手路由与实时执行监控（stitu-o-workbench）",
     toolName: "open_external_orchestrator_ui",
     defaultLeftSidebar: false,
     hasSidecar: true

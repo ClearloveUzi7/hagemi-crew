@@ -21,7 +21,7 @@
   "hookBudgetMs": 100000,
   "autoConfirm": true,
   "autoConfirmMode": "all",
-  "autoConfirmTools": "manage_task\nsearch_web\nupdate_focus\nupdate_steps\ninvoke_subagent\nsend_message\nschedule",
+  "autoConfirmTools": "manage_task,search_web,update_focus,update_steps,invoke_subagent,send_message,schedule,list_plugin_accounts",
   "autoConfirmProjects": [],
   "autoConfirmSessions": [],
   "fakeGreenAllowOnce": false,
@@ -30,5 +30,6 @@
     "dryRun": true,
     "mode": "notify",
     "scope": "loop-only"
-  }
+  },
+  "fakeGreenGuard": true
 }

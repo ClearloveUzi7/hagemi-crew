@@ -22,7 +22,7 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 function runHookProcess(dataDir, stdinObj) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(REPO_ROOT, "hooks", "pre-invocation.mjs")], {
-      env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir },
+      env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir, STITUO_DATA_DIR: dataDir },
       stdio: ["pipe", "pipe", "pipe"]
     });
     let out = "";
@@ -38,7 +38,7 @@ function runHookProcess(dataDir, stdinObj) {
 function callMcpRequests(dataDir, requests) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(REPO_ROOT, "mcp-server.mjs")], {
-      env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir },
+      env: { ...process.env, EXTERNAL_ORCHESTRATOR_DATA_DIR: dataDir, STITUO_DATA_DIR: dataDir },
       stdio: ["pipe", "pipe", "pipe"]
     });
     const responses = new Map();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>苍蓝协奏台</title>
+  <title>思图工作台</title>
   <style>
     :root {
       --bg: #131622;
@@ -654,7 +654,7 @@
 <body>
   <header>
     <div class="brand">
-      <h1>✦ 苍蓝协奏台</h1>
+      <h1>✦ 思图工作台</h1>
       <span id="summary-badge" class="badge">加载中...</span>
     </div>
     <div class="header-actions">
@@ -677,13 +677,13 @@
   <main>
     <div id="eo-master-switch-bar" class="card master-switch-bar">
       <div class="master-switch-left">
-        <label class="switch" title="一键启用或休眠苍蓝协奏台（无需在插件市场启停或重启）">
+        <label class="switch" title="一键启用或休眠思图工作台（无需在插件市场启停或重启）">
           <input type="checkbox" id="eo-master-switch" checked onchange="toggleMasterSwitch(this.checked)" />
           <span class="slider"></span>
         </label>
         <div>
           <div class="master-switch-title">
-            <span>苍蓝协奏台总开关（启用 / 休眠）</span>
+            <span>思图工作台总开关（启用 / 休眠）</span>
             <span id="eo-master-switch-badge" class="badge ok">● 运行中</span>
           </div>
           <div id="eo-master-switch-desc" class="master-switch-desc">运行中 · 允许主脑按角色路由自动派单给外部执行手。</div>
@@ -1155,8 +1155,8 @@
         } else {
           toast(
             next
-              ? "苍蓝协奏台已唤醒：外部执行手调度与静态规则已恢复"
-              : "苍蓝协奏台已休眠：Hook 提醒与 MCP 派单已拦截（静态规则将在新对话清空）"
+              ? "思图工作台已唤醒：外部执行手调度与静态规则已恢复"
+              : "思图工作台已休眠：Hook 提醒与 MCP 派单已拦截（静态规则将在新对话清空）"
           );
         }
       } catch (e) {

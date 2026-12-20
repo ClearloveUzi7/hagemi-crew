@@ -16,12 +16,12 @@ export const DEFAULT_RULES_PATH = getDefaultRulesPath();
 export const STANDBY_MARKER = "<!-- external-orchestrator:standby -->";
 export const STANDBY_AGENTS_MD =
   `${STANDBY_MARKER}\n` +
-  "<!-- 苍蓝协奏台当前处于「休眠模式（总开关已关闭）」，静态主动派单规则已暂停生效。如需重新启用外部执行手调度，请在苍蓝协奏台面板顶部开启总开关。 -->\n";
+  "<!-- 思图工作台当前处于「休眠模式（总开关已关闭）」，静态主动派单规则已暂停生效。如需重新启用外部执行手调度，请在思图工作台面板顶部开启总开关。 -->\n";
 
-export const DEFAULT_ACTIVE_AGENTS_MD = `# 苍蓝协奏台（external-orchestrator）主动协作与省 Token 铁律
+export const DEFAULT_ACTIVE_AGENTS_MD = `# 思图工作台（external-orchestrator）主动协作与省 Token 铁律
 
 你拥有 \`external-orchestrator\` MCP 工具。**核心目标：多用外部模型协作，最大限度节省主规划手（你）的 Token 消耗与上下文窗口。**
-你只负责**轻量思考规划 + 派单指令 + 最终抽查验收**，把消耗大量 Token 的文件阅读、代码编写、文本生成、命令排查全部优先交给苍蓝协奏台中的外部高性价比模型执行，**严禁等用户点名才使用**。
+你只负责**轻量思考规划 + 派单指令 + 最终抽查验收**，把消耗大量 Token 的文件阅读、代码编写、文本生成、命令排查全部优先交给思图工作台中的外部高性价比模型执行，**严禁等用户点名才使用**。
 
 - **高频主动派单场景（凡预计消耗较多输入/输出 Token 的工作，一律优先派单）**：
   - **读文件 / 调研代码 / 搜目录**：需要翻阅多个文件、长文件或排错定位时，不要主脑自己大段读入上下文 → 直接用 \`worker_execute(mode: "readonly", profile: "coder")\` 让外部模型去读并只给主脑返回精简结论。
@@ -36,7 +36,7 @@ export const DEFAULT_ACTIVE_AGENTS_MD = `# 苍蓝协奏台（external-orchestrat
   - **执行后自检门禁（\`verifyCommand\`）**：改代码时可附带校验命令（如 \`node --check ...\` 或 \`npm test\`），报错由沙箱自动喂回外部模型自修，修绿再交卷。
   - **项目级配置（可选）**：仓库根存在 \`.external-orchestrator.json\` 时会自动应用其中的 \`defaultVerifyCommand\` / \`readonlyPaths\` / \`preferredProfiles\`，无需每次重复传参。
 - **首次派单自检与静默降级**：
-  - 会话首次派单前调用 \`worker_list_models\` 确认已启用渠道；若当前设备尚未配置任何可用渠道，静默降级由主脑自行完成，不报错、不打断（仅在用户主动询问外部模型配置或要打开面板时才输出 \`[苍蓝协奏台](sidecar://external-orchestrator/console/)\`，避免 Antigravity 2.35.1+ 自动弹开侧栏打扰）。
+  - 会话首次派单前调用 \`worker_list_models\` 确认已启用渠道；若当前设备尚未配置任何可用渠道，静默降级由主脑自行完成，不报错、不打断（仅在用户主动询问外部模型配置或要打开面板时才输出 \`[思图工作台](sidecar://external-orchestrator/console/)\`，避免 Antigravity 2.35.1+ 自动弹开侧栏打扰）。
 - **轻量验收**：\`worker_execute\` 返回后，主脑根据其 \`modifiedFiles\` / \`createdFiles\` 和 \`summary\` 做最小化抽查验证，确认无误即可汇报，避免重复全文读取浪费 Token。
 `;
 

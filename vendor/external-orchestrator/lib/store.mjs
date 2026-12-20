@@ -768,6 +768,11 @@ export class OrchestratorStore {
     };
   }
 
+  /** 脱敏渠道列表（供 model-probe 等调用方兜底选择健康渠道） */
+  listProviders() {
+    return this.getPublicConfig().providers;
+  }
+
   getProviderWithSecret(providerId) {
     const cfg = this.readRawConfig();
     return cfg.providers.find((p) => p.id === providerId) || null;

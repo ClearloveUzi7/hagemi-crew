@@ -74,6 +74,12 @@
       "frontmatter": "TBD-S4"
     },
     {
+      "name": "so_worker_wait",
+      "source": "external-orchestrator",
+      "schemaHash": "TBD-S4",
+      "frontmatter": "TBD-S4"
+    },
+    {
       "name": "so_agency_search_experts",
       "source": "agy-agency-agents",
       "schemaHash": "4be0c4001a409cd1",
@@ -159,12 +165,12 @@
     }
   ],
   "summary": {
-    "totalTools": 25,
+    "totalTools": 26,
     "azure-orbit": 5,
-    "external-orchestrator": 6,
+    "external-orchestrator": 7,
     "agy-agency-agents": 8,
     "auto-continue": 1,
     "stitu-chatroom": 5,
-    "note": "25 工具全部锁入（含聊天室 5 个 so_room_* 主会话联动工具）"
+    "note": "26 工具全部锁入（含聊天室 5 个 so_room_* 主会话联动工具与 so_worker_wait）"
   }
 }

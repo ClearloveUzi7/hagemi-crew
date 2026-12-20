@@ -103,13 +103,13 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>苍蓝协奏台 · 实时执行卡片</title>
+<title>思图工作台 · 实时执行卡片</title>
 <style>${BASE_CSS}</style>
 </head>
 <body>
 <div id="app" class="card">
   <div class="row between">
-    <span class="title">苍蓝协奏台 · 外部执行手</span>
+    <span class="title">思图工作台 · 外部执行手</span>
     <span class="badge"><span class="dot pulse"></span>连接中</span>
   </div>
   <div class="meta" style="margin-top:6px;">正在获取执行状态...</div>
@@ -133,7 +133,7 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
   function renderRun(run) {
     const el = document.getElementById("app");
     if (!run) {
-      el.innerHTML = '<div class="row between"><span class="title">苍蓝协奏台 · 外部执行手</span><span class="badge">等待任务</span></div><div class="meta" style="margin-top:6px;">暂无正在执行的任务</div>';
+      el.innerHTML = '<div class="row between"><span class="title">思图工作台 · 外部执行手</span><span class="badge">等待任务</span></div><div class="meta" style="margin-top:6px;">暂无正在执行的任务</div>';
       return;
     }
     const sm = statusMeta(run.status);

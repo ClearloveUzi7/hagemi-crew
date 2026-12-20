@@ -20,7 +20,7 @@ const LOG_TAG = '[stitu-o]';
 // 模块注册表 — 从 upstreams.lock.json + integration-surface.json 推导
 export const MODULE_DEFS = [
   { id: 'azure-orbit', control: 'uncontrolled', processModel: 'subprocess', mcpTools: 5, entry: 'mcp-server.mjs', sourcePath: null },
-  { id: 'external-orchestrator', control: 'uncontrolled', processModel: 'subprocess', mcpTools: 6, entry: 'mcp-server.mjs', sourcePath: null },
+  { id: 'external-orchestrator', displayName: 'stitu-o-workbench', control: 'uncontrolled', processModel: 'subprocess', mcpTools: 7, entry: 'mcp-server.mjs', sourcePath: null },
   { id: 'agy-agency-agents', control: 'controlled', processModel: 'in-process-call', mcpTools: 8, entry: 'mcp-server.mjs', sourcePath: null, adapter: 'core/adapters/adapter-agy-agency-agents.mjs' },
   { id: 'auto-continue', control: 'controlled', processModel: 'in-process-stdio', mcpTools: 1, entry: 'mcp-server.mjs', sourcePath: null },
 ];
@@ -45,6 +45,7 @@ export function createProcessPool(config = {}) {
       healthScore: 0,
       lastError: null,
       startedAt: null,
+      startingPromise: null,
     });
     killSwitches.set(def.id, false);
   }
@@ -56,102 +57,103 @@ export function createProcessPool(config = {}) {
     console.error(`${LOG_TAG} pool ${event} ${moduleId || ''} ${detail || ''}`);
   }
 
-  // 启动单个模块
-  async function startModule(moduleId) {
+  // 启动单个模块（单飞）：并发调用复用同一 Promise，避免重复 spawn 子进程
+  function startModule(moduleId) {
     const mod = modules.get(moduleId);
-    if (!mod) throw new Error(`unknown module: ${moduleId}`);
+    if (!mod) return Promise.reject(new Error(`unknown module: ${moduleId}`));
     if (killSwitches.get(moduleId) || fullKill) {
       mod.status = 'stopped';
       mod.killed = true;
       log('KILL-SKIP', moduleId, 'kill switch active');
-      return { ok: false, reason: 'killed' };
+      return Promise.resolve({ ok: false, reason: 'killed' });
     }
-    if (mod.status === 'running') return { ok: true };
+    if (mod.status === 'running') return Promise.resolve({ ok: true });
+    // 启动中：复用同一启动 Promise（single-flight）
+    if (mod.status === 'starting' && mod.startingPromise) return mod.startingPromise;
 
+    const startPromise = doStartModule(mod, moduleId).finally(() => {
+      // 仅当仍指向本次启动 promise 时清空，避免覆盖后续启动的单飞状态
+      if (mod.startingPromise === startPromise) mod.startingPromise = null;
+    });
+    mod.startingPromise = startPromise;
+    return startPromise;
+  }
+
+  // 启动流程主体（spawn + 握手），所有状态变更前均做 owner 校验
+  async function doStartModule(mod, moduleId) {
     mod.status = 'starting';
     log('START', moduleId, mod.def.processModel);
 
+    let child = null;
+    let rl = null;
+    const ownsState = () => (child ? mod.process === child : true);
+
     try {
-      if (mod.def.processModel === 'subprocess') {
-        // 不可控：spawn 子进程
+      if (mod.def.processModel === 'subprocess' || mod.def.processModel === 'in-process-stdio') {
         const entryPath = mod.def.sourcePath
           ? `${mod.def.sourcePath}/${mod.def.entry}`
           : mod.def.entry;
-        mod.process = spawn(process.execPath, [entryPath], {
+        // 局部 const 捕获本次子进程，事件回调中做 owner 校验（mod.process === child）
+        child = spawn(process.execPath, [entryPath], {
           stdio: ['pipe', 'pipe', 'pipe'],
           cwd: mod.def.sourcePath || undefined,
           env: { ...process.env, STITUO_MODULE: moduleId },
         });
-        mod.process.on('error', (err) => {
+        mod.process = child;
+        rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
+        mod.rl = rl;
+        child.on('error', (err) => {
+          if (mod.process !== child) return; // 旧子进程事件不覆盖新进程状态
           mod.status = 'degraded';
           mod.degraded = true;
           mod.lastError = err.message;
           log('SPAWN-ERROR', moduleId, err.message);
         });
-        mod.rl = createInterface({ input: mod.process.stdout, crlfDelay: Infinity });
-        mod.process.stderr.on('data', (d) => {
+        child.stderr.on('data', (d) => {
+          if (mod.process !== child) return;
           console.error(`${LOG_TAG} ${moduleId} stderr: ${d.toString().trim()}`);
         });
-        mod.process.on('exit', (code) => {
+        child.on('exit', (code) => {
+          if (mod.process !== child) return;
           mod.status = 'stopped';
           mod.process = null;
+          if (mod.rl === rl) { try { mod.rl.close(); } catch {} mod.rl = null; }
+          failPendingCalls(mod, `module ${moduleId} exited`);
           log('EXIT', moduleId, `code=${code}`);
         });
+        child.on('close', (code, signal) => {
+          if (mod.process !== child) return;
+          log('CLOSE', moduleId, `code=${code} signal=${signal}`);
+        });
         // 挂 stdout 监听（握手 + 后续 RPC 共用）
-        mod.rl.on('line', (line) => handleStdoutLine(moduleId, line));
+        rl.on('line', (line) => {
+          if (mod.process !== child) return;
+          handleStdoutLine(moduleId, line);
+        });
         // MCP 标准握手：主动发 initialize，等 result
         const hs = await handshakeMcp(mod, moduleId, 10000);
+        if (mod.process !== child) {
+          // 启动期间被 stop/kill 或已被新进程替换：回收该 child，不覆盖现有状态
+          terminateChild(child, rl);
+          return { ok: false, reason: 'stopped-during-start' };
+        }
         if (!hs.ok) {
+          terminateChild(child, rl);
+          mod.process = null;
+          if (mod.rl === rl) mod.rl = null;
           mod.status = 'degraded';
           mod.degraded = true;
           mod.healthScore = 0.3;
+          mod.lastError = `handshake failed: ${hs.reason}`;
           log('DEGRADED', moduleId, `handshake failed: ${hs.reason}`);
           return { ok: false, reason: hs.reason };
         }
         // 握手成功，发 initialized 通知
-        try { mod.process.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'); } catch {}
+        try { child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'); } catch {}
       } else if (mod.def.processModel === 'in-process-call') {
         // 可控 agy：import 模块，直接调用 handleJsonRpcMessage
         // 不需要启动子进程，适配器直接函数调用
         mod.process = { type: 'in-process-call' };
-      } else if (mod.def.processModel === 'in-process-stdio') {
-        // 可控 auto-continue：自启动 stdio，spawn 子进程隔离 stdin/stdout
-        const entryPath = mod.def.sourcePath
-          ? `${mod.def.sourcePath}/${mod.def.entry}`
-          : mod.def.entry;
-        mod.process = spawn(process.execPath, [entryPath], {
-          stdio: ['pipe', 'pipe', 'pipe'],
-          cwd: mod.def.sourcePath || undefined,
-          env: { ...process.env, STITUO_MODULE: moduleId },
-        });
-        mod.process.on('error', (err) => {
-          mod.status = 'degraded';
-          mod.degraded = true;
-          mod.lastError = err.message;
-          log('SPAWN-ERROR', moduleId, err.message);
-        });
-        mod.rl = createInterface({ input: mod.process.stdout, crlfDelay: Infinity });
-        mod.process.stderr.on('data', (d) => {
-          console.error(`${LOG_TAG} ${moduleId} stderr: ${d.toString().trim()}`);
-        });
-        mod.process.on('exit', (code) => {
-          mod.status = 'stopped';
-          mod.process = null;
-          log('EXIT', moduleId, `code=${code}`);
-        });
-        // 挂 stdout 监听（握手 + 后续 RPC 共用）
-        mod.rl.on('line', (line) => handleStdoutLine(moduleId, line));
-        // MCP 标准握手：主动发 initialize，等 result
-        const hs = await handshakeMcp(mod, moduleId, 10000);
-        if (!hs.ok) {
-          mod.status = 'degraded';
-          mod.degraded = true;
-          mod.healthScore = 0.3;
-          log('DEGRADED', moduleId, `handshake failed: ${hs.reason}`);
-          return { ok: false, reason: hs.reason };
-        }
-        // 握手成功，发 initialized 通知
-        try { mod.process.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'); } catch {}
       }
 
       mod.status = 'running';
@@ -160,21 +162,44 @@ export function createProcessPool(config = {}) {
       log('RUNNING', moduleId, `health=${mod.healthScore}`);
       return { ok: true };
     } catch (err) {
-      mod.status = 'degraded';
-      mod.degraded = true;
-      mod.healthScore = 0;
-      mod.lastError = err.message;
-      log('START-FAIL', moduleId, err.message);
+      // 归属判断必须在清理前采样：清理后 mod.process 已置空，ownsState() 会恒为 false
+      const owned = ownsState();
+      if (child) {
+        terminateChild(child, rl);
+        if (mod.process === child) { mod.process = null; mod.rl = null; }
+      }
+      if (owned) {
+        mod.status = 'degraded';
+        mod.degraded = true;
+        mod.healthScore = 0;
+        mod.lastError = err.message;
+        log('START-FAIL', moduleId, err.message);
+      }
       return { ok: false, reason: err.message };
+    }
+  }
+
+  // 回收单个子进程：关闭 readline + 杀进程树（失败静默）
+  function terminateChild(child, rl) {
+    if (rl) { try { rl.close(); } catch {} }
+    if (!child) return;
+    try { killProcessTree(child); } catch {}
+  }
+
+  // 进程被回收后，未完成的 RPC/握手立即失败，避免调用方苦等超时
+  function failPendingCalls(mod, reason) {
+    for (const [id, entry] of mod.pendingCalls) {
+      mod.pendingCalls.delete(id);
+      try { clearTimeout(entry.timer); } catch {}
+      try { entry.reject(new Error(reason)); } catch {}
     }
   }
 
   // Windows 下 process.kill('SIGTERM') 杀不掉子进程树 — 用 taskkill /T /F
   // 非 Windows 用 SIGTERM
-  function killProcessTree(mod) {
-    if (!mod || !mod.process) return;
-    const pid = mod.process.pid;
-    if (!pid) return;
+  function killProcessTree(child) {
+    if (!child || !child.pid) return;
+    const pid = child.pid;
     if (process.platform === 'win32') {
       try {
         // taskkill /pid <pid> /T /F — 杀进程树（含子子孙孙）
@@ -184,15 +209,18 @@ export function createProcessPool(config = {}) {
         // taskkill 失败（进程已退出）— 静默降级
       }
     }
-    try { mod.process.kill('SIGTERM'); } catch {}
+    try { child.kill('SIGTERM'); } catch {}
   }
 
   // 停止单个模块
   function stopModule(moduleId) {
     const mod = modules.get(moduleId);
     if (!mod) return;
-    killProcessTree(mod);
+    mod.startingPromise = null;
+    const child = mod.process;
+    if (child && child.pid) killProcessTree(child);
     if (mod.rl) { try { mod.rl.close(); } catch {} }
+    failPendingCalls(mod, `module ${moduleId} stopped`);
     mod.status = 'stopped';
     mod.process = null;
     mod.rl = null;
@@ -213,7 +241,8 @@ export function createProcessPool(config = {}) {
       const line = JSON.stringify(req);
       const timer = setTimeout(() => {
         mod.pendingCalls.delete(id);
-        reject(new Error(`timeout ${method} on ${moduleId}`));
+        const displayName = mod.def.displayName || moduleId;
+        reject(new Error(`timeout ${method} on ${displayName}`));
       }, timeoutMs);
       mod.pendingCalls.set(id, { resolve, reject, timer });
       try {

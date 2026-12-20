@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>哈基米工程队 · HaGemi Crew</title>
   <link rel="stylesheet" href="/assets/console.css">
-<link rel="stylesheet" href="/assets/chatroom.css?v=2.3.7" />
+<link rel="stylesheet" href="/assets/chatroom.css?v=2.3.8" />
 <link rel="stylesheet" href="/assets/visuals.css" />
 </head>
 <body>
@@ -1107,6 +1107,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer" title="拦截未真实运行的假通过结果，命中时告警并可在确认后单次放行"><input type="checkbox" id="ac-fake-green-toggle" /> 启用假绿守卫</label>
             <button class="btn ghost" id="btn-fake-green-refresh" title="重新拉取假绿守卫状态与命中告警">刷新状态</button>
+            <button class="btn primary" id="btn-fg-allow-once" title="确认后单次放行本次假绿拦截并记录留痕">单次放行</button>
           </div>
         </div>
         <div class="muted" style="font-size:12px">拦截「未真实执行却报通过」的假绿结果：命中时在此告警，可在确认后单次放行并留痕。</div>
@@ -1114,7 +1115,6 @@
         <div id="ac-fake-green-list" style="margin-top:8px;max-height:132px;overflow-y:auto"></div>
         <div id="ac-fake-green-warn" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-soft, rgba(245,158,11,0.12));align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--warn-txt, #fbbf24)"><b>⚠ 假绿守卫已命中：检测到疑似假通过</b> <span id="ac-fake-green-reason" class="muted" style="font-size:11.5px"></span></div>
-          <button class="btn primary" id="btn-fg-allow-once" title="确认后单次放行本次假绿拦截并记录留痕">单次放行</button>
         </div>
       </div>
 
@@ -1625,27 +1625,27 @@
   </div>
 </div>
 
-<script src="/assets/modules/app-core.js?v=2.3.7"></script>
-<script src="/assets/modules/lang-detect.js?v=2.3.7"></script>
-<script src="/assets/modules/i18n.js?v=2.3.7"></script>
-<script src="/assets/modules/health-sparkline.js?v=2.3.7"></script>
-<script src="/assets/modules/cockpit-swimlane.js?v=2.3.7"></script>
-<script src="/assets/modules/weekly-poster.js?v=2.3.7"></script>
-<script src="/assets/modules/models-ledger.js?v=2.3.7"></script>
-<script src="/assets/modules/experts.js?v=2.3.7"></script>
-<script src="/assets/modules/cockpit.js?v=2.3.7"></script>
-<script src="/assets/modules/skills.js?v=2.3.7"></script>
-<script src="/assets/modules/guard.js?v=2.3.7"></script>
-<script src="/assets/modules/system-ops.js?v=2.3.7"></script>
-<script src="/assets/modules/roi-viz.js?v=2.3.7"></script>
-<script src="/assets/modules/pipeline-ui.js?v=2.3.7"></script>
-<script src="/assets/modules/chatroom-visuals.js?v=2.3.7"></script>
-<script src="/assets/modules/chatroom-bridge.js?v=2.3.7"></script>
-<script src="/assets/modules/chatroom-theater.js?v=2.3.7"></script>
+<script src="/assets/modules/app-core.js?v=2.3.8"></script>
+<script src="/assets/modules/lang-detect.js?v=2.3.8"></script>
+<script src="/assets/modules/i18n.js?v=2.3.8"></script>
+<script src="/assets/modules/health-sparkline.js?v=2.3.8"></script>
+<script src="/assets/modules/cockpit-swimlane.js?v=2.3.8"></script>
+<script src="/assets/modules/weekly-poster.js?v=2.3.8"></script>
+<script src="/assets/modules/models-ledger.js?v=2.3.8"></script>
+<script src="/assets/modules/experts.js?v=2.3.8"></script>
+<script src="/assets/modules/cockpit.js?v=2.3.8"></script>
+<script src="/assets/modules/skills.js?v=2.3.8"></script>
+<script src="/assets/modules/guard.js?v=2.3.8"></script>
+<script src="/assets/modules/system-ops.js?v=2.3.8"></script>
+<script src="/assets/modules/roi-viz.js?v=2.3.8"></script>
+<script src="/assets/modules/pipeline-ui.js?v=2.3.8"></script>
+<script src="/assets/modules/chatroom-visuals.js?v=2.3.8"></script>
+<script src="/assets/modules/chatroom-bridge.js?v=2.3.8"></script>
+<script src="/assets/modules/chatroom-theater.js?v=2.3.8"></script>
 
-<script src="/assets/chatroom.js?v=2.3.7"></script>
-<script src="/assets/modules/cmd-palette.js?v=2.3.7"></script>
-<script src="/assets/modules/onboarding-wizard.js?v=2.3.7"></script>
+<script src="/assets/chatroom.js?v=2.3.8"></script>
+<script src="/assets/modules/cmd-palette.js?v=2.3.8"></script>
+<script src="/assets/modules/onboarding-wizard.js?v=2.3.8"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { writeJsonAtomic, readJsonSafe } from "./fs-atomic.mjs";
@@ -416,6 +417,44 @@ export function getDirMtimeSnapshot(cwd, { maxFiles = 5000 } = {}) {
         const st = fs.statSync(full);
         files.set(path.relative(root, full).replace(/\\/g, "/"), `${st.mtimeMs}:${st.size}`);
       } catch {}
+    }
+    if (truncated) break;
+  }
+  return { files, truncated };
+}
+
+/** 异步目录 mtime 快照：每 100 个文件让出事件循环，避免大目录阻塞只读接口 */
+export async function getDirMtimeSnapshotAsync(cwd, { maxFiles = 5000 } = {}) {
+  const root = path.resolve(cwd);
+  const files = new Map();
+  let truncated = false;
+  const stack = [root];
+  let scanned = 0;
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    let items;
+    try {
+      items = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const item of items) {
+      const full = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        if (!MTIME_SKIP_DIRS.has(item.name)) stack.push(full);
+        continue;
+      }
+      if (!item.isFile()) continue;
+      if (files.size >= maxFiles) {
+        truncated = true;
+        break;
+      }
+      try {
+        const st = await fsp.stat(full);
+        files.set(path.relative(root, full).replace(/\\/g, "/"), `${st.mtimeMs}:${st.size}`);
+      } catch {}
+      scanned += 1;
+      if (scanned % 100 === 0) await new Promise((r) => setImmediate(r));
     }
     if (truncated) break;
   }

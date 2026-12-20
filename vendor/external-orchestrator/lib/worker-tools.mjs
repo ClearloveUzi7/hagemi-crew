@@ -1,11 +1,14 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import { spawn, spawnSync, execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
   matchesAllowedPaths,
   normalizeAllowedPaths,
   sha256Text,
   getDirMtimeSnapshot,
+  getDirMtimeSnapshotAsync,
   diffDirSnapshots
 } from "./guard-snapshot.mjs";
 import { isSensitiveFilePath, isEnvStyleFile, redactEnvContent } from "./redact.mjs";
@@ -19,6 +22,19 @@ const BINARY_EXTS = new Set([
   ".zip", ".7z", ".rar", ".tar", ".gz", ".zst", ".pdf", ".woff", ".woff2", ".ttf",
   ".mp3", ".mp4", ".wav", ".ogg", ".webm", ".avi", ".upk", ".uasset"
 ]);
+
+// search_files 硬预算：防止大仓库扫描拖死 MCP 子进程事件循环
+const MAX_SCAN_FILES = 5000;
+const MAX_SCAN_BYTES = 64 * 1024 * 1024;
+const MAX_SCAN_MS = 8000;
+const SEARCH_YIELD_EVERY = 40;
+
+// 仅允许收紧预算（测试/调用方自限），不可放宽模块级上限
+function positiveLimit(value, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(fallback, Math.floor(n));
+}
 
 const DANGEROUS_PATTERNS = [
   /\brm\s+-rf\s+\/(\s|$)/i,
@@ -170,21 +186,24 @@ function truncateText(text, maxChars = 12000) {
   return s.slice(0, maxChars) + `\n... [已截断，共 ${s.length} 字符]`;
 }
 
-function execListDir(cwd, args, allowOutside) {
+const execFileAsync = promisify(execFile);
+
+async function execListDir(cwd, args, allowOutside) {
   const targetDir = resolveSafePath(cwd, args.path || ".", allowOutside);
   if (!fs.existsSync(targetDir)) throw new Error(`目录不存在：${args.path || "."}`);
-  const stat = fs.statSync(targetDir);
+  const stat = await fsp.stat(targetDir);
   if (!stat.isDirectory()) throw new Error(`目标不是目录：${args.path || "."}`);
 
   const maxDepth = Math.max(1, Math.min(4, Number(args.max_depth) || 2));
   const entries = [];
   const MAX_ENTRIES = 200;
+  let scanned = 0;
 
-  function walk(dir, depth) {
+  async function walk(dir, depth) {
     if (entries.length >= MAX_ENTRIES) return;
     let items;
     try {
-      items = fs.readdirSync(dir, { withFileTypes: true });
+      items = await fsp.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -206,18 +225,20 @@ function execListDir(cwd, args, allowOutside) {
       const rel = toRelOrAbs(cwd, full);
       if (item.isDirectory()) {
         entries.push({ path: rel + "/", type: "dir" });
-        if (depth < maxDepth) walk(full, depth + 1);
+        if (depth < maxDepth) await walk(full, depth + 1);
       } else {
         let size = 0;
         try {
-          size = fs.statSync(full).size;
+          size = (await fsp.stat(full)).size;
         } catch {}
         entries.push({ path: rel, type: "file", size });
       }
+      scanned += 1;
+      if (scanned % 40 === 0) await new Promise((r) => setImmediate(r));
     }
   }
 
-  walk(targetDir, 1);
+  await walk(targetDir, 1);
   return {
     root: toRelOrAbs(cwd, targetDir) || ".",
     truncated: entries.length >= MAX_ENTRIES,
@@ -281,7 +302,7 @@ function execReadFile(cwd, args, allowOutside, tracker, allowSensitive = false) 
   };
 }
 
-function execSearchFiles(cwd, args, allowOutside, allowSensitive = false) {
+async function execSearchFiles(cwd, args, allowOutside, allowSensitive = false) {
   const query = String(args.query || "");
   if (!query) throw new Error("缺少 query 参数");
   const targetPath = resolveSafePath(cwd, args.path || ".", allowOutside);
@@ -295,8 +316,38 @@ function execSearchFiles(cwd, args, allowOutside, allowSensitive = false) {
   const MAX_MATCHES = 40;
   const qLower = query.toLowerCase();
 
-  function scanFile(filePath) {
-    if (matches.length >= MAX_MATCHES) return;
+  // 预算：外部仅可下调，不允许突破模块级硬上限
+  const budget = {
+    maxFiles: positiveLimit(args.maxFiles ?? args.max_files, MAX_SCAN_FILES),
+    maxBytes: positiveLimit(args.maxBytes ?? args.max_bytes, MAX_SCAN_BYTES),
+    maxMs: positiveLimit(args.maxMs ?? args.max_ms, MAX_SCAN_MS)
+  };
+  const startedAt = Date.now();
+  let scannedFiles = 0;
+  let scannedBytes = 0;
+  let scannedEntries = 0;
+  let limitReason = null;
+  const visitedDirs = new Set();
+
+  function checkBudget() {
+    if (limitReason) return limitReason;
+    if (matches.length >= MAX_MATCHES) limitReason = "max_matches";
+    else if (scannedFiles >= budget.maxFiles) limitReason = "max_files";
+    else if (scannedBytes >= budget.maxBytes) limitReason = "max_bytes";
+    else if (Date.now() - startedAt >= budget.maxMs) limitReason = "timeout";
+    return limitReason;
+  }
+
+  async function tick() {
+    scannedEntries += 1;
+    // 周期性让出事件循环，避免长时间阻塞 MCP 子进程（无法响应 ping/其他工具调用）
+    if (scannedEntries % SEARCH_YIELD_EVERY === 0) {
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+
+  async function scanFile(filePath, knownStat = null) {
+    if (checkBudget()) return;
     if (!allowOutside) {
       try {
         resolveSafePath(cwd, filePath, false);
@@ -304,21 +355,36 @@ function execSearchFiles(cwd, args, allowOutside, allowSensitive = false) {
         return;
       }
     }
-    const realPath = safeRealpath(filePath);
     const ext = path.extname(filePath).toLowerCase();
     if (BINARY_EXTS.has(ext)) return;
     if (extFilter && !extFilter.has(ext)) return;
+    const realPath = safeRealpath(filePath);
     if (!allowSensitive && (isSensitiveFilePath(filePath) || isSensitiveFilePath(realPath))) return;
-    let stat;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
+    let stat = knownStat;
+    if (!stat) {
+      try {
+        stat = await fsp.lstat(filePath);
+      } catch {
+        return;
+      }
+    }
+    // 一律跳过符号链接/junction（不随 allowOutside 放宽）
+    if (stat.isSymbolicLink() || !stat.isFile()) return;
+    if (stat.size > 512 * 1024) return;
+    if (scannedFiles >= budget.maxFiles) {
+      limitReason = limitReason || "max_files";
       return;
     }
-    if (!stat.isFile() || stat.size > 512 * 1024) return;
+    if (scannedBytes + stat.size > budget.maxBytes) {
+      limitReason = limitReason || "max_bytes";
+      return;
+    }
+    scannedFiles += 1;
+    scannedBytes += stat.size;
+    await tick();
     let content;
     try {
-      content = fs.readFileSync(filePath, "utf8");
+      content = await fsp.readFile(filePath, "utf8");
     } catch {
       return;
     }
@@ -331,54 +397,72 @@ function execSearchFiles(cwd, args, allowOutside, allowSensitive = false) {
           line: i + 1,
           text: lines[i].trim().slice(0, 220)
         });
-        if (matches.length >= MAX_MATCHES) break;
+        if (matches.length >= MAX_MATCHES) {
+          limitReason = limitReason || "max_matches";
+          break;
+        }
       }
     }
   }
 
-  function walk(p) {
-    if (matches.length >= MAX_MATCHES) return;
+  async function walk(p) {
+    if (checkBudget()) return;
     let stat;
     try {
-      stat = fs.statSync(p);
+      // 入口同样用 lstat：搜索根路径本身若是 symlink/junction 也不得跟随
+      stat = await fsp.lstat(p);
     } catch {
       return;
     }
+    if (stat.isSymbolicLink()) return; // 根符号链接 / junction 直接跳过
     if (stat.isFile()) {
-      scanFile(p);
+      await scanFile(p);
       return;
     }
     if (!stat.isDirectory()) return;
+    let realDir;
+    try {
+      realDir = await fsp.realpath(p);
+    } catch {
+      realDir = path.resolve(p);
+    }
+    const dirKey = process.platform === "win32" ? realDir.toLowerCase() : realDir;
+    if (visitedDirs.has(dirKey)) return; // 目录环路防护
+    visitedDirs.add(dirKey);
+    await tick();
     let items;
     try {
-      items = fs.readdirSync(p, { withFileTypes: true });
+      items = await fsp.readdir(p, { withFileTypes: true });
     } catch {
       return;
     }
     for (const item of items) {
-      if (matches.length >= MAX_MATCHES) break;
+      if (checkBudget()) return;
       const full = path.join(p, item.name);
-      if (item.isSymbolicLink() && !allowOutside) {
-        try {
-          resolveSafePath(cwd, full, false);
-        } catch {
-          continue;
-        }
+      let lst;
+      try {
+        lst = await fsp.lstat(full);
+      } catch {
+        continue;
       }
-      if (item.isDirectory()) {
+      if (lst.isSymbolicLink()) continue; // 符号链接 / junction 一律跳过
+      if (lst.isDirectory()) {
         if (SKIP_DIRS.has(item.name)) continue;
-        walk(full);
-      } else {
-        scanFile(full);
+        await walk(full);
+      } else if (lst.isFile()) {
+        await scanFile(full, lst);
       }
     }
   }
 
-  walk(targetPath);
+  await walk(targetPath);
+  if (!limitReason && matches.length >= MAX_MATCHES) limitReason = "max_matches";
   return {
     query,
     count: matches.length,
-    truncated: matches.length >= MAX_MATCHES,
+    truncated: Boolean(limitReason),
+    limited: Boolean(limitReason),
+    limitReason: limitReason || null,
     matches
   };
 }
@@ -502,26 +586,27 @@ function execEditFile(cwd, args, allowOutside, tracker, allowedPaths = [], snaps
   return { ok: true, path: label, replacements: replaceAll ? count : 1 };
 }
 
-function getGitStatusSnapshot(cwd) {
+async function getGitStatusSnapshot(cwd) {
   try {
-    const topRes = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const topRes = await execFileAsync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
       encoding: "utf8",
       timeout: 3000,
-      windowsHide: true
+      windowsHide: true,
+      maxBuffer: 1024 * 1024
     });
-    if (topRes.status !== 0) return null;
     const repoRoot = path.resolve(String(topRes.stdout || "").trim() || cwd);
-    const res = spawnSync("git", ["status", "--porcelain", "-uall"], {
+    const res = await execFileAsync("git", ["status", "--porcelain", "-uall"], {
       cwd,
       encoding: "utf8",
       timeout: 3000,
-      windowsHide: true
+      windowsHide: true,
+      maxBuffer: 8 * 1024 * 1024
     });
-    if (res.status !== 0) return null;
     const map = new Map();
     const resolvedCwd = safeRealpath(path.resolve(cwd));
     const resolvedRepoRoot = safeRealpath(repoRoot);
+    let scanned = 0;
     for (const line of String(res.stdout || "").split(/\r?\n/)) {
       if (line.length < 4) continue;
       const body = line.slice(3).trim();
@@ -532,12 +617,14 @@ function getGitStatusSnapshot(cwd) {
         const absPath = path.resolve(resolvedRepoRoot, repoRel);
         let sig = "missing";
         try {
-          const st = fs.statSync(absPath);
+          const st = await fsp.stat(absPath);
           sig = `${st.size}:${Math.trunc(st.mtimeMs)}`;
         } catch {}
         const relToCwd = path.relative(resolvedCwd, absPath).replace(/\\/g, "/");
         const key = relToCwd && !relToCwd.startsWith("..") && !path.isAbsolute(relToCwd) ? relToCwd : repoRel;
         map.set(key, sig);
+        scanned += 1;
+        if (scanned % 50 === 0) await new Promise((r) => setImmediate(r));
       }
     }
     return map;
@@ -546,7 +633,7 @@ function getGitStatusSnapshot(cwd) {
   }
 }
 
-export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
+export async function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
   const command = String(args.command || "").trim();
   if (!command) throw new Error("缺少 command 参数");
   assertCommandSafe(command);
@@ -554,9 +641,9 @@ export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
   const auditPatterns = normalizeAllowedPaths(auditOpts?.allowedPaths);
   const readonlyPatterns = normalizeAllowedPaths(auditOpts?.readonlyPaths);
   const needAudit = auditPatterns.length > 0 || readonlyPatterns.length > 0;
-  const beforeGit = needAudit ? getGitStatusSnapshot(cwd) : null;
+  const beforeGit = needAudit ? await getGitStatusSnapshot(cwd) : null;
   // 非 Git 仓库：降级为 mtime/size 目录快照审计
-  const beforeDir = needAudit && !beforeGit ? getDirMtimeSnapshot(cwd) : null;
+  const beforeDir = needAudit && !beforeGit ? await getDirMtimeSnapshotAsync(cwd) : null;
   const captureLimit = Math.max(16 * 1024, Number(auditOpts?.maxCaptureBytes) || MAX_CAPTURE_BYTES);
 
   return new Promise((resolve) => {
@@ -579,7 +666,7 @@ export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
     let settled = false;
     let forceTimer = null;
 
-    const finish = (code, spawnError) => {
+    const finish = async (code, spawnError) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -597,7 +684,7 @@ export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
       if (needAudit) {
         let changed = null;
         if (beforeGit) {
-          const afterGit = getGitStatusSnapshot(cwd);
+          const afterGit = await getGitStatusSnapshot(cwd);
           if (afterGit) {
             changed = [];
             for (const [p, sig] of afterGit.entries()) {
@@ -607,7 +694,7 @@ export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
             }
           }
         } else if (beforeDir) {
-          changed = diffDirSnapshots(beforeDir, getDirMtimeSnapshot(cwd));
+          changed = diffDirSnapshots(beforeDir, await getDirMtimeSnapshotAsync(cwd));
           result.scopeAuditMode = "mtime";
         }
         const outOfScope = [];
@@ -646,8 +733,8 @@ export function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = null) {
 
     child.stdout.on("data", (chunk) => outCap.push(chunk));
     child.stderr.on("data", (chunk) => errCap.push(chunk));
-    child.on("close", (code) => finish(code));
-    child.on("error", (err) => finish(-1, err?.message || String(err)));
+    child.on("close", (code) => { void finish(code); });
+    child.on("error", (err) => { void finish(-1, err?.message || String(err)); });
   });
 }
 
@@ -767,11 +854,11 @@ export async function runWorkerTool({ name, args, cwd, mode, workerConfig, track
   }
   switch (name) {
     case "list_dir":
-      return execListDir(cwd, args || {}, allowOutside);
+      return await execListDir(cwd, args || {}, allowOutside);
     case "read_file":
       return execReadFile(cwd, args || {}, allowOutside, tracker, allowSensitive);
     case "search_files":
-      return execSearchFiles(cwd, args || {}, allowOutside, allowSensitive);
+      return await execSearchFiles(cwd, args || {}, allowOutside, allowSensitive);
     case "write_file":
       return execWriteFile(cwd, args || {}, allowOutside, tracker, allowedPaths, snapshotManager, readonlyPaths);
     case "edit_file":
