@@ -15,7 +15,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeReinforceMode } from "../lib/reinforce-mode.mjs";
-import { isExternalModel } from "../lib/external-model-guard.mjs";
 
 const DATA_DIR = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR
   ? path.resolve(process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR)
@@ -81,8 +80,6 @@ async function main() {
     const raw = await readStdin();
     let payload = {};
     try { payload = JSON.parse(raw || "{}"); } catch { return emit({}); }
-    // 与 pre-invocation.mjs 对齐：主会话为外接自定义模型时不设闸
-    if (isExternalModel(payload)) return emit({});
     const toolName = pickToolName(payload);
     if (!BLOCKED_TOOLS.has(toolName)) return emit({});
 

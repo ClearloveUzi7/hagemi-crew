@@ -40,7 +40,7 @@ test("旧 6 档枚举自动平滑归一化为新 4 档", () => {
   assert.equal(normalizeReinforceMode("smart"), "smart");
 });
 
-test("3 档 supreme：原生模型必注入且含主脑定案/终审与硬截断铁律；外接模型与短确认跳过", () => {
+test("3 档 supreme：原生模型与外接模型均注入（含主脑定案/终审与硬截断铁律）；短确认跳过", () => {
   const { dir } = setupStore("supreme");
   try {
     const nativeRes = runHook(dir, {
@@ -53,12 +53,13 @@ test("3 档 supreme：原生模型必注入且含主脑定案/终审与硬截断
     assert.match(txt, /主脑只负责定方案/);
     assert.match(txt, /硬限 ≤20 行/);
 
-    // 外接模型跳过
+    // 外接模型不再跳过：supreme 档下同样注入（移除 isExternalModel 放行分支）
     const extRes = runHook(dir, {
       conversationId: "c1", initialNumSteps: 2, modelName: "models/deepseek/r1",
       lastUserInput: "修复聊天室样式错位"
     });
-    assert.deepEqual(extRes, {});
+    assert.equal(extRes.injectSteps?.length, 1);
+    assert.match(extRes.injectSteps[0].systemMessage.systemMessage, /极核零耗/);
 
     // 纯确认短句跳过
     const trivialRes = runHook(dir, {

@@ -5,7 +5,6 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { OrchestratorStore } from "../lib/store.mjs";
 import { readUncollectedRuns } from "../lib/background-runs.mjs";
-import { isExternalModel } from "../lib/external-model-guard.mjs";
 import { normalizeReinforceMode } from "../lib/reinforce-mode.mjs";
 
 const DATA_DIR = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR
@@ -223,23 +222,18 @@ async function main() {
       return emit();
     }
 
-    // 2. 仅保护原生主模型额度；当前会话已切到外接自定义模型时直接跳过
-    if (isExternalModel(input)) {
-      return emit();
-    }
-
-    // 3. 归一化四档模式（自动兼容旧 6 档配置）；关闭档不算作任何提醒
+    // 2. 归一化四档模式（自动兼容旧 6 档配置）；关闭档不算作任何提醒
     const mode = normalizeReinforceMode(cfg.worker?.reinforceMode, cfg.worker?.perTurnReinforce);
     if (mode === "off") return emit();
 
-    // 4. 跳过斜杠命令与明确短确认句（"好的"/"收到"等不应被后台任务提醒打扰）
+    // 3. 跳过斜杠命令与明确短确认句（"好的"/"收到"等不应被后台任务提醒打扰）
     const userText = String(input.lastUserInput || input.prompt || "").trim();
     if (/^\s*\/(compact|learn|auto-continue|plan|grill-me|swarm|bro)\b/i.test(userText)) {
       return emit();
     }
     if (userText && isHardTrivial(userText)) return emit();
 
-    // 5. 未收割后台任务提醒（仅面向协作开启的原生主模型会话）
+    // 4. 未收割后台任务提醒（仅面向协作开启的原生主模型会话）
     const pending = readUncollectedRuns(path.join(DATA_DIR, "bg-uncollected.json"));
     if (pending.length) {
       const labels = pending.map((r) => `${r.runId} (${r.status})`).join(", ");
@@ -254,7 +248,7 @@ async function main() {
     if (!userText) return emit();
     if (mode === "smart" && isSoftTrivialForSmart(userText)) return emit();
 
-    // 6. 检查是否有可用外接渠道 + 同轮去重
+    // 5. 检查是否有可用外接渠道 + 同轮去重
     const enabledProviders = (cfg.providers || []).filter((p) => p && p.enabled !== false);
     if (!enabledProviders.length) return emit();
     if (shouldSkipSameTurn(input)) return emit();
@@ -262,7 +256,7 @@ async function main() {
     const names = enabledProviders.slice(0, 3).map((p) => p.name || p.id).join(" / ");
     const extra = enabledProviders.length > 3 ? ` 等 ${enabledProviders.length} 个` : "";
 
-    // 7. 真正把协作约束推入 injectSteps
+    // 6. 真正把协作约束推入 injectSteps
     inject(buildTierMessage(mode, names, extra));
     return emit();
   } catch {
