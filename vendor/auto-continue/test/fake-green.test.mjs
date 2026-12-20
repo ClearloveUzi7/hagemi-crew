@@ -188,6 +188,34 @@ test("handleStop: cfg.fakeGreenAllowOnce 放行一次并自动复位", async () 
   }
 });
 
+test("handleStop: 单次放行后清零同证据连续计数，下一次重新从 1 计", async () => {
+  const dir = tmpDir("allow-reset");
+  const cfgFile = path.join(dir, "config.json");
+  fs.writeFileSync(cfgFile, JSON.stringify({ fakeGreenAllowOnce: false }, null, 2));
+  const prevEnv = process.env.AUTO_CONTINUE_CONFIG;
+  process.env.AUTO_CONTINUE_CONFIG = cfgFile;
+  try {
+    const transcriptPath = writeTranscript(dir, fakeGreenEntries());
+    const payload = { conversationId: "conv-allow-reset", terminationReason: "NO_TOOL_CALL", transcriptPath };
+    const cfg = baseCfg({ fakeGreenMaxBlocks: 2 });
+    assert.equal((await handleStop(payload, cfg, dir)).decision, "fake-green-blocked");
+    assert.equal((await handleStop(payload, cfg, dir)).decision, "fake-green-blocked");
+    // 武装单次放行（模拟控制台点「单次放行」）
+    const cur = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+    cur.fakeGreenAllowOnce = true;
+    fs.writeFileSync(cfgFile, JSON.stringify(cur, null, 2));
+    cfg.fakeGreenAllowOnce = true;
+    assert.equal((await handleStop(payload, cfg, dir)).decision, "normal-completion");
+    assert.equal(cfg.fakeGreenAllowOnce, false);
+    // 计数已清零：同证据再次命中应为第 1 次真实拦截，而不是第 3 次直接超限降级
+    assert.equal((await handleStop(payload, cfg, dir)).decision, "fake-green-blocked");
+    assert.equal(loadState(dir).fakeGreen.blocks.at(-1).count, 1);
+  } finally {
+    if (prevEnv === undefined) delete process.env.AUTO_CONTINUE_CONFIG;
+    else process.env.AUTO_CONTINUE_CONFIG = prevEnv;
+  }
+});
+
 test("handleStop: payload.allowOnce 单次放行", async () => {
   const dir = tmpDir("allow-payload");
   const transcriptPath = writeTranscript(dir, fakeGreenEntries());
@@ -226,7 +254,7 @@ test("handleStop: 同一证据达到拦截上限后降级为告警放行", async
 test("dashboard: /api/state 与 /api/config 暴露 fakeGreenGuard，POST /api/fake-green/allow-once 可置位", async () => {
   const tmp = tmpDir("server");
   const cfgFile = path.join(tmp, "config.json");
-  fs.writeFileSync(cfgFile, JSON.stringify({ enabled: true, verbose: true }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ enabled: true, verbose: true, fakeGreenGuard: true, fakeGreenAllowOnce: false }, null, 2)); // 显式写死，避免继承仓库根 config.json 的本机运行态
   const dataDirP = path.join(tmp, "data");
   fs.mkdirSync(dataDirP, { recursive: true });
   fs.writeFileSync(
@@ -274,6 +302,7 @@ test("dashboard: /api/state 与 /api/config 暴露 fakeGreenGuard，POST /api/fa
     assert.equal(state.fakeGreenGuard.blockedToday, 2);
     assert.equal(state.fakeGreenGuard.blocks.length, 1);
     assert.match(state.fakeGreenGuard.last.reason, /吞掉失败/);
+    assert.equal(state.fakeGreenGuard.hit, false, "旧记录（t=1）不应算当前命中");
 
     const cfgRes = await (await fetch(`${base}/api/config`, { headers })).json();
     assert.equal(cfgRes.ok, true);
@@ -286,6 +315,10 @@ test("dashboard: /api/state 与 /api/config 暴露 fakeGreenGuard，POST /api/fa
     assert.equal(post.ok, true);
     assert.equal(post.allowOnce, true);
     assert.equal(post.fakeGreenGuard.allowOnce, true);
+    assert.equal(post.fakeGreenGuard.hit, false);
+    assert.equal(post.resolved, 1, "旧的未放行拦截记录应被标记为已放行");
+    assert.equal(post.fakeGreenGuard.blocks[0].allowed, true);
+    assert.equal(post.fakeGreenGuard.blocks[0].allowSource, "ui-allow-once");
     assert.equal(JSON.parse(fs.readFileSync(cfgFile, "utf8")).fakeGreenAllowOnce, true);
 
     // 清除放行
@@ -293,7 +326,84 @@ test("dashboard: /api/state 与 /api/config 暴露 fakeGreenGuard，POST /api/fa
       await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({ on: false }) })
     ).json();
     assert.equal(off.allowOnce, false);
+    assert.equal(off.fakeGreenGuard.hit, false);
     assert.equal(JSON.parse(fs.readFileSync(cfgFile, "utf8")).fakeGreenAllowOnce, false);
+  } finally {
+    try { child.kill(); } catch { /* ignore */ }
+  }
+});
+test("dashboard: 假绿告警只看最新记录，单次放行立即消掉命中，旧拦截不会复活告警", async () => {
+  const tmp = tmpDir("server-hit");
+  const cfgFile = path.join(tmp, "config.json");
+  fs.writeFileSync(cfgFile, JSON.stringify({ enabled: true, verbose: true, fakeGreenGuard: true, fakeGreenAllowOnce: false }, null, 2)); // 显式写死，避免继承仓库根 config.json 的本机运行态
+  const dataDirP = path.join(tmp, "data");
+  fs.mkdirSync(dataDirP, { recursive: true });
+  const stateFile = path.join(dataDirP, "state.json");
+  const writeState = (obj) => fs.writeFileSync(stateFile, JSON.stringify(obj));
+  const agDir = path.join(tmp, "ag");
+  const token = "testtoken";
+  const env = {
+    ...process.env,
+    AUTO_CONTINUE_CONFIG: cfgFile,
+    PLUGIN_DATA: dataDirP,
+    ANTIGRAVITY_EXECUTABLE_DATA_DIR: agDir,
+    ANTIGRAVITY_SIDECAR_UI_TOKEN: token,
+    PORT: "0",
+    APPDATA: path.join(tmp, "appdata"),
+    USERPROFILE: path.join(tmp, "user"),
+  };
+  const child = spawn(process.execPath, [path.join(ROOT, "sidecars", "dashboard", "server.mjs")], { env, stdio: "ignore" });
+  try {
+    const runtimeFile = path.join(agDir, "plugin_data", "auto-continue", "runtime.json");
+    let port = 0;
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      try {
+        const rt = JSON.parse(fs.readFileSync(runtimeFile, "utf8"));
+        if (rt && rt.port) { port = rt.port; break; }
+      } catch { /* not ready yet */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(port, "dashboard sidecar 未能启动（runtime.json 未就绪）");
+    const base = `http://127.0.0.1:${port}`;
+    const headers = { "x-sidecar-token": token, "Content-Type": "application/json" };
+    const day = new Date().toISOString().slice(0, 10);
+    const now = Date.now();
+    const freshBlocked = { t: now - 1000, conversationId: "c1", severity: "high", reason: "命令用 || true 吞掉失败", blocked: true, count: 1, evidence: ["[cmd] npm test || true"] };
+    const newestWarn = { t: now, conversationId: "c1", severity: "high", reason: "命令用 || true 吞掉失败", blocked: false, count: 3, evidence: ["[cmd] npm test || true"] };
+
+    // 场景 A：最新记录是未放行的新鲜拦截 → hit=true
+    writeState({ conversations: {}, stats: { day, fakeGreenBlocked: 1 }, fakeGreen: { last: freshBlocked, blocks: [freshBlocked] } });
+    let st = await (await fetch(`${base}/api/state`, { headers })).json();
+    assert.equal(st.fakeGreenGuard.hit, true);
+    assert.match(st.fakeGreenGuard.hitReason, /吞掉失败/);
+
+    // 点「单次放行」→ 命中立即消失、记录标记已放行、开关置位
+    const post = await (await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({}) })).json();
+    assert.equal(post.fakeGreenGuard.hit, false);
+    assert.equal(post.fakeGreenGuard.allowOnce, true);
+    assert.ok(post.resolved >= 1);
+    assert.equal(post.fakeGreenGuard.blocks[0].allowed, true);
+    assert.equal(post.fakeGreenGuard.blocks[0].allowSource, "ui-allow-once");
+
+    // 再拉一次 /api/state（模拟前端 15s 轮询）：不再弹命中
+    st = await (await fetch(`${base}/api/state`, { headers })).json();
+    assert.equal(st.fakeGreenGuard.hit, false);
+
+    // 场景 B：最新记录已降级为超限告警，历史里仍有未放行拦截 → 不应再算命中（旧告警条反复复活的 bug）
+    const oldBlocked = { t: now - 5000, conversationId: "c1", severity: "high", reason: "命令用 || true 吞掉失败", blocked: true, count: 2 };
+    writeState({ conversations: {}, stats: { day, fakeGreenBlocked: 2 }, fakeGreen: { last: newestWarn, blocks: [oldBlocked, newestWarn] } });
+    await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({ on: false }) });
+    st = await (await fetch(`${base}/api/state`, { headers })).json();
+    assert.equal(st.fakeGreenGuard.allowOnce, false);
+    assert.equal(st.fakeGreenGuard.hit, false, "最新记录是超限告警时，旧拦截不得让告警条复活");
+
+    // 场景 C：已武装单次放行时，即使最新是新鲜拦截也不算命中
+    writeState({ conversations: {}, stats: { day }, fakeGreen: { last: freshBlocked, blocks: [freshBlocked] } });
+    await fetch(`${base}/api/fake-green/allow-once`, { method: "POST", headers, body: JSON.stringify({}) });
+    st = await (await fetch(`${base}/api/state`, { headers })).json();
+    assert.equal(st.fakeGreenGuard.allowOnce, true);
+    assert.equal(st.fakeGreenGuard.hit, false);
   } finally {
     try { child.kill(); } catch { /* ignore */ }
   }

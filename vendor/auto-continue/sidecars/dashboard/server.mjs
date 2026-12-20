@@ -275,13 +275,25 @@ function fakeGreenGuardStatus(cfg, state) {
   const fg = state && state.fakeGreen && typeof state.fakeGreen === "object" ? state.fakeGreen : {};
   const blocks = Array.isArray(fg.blocks) ? fg.blocks : [];
   const stats = (state && state.stats) || {};
+  const enabled = cfg.fakeGreenGuard !== false;
+  const allowOnce = cfg.fakeGreenAllowOnce === true;
+  // 「当前命中」只看最新一条记录：仅当最新记录仍是未放行的真实拦截(blocked:true)且在 10 分钟内才算待处理；
+  // 已被放行、或已降级为超限告警(blocked:false)的记录不再算命中，避免历史旧记录让告警条 15s 轮询复活。
+  const latest = blocks.length ? blocks[blocks.length - 1] : (fg.last || null);
+  const latestTs = latest && Number(latest.t) ? Number(latest.t) : 0;
+  const pending = !!(latest && latest.blocked === true && !latest.allowed
+    && latestTs && (Date.now() - latestTs) < 10 * 60 * 1000);
+  const hit = enabled && !allowOnce && pending;
   return {
-    enabled: cfg.fakeGreenGuard !== false,
-    allowOnce: cfg.fakeGreenAllowOnce === true,
+    enabled,
+    allowOnce,
     maxBlocks: Number(cfg.fakeGreenMaxBlocks) || 0,
     blockedToday: Number(stats.fakeGreenBlocked) || 0,
     allowedOnceToday: Number(stats.fakeGreenAllowedOnce) || 0,
     warnedToday: Number(stats.fakeGreenWarned) || 0,
+    hit,
+    hitReason: hit && latest ? String(latest.reason || "") : "",
+    hitAt: hit && latestTs ? latestTs : 0,
     last: fg.last || null,
     blocks: blocks.slice(-10).reverse(), // 最近拦截/放行记录（新→旧），最多 10 条
   };
@@ -401,13 +413,44 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, state: await statePayload() });
       }
       if (p === "/api/fake-green/allow-once") {
-        // 一次性放行：把 fakeGreenAllowOnce 置 true，钩子用掉一次后会自动复位为 false
+        // 一次性放行：把 fakeGreenAllowOnce 置 true，钩子用掉一次后会自动复位为 false；
+        // 同时把当前未处理的拦截记录标记为「已放行」并清零同会话同证据计数，
+        // 否则前端轮询仍会从旧 blocked 记录重算命中，按钮看似「点不掉」。
         const on = typeof body.on === "boolean" ? body.on : true;
         const r = saveConfig({ fakeGreenAllowOnce: on });
-        log(dir, { verbose: true }, `fake-green allow-once ${on ? "armed" : "cleared"} via UI (changed=${r.changed})`);
+        let resolved = 0;
+        if (on) {
+          try {
+            const state = loadState(dir);
+            const now = Date.now();
+            const fg = state.fakeGreen && typeof state.fakeGreen === "object" ? state.fakeGreen : null;
+            if (fg && Array.isArray(fg.blocks)) {
+              for (const rec of fg.blocks) {
+                if (rec && rec.blocked === true && !rec.allowed) {
+                  rec.allowed = true;
+                  rec.allowSource = "ui-allow-once";
+                  rec.allowedAt = now;
+                  resolved += 1;
+                }
+              }
+            }
+            if (fg && fg.last && fg.last.blocked === true && !fg.last.allowed) {
+              fg.last.allowed = true;
+              fg.last.allowSource = "ui-allow-once";
+              fg.last.allowedAt = now;
+            }
+            for (const conv of Object.keys(state.conversations || {})) {
+              const st = state.conversations[conv];
+              if (st && (st.fakeGreenBlocks || st.fakeGreenKey)) { st.fakeGreenBlocks = 0; st.fakeGreenKey = ""; }
+            }
+            // 注：stats.fakeGreenAllowedOnce 由 Stop 钩子真正消费放行时累加，这里只置位不虚增
+            if (fg || resolved) saveState(dir, state);
+          } catch { /* best-effort：状态落盘失败不阻断置位 */ }
+        }
+        log(dir, { verbose: true }, `fake-green allow-once ${on ? "armed" : "cleared"} via UI (changed=${r.changed}, resolved=${resolved})`);
         const cfg = loadConfig();
         return sendJson(res, 200, {
-          ok: true, allowOnce: on, ...r,
+          ok: true, allowOnce: on, resolved, ...r,
           fakeGreenGuard: fakeGreenGuardStatus(cfg, loadState(dir)),
           state: await statePayload(),
         });

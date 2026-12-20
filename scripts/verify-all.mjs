@@ -28,6 +28,7 @@ const steps = [
       "core/chatroom-expansion.test.mjs",
       "core/provider-health.test.mjs",
       "core/skills-session-inject.test.mjs",
+      "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/external-orchestrator/test/reinforce-4tier.test.mjs",
       "vendor/azure-orbit/tests/native-slots.test.mjs"
     ]

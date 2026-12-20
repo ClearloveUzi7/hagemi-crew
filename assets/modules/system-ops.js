@@ -291,19 +291,21 @@
       const allowedToday = Number(fg.allowedOnceToday ?? (s.stats && s.stats.fakeGreenAllowedOnce) ?? 0) || 0;
       const fgDisabled = cfg.fakeGreenGuard === false || fg.enabled === false;
       const allowOnce = fg.allowOnce === true || cfg.fakeGreenAllowOnce === true;
-      // 最近一次真实拦截（未被放行）才算「当前命中」；超上限降级告警(blocked:false)不再掩盖今日拦截统计
-      const lastBlocked = blocks.find(r => r && r.blocked === true && !r.allowed) || (lastRec && lastRec.blocked === true && !lastRec.allowed ? lastRec : null);
-      const lastBlockedTs = lastBlocked && Number(lastBlocked.t) ? Number(lastBlocked.t) : 0;
-      const lastRecTs = lastRec && Number(lastRec.t) ? Number(lastRec.t) : 0;
-      const recentHit = !!(lastBlockedTs && (Date.now() - lastBlockedTs) < 10 * 60 * 1000)
-        || !!(lastRec && lastRec.blocked === true && !lastRec.allowed && lastRecTs && (Date.now() - lastRecTs) < 10 * 60 * 1000);
-      const hit = !fgDisabled && !!(fg.hit || fg.blocked || recentHit);
-      const reason = (lastBlocked && lastBlocked.reason) || (lastRec && lastRec.reason) || fg.reason || '';
+      // 「当前命中」只看最新一条记录：仅当最新记录仍是未放行的真实拦截(blocked:true)且在 10 分钟内才算命中；
+      // 不再从历史 blocks 里捞旧拦截（否则点「单次放行」或超限降级后，旧记录仍会让告警条反复重现）。
+      const newestRec = lastRec || null;
+      const newestTs = newestRec && Number(newestRec.t) ? Number(newestRec.t) : 0;
+      const newestBlocked = !!(newestRec && newestRec.blocked === true && !newestRec.allowed);
+      const recentHit = !!(newestBlocked && newestTs && (Date.now() - newestTs) < 10 * 60 * 1000);
+      // 已武装单次放行时不再弹告警条；后端返回显式 fg.hit 时以它为准（已含 allowOnce 与时限判定）
+      const hit = !fgDisabled && !allowOnce && (typeof fg.hit === 'boolean' ? fg.hit : recentHit);
+      const reason = (newestBlocked && newestRec.reason) || (newestRec && newestRec.reason) || fg.reason || '';
       toggleFakeGreenWarn(hit, reason);
       const badge = q('#ac-fake-green-badge');
       if (badge) {
         if (fgDisabled) { badge.textContent = '未启用'; badge.className = 'tag'; }
         else if (hit) { badge.textContent = '已命中'; badge.className = 'tag err'; }
+        else if (allowOnce) { badge.textContent = '单次放行已就绪'; badge.className = 'tag warn'; }
         else if (blockedToday > 0) { badge.textContent = `今日拦截 ${blockedToday}`; badge.className = 'tag err'; }
         else if (warnedToday > 0 || allowedToday > 0) { badge.textContent = `今日告警 ${warnedToday} · 单次放行 ${allowedToday}`; badge.className = 'tag warn'; }
         else { badge.textContent = '待命中'; badge.className = 'tag warn'; }

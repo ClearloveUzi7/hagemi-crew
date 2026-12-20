@@ -628,6 +628,9 @@ export async function handleStop(payload, cfg, dir, deps = {}) {
         // 一次性放行：放行即消费，避免开关长期打开把守卫变成摆设
         if (!fromPayload) consumeFakeGreenAllowOnce();
         cfg.fakeGreenAllowOnce = false;
+        // 放行后清零同证据的连续拦截计数：下一次再命中从第 1 次重新计，避免刚放行就被判超限降级
+        st.fakeGreenKey = "";
+        st.fakeGreenBlocks = 0;
         bump(state, "fakeGreenAllowedOnce");
         record(st, "fake-green-allow-once", `${fg.severity} ${fg.reason}`);
         pushFakeGreenRecord(state, {
