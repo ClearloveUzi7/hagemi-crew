@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // mcp-server.mjs · 思图工作台单插件真入口
 // stdio JSON-RPC MCP Server：initialize / tools/list / tools/call
 // 把 router + bus + fuse + safety-gate + spa-proxy + adapter 实例化在同一主进程并互注入
