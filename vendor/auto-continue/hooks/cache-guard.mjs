@@ -3,8 +3,8 @@
 // PreToolUse(run_command) 长命令缓存保鲜：
 //   - 会话 >= 150k tokens 或 step >= 60 且非 daemon 长命令：把 NotificationTimeoutSeconds 压到 210s；
 //   - 调用方已传 >= 1800s：提升 IsDaemon: true。
-// [Assumed] 宿主是否接受 PreToolUse args 改写尚未实测：默认只输出 {}；
-//   仅当 HAGEMI_HOOK_ARG_OVERWRITE=1 时才返回 { overwrite: {...args, ...patch} }。
+// 宿主实测（Observed，2026-12-21，Run 2/7/8）：overwrite 支持改写 CommandLine / NotificationTimeoutSeconds / IsDaemon。
+// 默认打开；设 HAGEMI_HOOK_ARG_OVERWRITE=0 可关闭（关闭时只输出 {}）。
 // 任何异常 fail-open：输出 {}（与现有 pre-tool-use.mjs 放行契约一致）。
 
 import path from "node:path";
@@ -26,12 +26,16 @@ function readStdin(timeoutMs = 4000) {
 }
 
 export function resolveCacheGuardConfig(env = process.env) {
+  const raw = env.HAGEMI_HOOK_ARG_OVERWRITE;
+  const allowOverwrite = raw === undefined || raw === ""
+    ? true
+    : ["1", "true", "on"].includes(String(raw).toLowerCase());
   return {
     minTokens: Number(env.HAGEMI_CACHE_MIN_TOKENS || 150_000),
     minSteps: Number(env.HAGEMI_CACHE_MIN_STEPS || 60),
     wakeupSec: Number(env.HAGEMI_CACHE_WAKEUP_SEC || 210),
     daemonPromoteSec: DAEMON_PROMOTE_SEC,
-    allowOverwrite: env.HAGEMI_HOOK_ARG_OVERWRITE === "1",
+    allowOverwrite,
   };
 }
 

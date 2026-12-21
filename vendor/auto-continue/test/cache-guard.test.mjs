@@ -5,11 +5,14 @@ import { handleCacheGuardRaw, computeCacheGuardPatch, resolveCacheGuardConfig } 
 
 const runCmd = (args, extra = {}) => ({ toolCall: { name: "run_command", args }, ...extra });
 
-test("cache-guard: 150k context triggers 210s timeout only when overwrite enabled", () => {
+test("cache-guard: 150k context triggers 210s timeout by default; opt-out via HAGEMI_HOOK_ARG_OVERWRITE=0", () => {
   const payload = runCmd({ CommandLine: "npm run verify:release", NotificationTimeoutSeconds: 600 }, { contextTokens: 150_000 });
-  assert.deepEqual(handleCacheGuardRaw(JSON.stringify(payload), {}), {});
+  const outDefault = handleCacheGuardRaw(JSON.stringify(payload), {});
+  assert.equal(outDefault.overwrite.NotificationTimeoutSeconds, 210);
+  assert.equal(outDefault.overwrite.CommandLine, "npm run verify:release");
+  assert.deepEqual(handleCacheGuardRaw(JSON.stringify(payload), { HAGEMI_HOOK_ARG_OVERWRITE: "0" }), {});
 
-  const cfg = resolveCacheGuardConfig({ HAGEMI_HOOK_ARG_OVERWRITE: "1" });
+  const cfg = resolveCacheGuardConfig({});
   assert.deepEqual(computeCacheGuardPatch(payload, cfg).patch, { NotificationTimeoutSeconds: 210 });
 
   const out = handleCacheGuardRaw(JSON.stringify(payload), { HAGEMI_HOOK_ARG_OVERWRITE: "1" });
@@ -28,6 +31,7 @@ test("cache-guard: step 60 without timeout gets 210s; context below threshold un
 test("cache-guard: timeout >= 1800 promotes IsDaemon; existing IsDaemon or timeout <= 210 untouched", () => {
   const longCmd = runCmd({ CommandLine: "npm run watch", NotificationTimeoutSeconds: 1800 }, { contextTokens: 200_000 });
   assert.deepEqual(computeCacheGuardPatch(longCmd, resolveCacheGuardConfig({})).patch, { IsDaemon: true });
+  assert.equal(handleCacheGuardRaw(JSON.stringify(longCmd), {}).overwrite.IsDaemon, true);
 
   const alreadyDaemon = runCmd({ CommandLine: "npm run watch", NotificationTimeoutSeconds: 1800, IsDaemon: true }, { contextTokens: 200_000 });
   assert.deepEqual(computeCacheGuardPatch(alreadyDaemon, resolveCacheGuardConfig({})).patch, {});

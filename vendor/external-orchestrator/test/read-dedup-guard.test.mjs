@@ -182,10 +182,13 @@ test("read-dedup-guard: invalid input, non-read tool, missing path and empty pre
   }
 });
 
-test("read-dedup-guard: hooks.json mounts PreToolUse read_file and PostToolUse edit guard", () => {
+test("read-dedup-guard: hooks.json mounts PreToolUse read_file|view_file and PostToolUse edit guard", () => {
   const hooks = JSON.parse(fs.readFileSync("hooks.json", "utf8"))["hagemi-crew"];
-  const preGroup = (hooks.PreToolUse || []).find((g) => g.matcher === "read_file");
-  assert.ok(preGroup, "read_file PreToolUse group missing");
+  const preGroup = (hooks.PreToolUse || []).find((g) => {
+    const matcher = String(g.matcher || "");
+    return matcher.includes("read_file") && matcher.includes("view_file");
+  });
+  assert.ok(preGroup, "read_file|view_file PreToolUse group missing");
   assert.ok((preGroup.hooks || []).some((h) => String(h.command).includes("read-dedup-guard.mjs")));
 
   const post = hooks.PostToolUse || [];
