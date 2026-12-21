@@ -751,7 +751,9 @@ export function removeWorkerWorktree(root, wtPath, branch, { force = false, dele
   2. 仅当用户**主动点击「刷新宿主额度」**且带短超时保护时才触发实时查询；
   3. 遇到网络/刷新失败时保留上次有效缓存，UI 显示「暂不可用（保留旧快照）」。
 - **v2 新增“未决数据源”**：5 小时额度的本地缓存文件路径 / CLI 子命令 / 是否需要读取宿主内部数据，目前**未确定**。在数据源确认前，本项不排入实现；先作为调研项，确认后再定义读取函数、刷新按钮 API 与测试。
-- **数据源调研（Observed，2026-12-21）**：本机 `agy usage [--json]` 子命令确实存在（`usage --help` 可见，但未实际调用，避免在 CLI 认证失效时触发 OAuth 弹窗）；`~/.gemini/antigravity/account_ledgers/*.json`（mtime 2026-12-02，逐 call 的 input/cache/output/thinking tokens + cost）、`pricing_ledger_v1.json`、`token_usage_archive_v2.json`（planStatus/costEstimate/dailyMap）均无 5 小时滚动窗口/剩余额度字段。结论：本机暂无可读的 5h 额度本地快照，P1-5 继续挂起，不硬写；需用户确认可登录 CLI 后 `agy usage --json` 是否返回窗口字段再定。
+- **数据源调研（Observed，2026-12-21）**：本机 `agy usage [--json]` 子命令确实存在（`usage --help` 可见，但未实际调用，避免在 CLI 认证失效时触发 OAuth 弹窗）；`~/.gemini/antigravity/account_ledgers/*.json`（mtime 2026-12-02，逐 call 的 input/cache/output/thinking tokens + cost）、`pricing_ledger_v1.json`、`token_usage_archive_v2.json`（planStatus/costEstimate/dailyMap）均无 5 小时滚动窗口/剩余额度字段。结论：本机暂无可读的 5h 额度本地快照，P1-5 挂起（当时代码未写）。
+- **数据源确认（Observed，2026-12-21 晚）**：CLI 登录后实测 `agy usage --json`（exit 0，输出存 `scratch/agy-usage.json`，4,074 B）：结构化字段在 `command.data.groups[].buckets[]`，每桶含 `id/name/description/window/remaining_fraction/reset_time`；`window` 取值 `weekly` / `5h`，`remaining_fraction` 为 0..1 浮点，`reset_time` 为 UTC ISO（可能缺省，如 `3p-5h` 100% 时无该字段）。实例（2026-12-21T14:05:59Z）：Gemini Models `gemini-weekly` 90.09%（reset 2026-12-27T06:42:15Z）、`gemini-5h` 97.18%（reset 2026-12-21T18:40:32Z）；Claude and GPT `3p-weekly` 53.44%（reset 2026-12-25T17:38:36Z）、`3p-5h` 100%。外层还有 `response`（TSV 文本）。
+- **结论**：5h 数据源已解锁；P1-5 的代码实现（读取函数 / 控制台刷新 API / 测试）仍为 **NOT RUN**，待下一轮按上述“仅用户主动点击 + 短超时 + 失败保留旧快照”约束实现。
 
 ---
 
@@ -910,13 +912,13 @@ npm run verify:release
 1. **落地 P0 后**：
    - 单测覆盖：`compact-return`（UTF-8 字节帽/分配器/乱码检查）、`cache-guard`（150k/step60/1800s daemon）、`idle-wakeup-guard`（拦截开关 + 冷却）、`task-notify`（静音/短耗时/关闭开关）；
    - 探针实测：PreToolUse args 改写、PreInvocation `decision:"block"`、Stop payload 字段；未验证前相关分支保持关闭；
-   - **落地状态（Observed，2026-12-21）**：P0-3 / P0-4 / P0-5 已落地；P0-1 `vendor/auto-continue/hooks/cache-guard.mjs` 与 P0-2 `vendor/auto-continue/hooks/idle-wakeup-guard.mjs` 已落地并挂载 `hooks.json`（PreToolUse `run_command` / PreInvocation），对应单测 `cache-guard.test.mjs`、`idle-wakeup-guard.test.mjs`、`task-notify.test.mjs` 已注册两处；**真实宿主探针仍未做**：args 改写默认关闭（`HAGEMI_HOOK_ARG_OVERWRITE=1` 才开），PreInvocation block 默认关闭（`HAGEMI_IDLE_BLOCK_VERIFIED=1` 才开），Stop payload 字段缺失时只在 `terminationReason === "ERROR"` 时通知；
+   - **落地状态（Observed，2026-12-21）**：P0-3 / P0-4 / P0-5 已落地；P0-1 `vendor/auto-continue/hooks/cache-guard.mjs` 与 P0-2 `vendor/auto-continue/hooks/idle-wakeup-guard.mjs` 已落地并挂载 `hooks.json`（PreToolUse `run_command` / PreInvocation），对应单测 `cache-guard.test.mjs`、`idle-wakeup-guard.test.mjs`、`task-notify.test.mjs` 已注册两处；**真实宿主探针已完成（Observed，2026-12-21，agy CLI 1.6.1，见 §七）**：`PreToolUse` 的 `overwrite` 被宿主接受（patch 键须与宿主参数名一致，`run_command` 为 `CommandLine`）→ `HAGEMI_HOOK_ARG_OVERWRITE=1` 可打开（是否设为默认待裁决）；`PreInvocation` `decision:"block"`（顶层或 `output` 包装）均无效 → `HAGEMI_IDLE_BLOCK_VERIFIED` 保持关闭；`Stop` 无 `durationMs`（有 `terminationReason/fullyIdle/continuationActive/executionNum`），`task-notify` 仍只在 `terminationReason === "ERROR"` 时通知；
    - 运行 6.1 的门禁命令。
 2. **落地 P1 后**：
    - `node scripts/check-prefix-budget.mjs` 输出真实工具数（应为 26）与估算 token（先记录 baseline，超 4,000 时不得假绿）；**Observed 2026-12-21**：`toolCount=26`、`schemaTokens=5504`、`ruleTokens=1299`、`totalTokens=6803`、`canonical=true`，门禁上限取 `max(4000, 6803)=6803`（较上一版 6748 增加 55 tokens，来自 `worker_execute` 新增的 `dependsOn` schema 字段；更早 6632→6748 为 `useWorktree` schema 字段）。P2-4c 仅改卡片/测试/路线图，未改 MCP schema，实测仍为 6803 tokens；P2-3 转换器+插件池（含第二阶段 REST/控制台入口）同样未改 MCP schema，prefix 仍 6803 tokens。
    - 在真实会话后跑 `node scripts/audit-quota.mjs <transcript.jsonl>`，对比优化前后的 `cacheHitRatePct` 与 `gapsOver60s`；**Observed 2026-12-21**：真实样本 30561 行，`cacheHitRatePct=95.7`、`gapsOver60s=305`、`maxGapSec=67412`，详见 §P1-4 落地状态。
    - 用 2 个并发 worktree 任务验证互不踩文件、dirty 保护、patch 可应用、失败可清理（worktree 根在 E 盘）。
-   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 已落地（`scripts/audit-quota.mjs` + 4 条测试；真实 schema 为 `created_at` + 顶层 `input_tokens/cache_read_tokens/output_tokens`，无 `thinkingTokens`，实测 `cacheHitRatePct=95.7`、`gapsOver60s=305`，详见 §P1-4 落地状态）；P1-5 未做（缺 5h 额度数据源）。
+   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 已落地（`scripts/audit-quota.mjs` + 4 条测试；真实 schema 为 `created_at` + 顶层 `input_tokens/cache_read_tokens/output_tokens`，无 `thinkingTokens`，实测 `cacheHitRatePct=95.7`、`gapsOver60s=305`，详见 §P1-4 落地状态）；P1-5 数据源已确认（Observed：`agy usage --json` 的 `command.data.groups[].buckets[]` 含 `window:"5h"` / `remaining_fraction` / `reset_time`，见 §P1-5），代码实现 NOT RUN。
 3. **落地 P2 后**：
    - P2-1 先跑现有 `node --test core/memory-index.test.mjs` 基线；不新建重复模块；
    - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；已确认调用点 = `compact-return.mjs`（见 P2-2 落地状态）；
@@ -940,21 +942,28 @@ npm run verify:release
 
 | 项 | 需确认内容 | 验证方式 |
 |---|---|---|
-| PreToolUse 改写 | 宿主是否接受 `overwrite`/`toolInput` 等字段改写 run_command 参数 | 写只记录 payload 的探针 hook，跑一次长命令 |
-| PreInvocation block | 宿主是否接受 `decision:"block"` | 探针 hook + 真实空转唤醒 |
-| PreInvocation 字段 | 空转 notice 实际在哪个字段（`lastUserInput`？） | 采集一次真实 payload |
-| Stop payload | `durationMs`/`terminationReason`/`fullyIdle`/`conversationId` 是否存在 | 打印一次 Stop payload |
-| PostToolUse | 事件是否支持、payload 字段（`ok`/`error`/`toolResponse`） | hooks.json 加探针后跑一次 edit_file |
-| 8,800 B 阈值 | 宿主 10 KB 阈值统计的是主字段还是含 JSON 包装 | 用不同长度的回包实测 |
+| PreToolUse 改写 | **Observed ✅**：宿主接受 `{overwrite:{...args, patch}}`；args 在 `toolCall.args`，`run_command` 参数键为 `CommandLine`（patch 必须用同名键） | 已完成（2026-12-21，Run 2） |
+| PreInvocation block | **Observed ❌**：顶层 `{decision:"block"}` 与 `{output:{decision:"block"}}` 均不生效（模型照常被调用，`status=SUCCESS`）；`injectSteps` 注入有效 | 已完成（Run 3/4）；`HAGEMI_IDLE_BLOCK_VERIFIED` 保持关闭 |
+| PreInvocation 字段 | **Observed**：`lastUserInput`/`conversationId`/`cwd`/`modelName`/`transcriptPath`/`workspacePaths`/`invocationNum`/`initialNumSteps` 存在；真实空转 notice 原文尚未采集 | 部分实测；真实空转场景 NOT RUN |
+| Stop payload | **Observed**：有 `conversationId/rootConversationId/terminationReason("NO_TOOL_CALL")/fullyIdle/continuationActive/executionNum/error/lastUserInput/modelName`；**无 `durationMs`** | 已完成（Run 1/3/4/5/6） |
+| PostToolUse | **Observed ✅**：支持；`run_command` 与 `write_file` 均触发；字段 `toolCall` + `result`（截断后文本；写文件成功为 `Created file.`）+ `error`（成功/命令非零退出都是 `""`）+ `stepIdx` | 已完成（Run 1/5/6） |
+| 8,800 B 阈值 | **Observed**：宿主内联工具输出截断边界实测 10,239 B（10,240 级；328 B 头 + 4,901 B + 64 B `<truncated 20153 of 30045 bytes from the middle of the output>` 标记 + 4,946 B 尾），完整原文落盘 `steps/<n>/output.txt`（30,045 B）；8,800 B 帽在其下安全；MCP JSON 回包是否同阈值未单独实测（Assumed 同机制） | 已完成（Run 6） |
 | transcript | 本机 `transcript.jsonl` 路径与 usage 字段（含 `thinkingTokens`） | **已采样（Observed 2026-12-21）**：`~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl`；字段为 `step_index/source/type/status/created_at(ISO)/model/content/tool_calls/thinking(string)/input_tokens/cache_read_tokens/output_tokens/...`，无 `usage.*`、无 `thinkingTokens`（详见 §P1-4 落地状态） |
 | Lazy 工具 | 宿主是否支持 `notifications/tools/list_changed` | MCP 协议探针 / 查宿主文档 |
-| 5h 额度 | 本地缓存/状态文件路径 | 查宿主数据目录或 CLI 文档 |
+| 5h 额度 | **Observed ✅**：`agy usage --json` → `command.data.groups[].buckets[]`（`window:"5h"`、`remaining_fraction` 0..1、`reset_time` UTC ISO，可能缺省） | 已完成（2026-12-21，见 §P1-5） |
 | 品牌名 | 已裁决（2026-12-21）：统一“哈基米工程队”；仓库 tracked 文件与本地 `AGENTS.md` 均已同步 | 无需再确认（Observed：`git grep` 无“哈基米工作队”） |
 | Windows 通知 | Windows 11 专注助手/勿扰模式会静默抑制托盘气泡 | 实测前确认系统通知开关；必要时控制台日志/声音兜底 |
 
 - **§7 真实宿主探针进度（Observed，2026-12-21）**：
   - 本机 `agy.exe` 位于 `C:\Users\111\.local\bin\agy.exe`；`agy plugin list` 显示已安装的是旧名 `stitu-o-workbench` v1.9.0（`C:\Users\111\.gemini\config\plugins\stitu-o-workbench\hooks.json` 用绝对路径指向本仓库 `vendor/...` hooks；单个 hook 组件），本仓库 `plugin/`（`hagemi-crew` 2.3.8）未安装。
-  - **PreToolUse 改写、PreInvocation block/字段、Stop payload、PostToolUse、8,800 B 阈值、Lazy 工具本轮均 NOT RUN（阻塞）**：`agy -p ... --dangerously-skip-permissions --print-timeout 90s` 尝试真实运行时 CLI 未登录——stderr 出现 `Waiting for authentication (timeout 60s)...` / `authentication timed out.`，退出码 1，未进入会话。需用户完成 `agy` CLI 登录后再跑。
+  - **真实宿主探针（Observed，2026-12-21 晚，agy CLI 1.6.1；`agy -p ... --dangerously-skip-permissions --print-timeout Ns --output-format stream-json`；日志 `scratch/p7-probe-notes.md`、`scratch/agy-host-probe-payloads.jsonl`、`scratch/agy-probe-run-{1..6}.stream.jsonl`）**：
+    - **PreToolUse 改写 ✅**（Run 2）：返回 `{overwrite:{...toolCall.args, CommandLine:"echo HAGEMI_PROBE_REWRITTEN"}}`，工具实际输出 `A pre-tool hook changed the arguments of this tool call before it ran. Changed: CommandLine.` + `HAGEMI_PROBE_REWRITTEN`。
+    - **PreInvocation block ❌**（Run 3/4）：顶层 `{decision:"block",reason,systemMessage}` 与 `{output:{decision:"block",reason,systemMessage}}` 都未拦截，`result.status=SUCCESS`、`response="OK\n"`。`HAGEMI_IDLE_BLOCK_VERIFIED` 保持关闭；`idle-wakeup-guard` 维持“零注入 + 记录命中”。
+    - **PostToolUse ✅**（Run 1/5/6）：`run_command` 的 `result` 是截断后输出文本、`error` 成功/非零退出均为 `""`；edit 实际工具名 **`write_file`**，argKeys=`Content|Overwrite|Path`，成功 `result="Created file."`（13 B）、`error=""`（`hooks.json` 现有 edit matcher 已含 `write_file`；read 工具在 CLI init 中叫 `view_file`，`read_file` matcher 是否命中未测）。
+    - **Stop ✅**：有 `terminationReason`（`NO_TOOL_CALL`）、`fullyIdle`、`continuationActive`、`executionNum`、`error`；**无 `durationMs`**，`task-notify` 仍只在 `terminationReason === "ERROR"` 时通知。
+    - **8,800 B 阈值**（Run 6）：30,000 B `run_command` 输出在 PostToolUse 前被宿主截断为 10,239 B（中间截断标记 `\n<truncated 20153 of 30045 bytes from the middle of the output>\n`，前 4,901 B + 后 4,946 B + 328 B 头），完整原文落盘 `~/.gemini/antigravity-cli/brain/<cid>/.system_generated/steps/9/output.txt`（30,045 B）；8,800 B 帽安全。
+    - **Lazy 工具**（`notifications/tools/list_changed`）：仍 NOT RUN（需 MCP 协议探针或宿主文档）。
+  - **探针收尾**：宿主 `hooks.json` 已从 `hooks.json.bak-20261221-214122` 恢复并 SHA256 校验一致（`CF04C7B7CE539A19F27F60FDA728A8DF9CE5CDC0819C51ADF155B8629FA547AD`，`MATCH=True`）；探针版另存 `hooks.json.probe-20261221`（非默认加载路径）。
   - **会话内热重载实测（Observed）**：运行中的 IDE 会话里把已安装 `hooks.json` 临时替换为只记录 payload 的探针 hook（原文件备份为 `hooks.json.bak-20261221-2055`，执行 `run_command` / `read_file` 后未产生任何探针记录），说明宿主在会话启动时加载 hooks、不支持热替换；该备份已恢复并以 SHA256 校验一致（`RESTORED_MATCH=True`）。
   - 探针脚本与配置保留在 `scratch/agy-host-probe.mjs`、`scratch/agy-host-probe-hooks.json`、`scratch/agy-host-probe-mode.json`（`scratch/` 被 gitignore）；用户登录后可直接替换 `hooks.json` 重跑同一流程，或重启宿主新开会话重试。
 
