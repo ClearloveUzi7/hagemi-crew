@@ -124,7 +124,13 @@ const TOOLS = [
         allowedPaths: { type: "array", items: { type: "string" }, description: "可选：相对 cwd 的写域白名单 Glob（如 ['src/auth/**', 'tests/auth.test.js']），仅限制写操作、不限制读取" },
         verifyCommand: { type: "string", description: "可选：执行后自检门禁命令（如 'node --check index.js' 或 'npm test'），改完文件后由沙箱自动执行，失败则喂回报错让外部模型自修" },
         maxFixRounds: { type: "number", description: "可选：配合 verifyCommand 使用的最大自动修复轮次（默认 1，上限 3）" },
-        useWorktree: { type: "boolean", description: "可选：true 时从仓库 HEAD 创建独立 Git worktree 隔离执行（默认 false）；完成后自动收集 patch 应用到主仓库，冲突/失败/中止时保留 worktree 供排查；当前仅支持 edit/full 模式" }
+        useWorktree: { type: "boolean", description: "可选：true 时从仓库 HEAD 创建独立 Git worktree 隔离执行（默认 false）；完成后自动收集 patch 应用到主仓库，冲突/失败/中止时保留 worktree 供排查；当前仅支持 edit/full 模式" },
+        dependsOn: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 8,
+          description: "可选：前置 runId 列表（最多 8 个）；所有前置完成后才派发，任一失败/自检未通过即拒绝并返回 DEPENDENCY_* 错误码"
+        }
       }
     },
     _meta: {
@@ -394,8 +400,24 @@ async function handleLine(line) {
             isError: false
           });
         } catch (err) {
+          const errCode = typeof err?.code === "string" && err.code ? err.code : "";
+          const errBlockedBy = Array.isArray(err?.blockedBy) ? err.blockedBy : [];
+          const errDetail = typeof err?.detail === "string" && err.detail ? err.detail : "";
+          const errMessage = err?.message || String(err);
+          const text = `Error (${toolName})${errCode ? ` [${errCode}]` : ""}: ${errMessage}${errDetail && !errMessage.includes(errDetail) ? ` (${errDetail})` : ""}`;
           sendResponse(id, {
-            content: [{ type: "text", text: `Error (${toolName}): ${err?.message || String(err)}` }],
+            content: [{ type: "text", text }],
+            ...(errCode || errBlockedBy.length
+              ? {
+                  structuredContent: {
+                    ok: false,
+                    ...(errCode ? { code: errCode } : {}),
+                    ...(errBlockedBy.length ? { blockedBy: errBlockedBy } : {}),
+                    ...(errDetail ? { detail: errDetail } : {}),
+                    message: errMessage
+                  }
+                }
+              : {}),
             isError: true
           });
         }

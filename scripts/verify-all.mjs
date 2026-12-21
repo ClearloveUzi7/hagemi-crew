@@ -42,6 +42,7 @@ const steps = [
       "vendor/external-orchestrator/test/worktree-sandbox.test.mjs",
       "vendor/external-orchestrator/test/worktree-integration.test.mjs",
       "vendor/external-orchestrator/test/evidence-chain.test.mjs",
+      "vendor/external-orchestrator/test/run-dependencies.test.mjs",
       "vendor/external-orchestrator/test/json-crusher.test.mjs",
       "vendor/external-orchestrator/test/compact-return.test.mjs",
       "vendor/external-orchestrator/test/reinforce-4tier.test.mjs",

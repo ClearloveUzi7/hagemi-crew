@@ -38,6 +38,7 @@ import {
   summarizeEvidence,
   writeSyntheticEvidenceLog
 } from "./evidence.mjs";
+import { resolveRunDependencies } from "./run-deps.mjs";
 
 function comparablePathKey(p) {
   const resolved = path.resolve(String(p ?? ""));
@@ -512,6 +513,27 @@ export function prepareWorkerTask(store, opts = {}) {
     throw new Error(`工作目录不存在或不是目录：${cwd}`);
   }
 
+  // 0. 依赖门禁（v1：派发时校验；必须在创建 worktree 与 store.createRun 之前）
+  // resumeRunId 续聊且未显式传 dependsOn 时不重查原依赖，新 run 的 dependsOn 记为 []。
+  const hasExplicitDependsOn = opts.dependsOn !== undefined && opts.dependsOn !== null;
+  let dependsOn = [];
+  if (!(resumeRunId && !hasExplicitDependsOn)) {
+    const depRes = resolveRunDependencies({
+      store,
+      dependsOn: hasExplicitDependsOn ? opts.dependsOn : [],
+      selfRunId: opts._preCreatedRun?.id || "",
+      resumeRunId
+    });
+    if (!depRes.ok) {
+      const e = new Error(depRes.detail || `依赖校验失败：${depRes.code}`);
+      e.code = depRes.code;
+      e.detail = depRes.detail || "";
+      e.blockedBy = Array.isArray(depRes.blockedBy) ? depRes.blockedBy : [];
+      throw e;
+    }
+    dependsOn = Array.isArray(depRes.dependsOn) ? depRes.dependsOn : [];
+  }
+
   const profileName = String(opts.profile || resumedSession?.profile || cfg.routing?.defaultProfile || "default").trim();
   const route = cfg.routing?.profiles?.[profileName] || cfg.routing?.profiles?.[cfg.routing?.defaultProfile] || null;
   const profileLabel = store.getProfileLabel ? store.getProfileLabel(profileName, cfg) : (route?.label || profileName);
@@ -654,6 +676,7 @@ export function prepareWorkerTask(store, opts = {}) {
     resumeRunId,
     resumedSession,
     driftedFiles,
+    dependsOn,
     cwd,
     workerCwd,
     useWorktree,
@@ -717,6 +740,8 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
     profile: prep.profileName,
     profileLabel: prep.profileLabel,
     resumedFrom: prep.resumeRunId || "",
+    dependsOn: prep.dependsOn || [],
+    blockedBy: [],
     allowedPaths: prep.allowedPaths,
     verifyCommand: prep.originalVerifyCommand ?? prep.verifyCommand
   });
@@ -771,6 +796,8 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
     cwd: prep.cwd,
     maxSteps: prep.maxSteps,
     ...(prep.resumeRunId ? { resumedFrom: prep.resumeRunId } : {}),
+    dependsOn: prep.dependsOn || [],
+    blockedBy: [],
     ...(prep.worktree
       ? {
           useWorktree: true,
@@ -859,6 +886,7 @@ export async function executeWorkerTask(store, opts = {}) {
     resumeRunId,
     resumedSession,
     driftedFiles,
+    dependsOn: prepDependsOn = [],
     cwd,
     workerCwd = cwd,
     useWorktree = false,
@@ -900,9 +928,15 @@ export async function executeWorkerTask(store, opts = {}) {
     profile: profileName,
     profileLabel,
     resumedFrom: resumeRunId || "",
+    dependsOn: Array.isArray(prepDependsOn) ? prepDependsOn.slice() : [],
+    blockedBy: [],
     allowedPaths,
     verifyCommand: originalVerifyCommand ?? verifyCommand
   });
+  if (!Array.isArray(run.dependsOn)) run.dependsOn = Array.isArray(prepDependsOn) ? prepDependsOn.slice() : [];
+  if (!Array.isArray(run.blockedBy)) run.blockedBy = [];
+  const dependsOnList = run.dependsOn.slice();
+  const blockedByList = run.blockedBy.slice();
 
   const evidence = [];
   let evidenceSeq = 0;
@@ -1021,6 +1055,8 @@ export async function executeWorkerTask(store, opts = {}) {
         status: "BUDGET_CIRCUIT_OPEN",
         error: guard.reason,
         guard,
+        dependsOn: dependsOnList,
+        blockedBy: blockedByList,
         ...(wtInfo ? { worktree: wtInfo } : {}),
         finishedAt
       };
@@ -1157,6 +1193,8 @@ export async function executeWorkerTask(store, opts = {}) {
       trace,
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       finishedAt,
       ...(wtInfo ? { worktree: wtInfo } : {})
     };
@@ -1198,6 +1236,8 @@ export async function executeWorkerTask(store, opts = {}) {
       ...(wtInfo ? { worktree: wtInfo } : {}),
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       verifyResult,
       trace,
       summary,
@@ -1248,6 +1288,8 @@ export async function executeWorkerTask(store, opts = {}) {
       ...(verifyResult ? { verifyResult } : {}),
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       summary,
       trace
     };
@@ -1541,6 +1583,8 @@ export async function executeWorkerTask(store, opts = {}) {
           verifyResult,
           evidence: evidence.slice(),
           evidenceSummary: evidenceSummaryNow(),
+          dependsOn: dependsOnList,
+          blockedBy: blockedByList,
           overDelegatedHint,
           driftedFiles,
           trace,
@@ -1594,6 +1638,8 @@ export async function executeWorkerTask(store, opts = {}) {
           ...(verifyResult ? { verifyResult } : {}),
           evidence: evidence.slice(),
           evidenceSummary: evidenceSummaryNow(),
+          dependsOn: dependsOnList,
+          blockedBy: blockedByList,
           ...(overDelegatedHint ? { overDelegatedHint } : {}),
           ...(projectConfig ? { projectConfig: projectConfig.error ? { path: projectConfig.path, error: projectConfig.error } : projectConfig.path } : {}),
           ...(completedReviewVerdict ? { reviewVerdict: completedReviewVerdict } : {}),
@@ -1829,6 +1875,8 @@ export async function executeWorkerTask(store, opts = {}) {
       verifyResult,
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       stopReason,
       trace,
       summary,
@@ -1886,6 +1934,8 @@ export async function executeWorkerTask(store, opts = {}) {
       ...(verifyResult ? { verifyResult } : {}),
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       summary,
       trace
     };
@@ -1911,6 +1961,8 @@ export async function executeWorkerTask(store, opts = {}) {
       ...(wtInfo ? { worktree: wtInfo } : {}),
       evidence: evidence.slice(),
       evidenceSummary: evidenceSummaryNow(),
+      dependsOn: dependsOnList,
+      blockedBy: blockedByList,
       trace,
       error: errMsg,
       finishedAt

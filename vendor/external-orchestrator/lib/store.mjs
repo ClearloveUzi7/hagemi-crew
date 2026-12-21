@@ -1617,6 +1617,9 @@ export class OrchestratorStore {
       stepsCount: 0,
       evidenceCount: typeof item.evidenceCount === "number" ? item.evidenceCount : 0,
       evidenceOk: item.evidenceOk === true || item.evidenceOk === false ? item.evidenceOk : null,
+      dependsOnCount: typeof item.dependsOnCount === "number" ? item.dependsOnCount : 0,
+      blockedBy: Array.isArray(item.blockedBy) ? item.blockedBy : [],
+      blockedByCount: typeof item.blockedByCount === "number" ? item.blockedByCount : (Array.isArray(item.blockedBy) ? item.blockedBy.length : 0),
       source: "history"
     }));
 
@@ -1627,6 +1630,9 @@ export class OrchestratorStore {
         modifiedCount: item.modifiedFiles.length,
         createdCount: item.createdFiles.length,
         stepsCount: item.stepsLog.length,
+        dependsOnCount: typeof item.dependsOnCount === "number" ? item.dependsOnCount : 0,
+        blockedBy: Array.isArray(item.blockedBy) ? item.blockedBy : [],
+        blockedByCount: typeof item.blockedByCount === "number" ? item.blockedByCount : (Array.isArray(item.blockedBy) ? item.blockedBy.length : 0),
         source: "active"
       })),
       ...fromHistory
@@ -1659,6 +1665,8 @@ export class OrchestratorStore {
         ...active,
         modifiedCount: active.modifiedFiles.length,
         createdCount: active.createdFiles.length,
+        dependsOn: Array.isArray(active.dependsOn) ? active.dependsOn : [],
+        blockedBy: Array.isArray(active.blockedBy) ? active.blockedBy : [],
         evidence: [],
         evidenceSummary: emptyEvidenceSummary(),
         source: "active"
@@ -1710,6 +1718,8 @@ export class OrchestratorStore {
       evidenceSummary: full.evidenceSummary && typeof full.evidenceSummary === "object"
         ? full.evidenceSummary
         : emptyEvidenceSummary(),
+      dependsOn: Array.isArray(full.dependsOn) ? full.dependsOn : [],
+      blockedBy: Array.isArray(full.blockedBy) ? full.blockedBy : [],
       source: active ? "active" : "history"
     };
   }
@@ -1740,6 +1750,8 @@ export class OrchestratorStore {
       modifiedFiles: [],
       blockedWrites: [],
       resumedFrom: meta.resumedFrom || "",
+      dependsOn: Array.isArray(meta.dependsOn) ? meta.dependsOn.slice() : [],
+      blockedBy: Array.isArray(meta.blockedBy) ? meta.blockedBy.slice() : [],
       allowedPaths: Array.isArray(meta.allowedPaths) ? meta.allowedPaths : [],
       verifyCommand: meta.verifyCommand || "",
       verifyResult: null,
@@ -1804,6 +1816,9 @@ export class OrchestratorStore {
         modifiedCount: Array.isArray(run.modifiedFiles) ? run.modifiedFiles.length : 0,
         blockedWritesCount: Array.isArray(run.blockedWrites) ? run.blockedWrites.length : 0,
         resumedFrom: run.resumedFrom || "",
+        dependsOnCount: Array.isArray(run.dependsOn) ? run.dependsOn.length : 0,
+        blockedBy: Array.isArray(run.blockedBy) ? run.blockedBy.slice() : [],
+        blockedByCount: Array.isArray(run.blockedBy) ? run.blockedBy.length : 0,
         snapshotAvailable: Boolean(run.snapshotAvailable),
         rolledBackAt: run.rolledBackAt || null,
         verifyOk: run.verifyResult ? Boolean(run.verifyResult.ok) : null,
@@ -1851,6 +1866,9 @@ export class OrchestratorStore {
     const n = Math.max(1, Math.min(200, Number(limit) || 30));
     return filtered.slice(0, n).map((item) => ({
       ...item,
+      dependsOnCount: typeof item.dependsOnCount === "number" ? item.dependsOnCount : 0,
+      blockedBy: Array.isArray(item.blockedBy) ? item.blockedBy : [],
+      blockedByCount: typeof item.blockedByCount === "number" ? item.blockedByCount : (Array.isArray(item.blockedBy) ? item.blockedBy.length : 0),
       evidenceCount: typeof item.evidenceCount === "number" ? item.evidenceCount : 0,
       evidenceOk: item.evidenceOk === true || item.evidenceOk === false ? item.evidenceOk : null
     }));
@@ -1955,6 +1973,8 @@ export class OrchestratorStore {
     if (!runId || /[\\/]/.test(runId)) return null;
     const run = readJsonSafe(path.join(this.runsDir, `${runId}.json`), null);
     if (!run || typeof run !== "object") return null;
+    if (!Array.isArray(run.dependsOn)) run.dependsOn = [];
+    if (!Array.isArray(run.blockedBy)) run.blockedBy = [];
     if (!Array.isArray(run.evidence)) run.evidence = [];
     if (!run.evidenceSummary || typeof run.evidenceSummary !== "object") {
       run.evidenceSummary = emptyEvidenceSummary();

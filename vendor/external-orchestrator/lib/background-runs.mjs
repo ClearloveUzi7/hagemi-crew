@@ -109,6 +109,8 @@ function projectCompletedResult(runId, kind, payload, { includeTrace = false } =
     ...(src.worktree ? { worktree: src.worktree } : {}),
     ...(src.resumableTtlSec ? { resumableTtlSec: src.resumableTtlSec } : {}),
     ...(src.resumedFrom ? { resumedFrom: src.resumedFrom } : {}),
+    ...(Array.isArray(src.dependsOn) ? { dependsOn: src.dependsOn } : {}),
+    ...(Array.isArray(src.blockedBy) ? { blockedBy: src.blockedBy } : {}),
     ...(src.verifyResult ? { verifyResult: src.verifyResult } : {}),
     ...(src.evidenceSummary ? { evidenceSummary: src.evidenceSummary } : {}),
     ...(Array.isArray(src.evidence) ? { evidence: src.evidence.map(toCompactEvidence).filter(Boolean) } : {}),
