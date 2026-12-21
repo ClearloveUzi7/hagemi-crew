@@ -405,6 +405,16 @@
         <div class="metric-box" style="padding:10px 12px"><div class="dim">近期指派任务（成功 / 失败）</div><div style="font-size:17px;font-weight:700" id="orch-stat-runs">-</div></div>
         <div class="metric-box" style="padding:10px 12px"><div class="dim">已归档任务</div><div style="font-size:17px;font-weight:700" id="orch-stat-archived">-</div></div>
       </div>
+      <!-- 宿主 5 小时 / 每周额度（P1-5）：只读本地快照，仅点击按钮才调用 agy usage --json -->
+      <div class="panel" id="host-quota-card" data-quota-state="loading" style="margin-bottom:14px">
+        <div class="panel-hdr">
+          <div class="panel-title">宿主 5 小时 / 每周额度 <span class="tag ok" id="host-quota-badge">读取中…</span> <span class="dim" id="host-quota-meta" style="font-weight:400;font-size:11.5px">-</span></div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="btn ghost" id="btn-host-quota-refresh" title="仅在你点击时才实时查询 agy usage --json；后台不会轮询或自动调用">↻ 刷新宿主额度</button>
+          </div>
+        </div>
+        <div id="host-quota-body" class="dim" style="font-size:12px">正在读取上次缓存…</div>
+      </div>
       <!-- 预算硬熔断策略（保存至 /api/orch/settings 的 worker 字段） -->
 <details class="panel" id="orch-budget-panel" style="margin-bottom:10px">
 <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;padding:2px 0"><span style="font-size:12px">▸</span><div class="panel-title"><span data-i18n="orchBudgetTitle">预算硬熔断策略</span> <span class="tag warn">GUARD</span></div> <span class="dim" data-i18n="orchBudgetHint">按小时 Token 硬上限与连续失败熔断阈值，超限自动停机</span></summary>
@@ -1686,6 +1696,7 @@
 <script src="/assets/chatroom.js?v=2.3.8"></script>
 <script src="/assets/modules/cmd-palette.js?v=2.3.8"></script>
 <script src="/assets/modules/onboarding-wizard.js?v=2.3.8"></script>
+<script src="/assets/modules/host-quota.js?v=2.3.8"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

@@ -211,6 +211,27 @@ async function run() {
   const skillsInstallCfg = { delayMs: 0, fail: false, hits: 0 };
   // P2-3 项目插件池 mock 状态（供断言 9：预览 → 导入 → 挂载 → 卸载 → 移除）
   const skillPoolState = { entries: [], mounts: [] };
+  // P1-5 宿主额度 mock 状态（供断言 10：打开只读缓存 → 点击刷新才 POST）
+  const hostQuotaState = {
+    hits: 0,
+    snapshot: {
+      schema: "hagemi.host-quota/v1",
+      fetchedAt: "2026-12-21T14:05:59.000Z",
+      fetchedAtMs: 1766325959000,
+      source: "agy usage --json",
+      hasFiveHour: true,
+      groups: [
+        {
+          name: "Gemini Models",
+          description: "",
+          buckets: [
+            { id: "gemini-5h", name: "Five Hour Limit Remaining", description: "", window: "5h", remainingFraction: 0.971813440322876, remainingPct: 97.2, resetTime: "2026-12-21T18:40:32.000Z" },
+            { id: "gemini-weekly", name: "Weekly Limit Remaining", description: "", window: "weekly", remainingFraction: 0.9008955955505371, remainingPct: 90.1, resetTime: "2026-12-27T06:42:15.000Z" },
+          ],
+        },
+      ],
+    },
+  };
 
   let browser;
   const pageErrors = [];
@@ -539,6 +560,17 @@ async function run() {
         skillPoolState.entries = skillPoolState.entries.filter((e) => e.id !== id);
         return json(route, 200, { ok: true, removed: id });
       }
+      if (p === "/api/host-quota" && method === "GET") {
+        return json(route, 200, { ok: true, schema: "hagemi.host-quota/v1", available: true, snapshot: hostQuotaState.snapshot, ageSec: 42, stale: false, staleMs: 1800000 });
+      }
+      if (p === "/api/host-quota/refresh" && method === "POST") {
+        hostQuotaState.hits += 1;
+        const refreshed = JSON.parse(JSON.stringify(hostQuotaState.snapshot));
+        refreshed.groups[0].buckets[0].remainingFraction = 0.875;
+        refreshed.groups[0].buckets[0].remainingPct = 87.5;
+        hostQuotaState.snapshot = refreshed;
+        return json(route, 200, { ok: true, schema: "hagemi.host-quota/v1", available: true, refreshed: true, snapshot: refreshed, ageSec: 0, stale: false, staleMs: 1800000 });
+      }
       if (p === "/api/system/context-hud") {
         return json(route, 200, { ok: true, available: false, conversationId: null, usedTokens: 0, maxTokens: 512000, percent: 0, level: "safe", cachedRate: 0, updatedAt: null });
       }
@@ -855,10 +887,26 @@ async function run() {
     assert.equal((await page.locator('#skill-pool-badge').textContent())?.trim(), '0', '移除后池徽标应回到 0');
     console.log('  [PASS] 9. Skills 项目插件池：预览 → 导入 → 挂载 → 卸载 → 移除闭环');
 
-    // === 断言 10：全程零 JS 崩溃与零 5xx ===
+    // === 断言 10：宿主 5 小时额度卡片（打开只读缓存；点击刷新才 POST） ===
+    await openPerspective("models");
+    await page.waitForSelector('#host-quota-card[data-quota-state="ok"]', { timeout: 5000 });
+    const quotaBefore = await page.locator('#host-quota-card [data-quota-bucket="gemini-5h"]').textContent();
+    assert.ok(String(quotaBefore || '').includes('97.2%'), `宿主额度卡片应显示 5h 97.2%，实际: ${quotaBefore}`);
+    assert.equal(hostQuotaState.hits, 0, '仅打开页面不得触发刷新 POST');
+    const quotaResp = page.waitForResponse((r) => r.url().includes('/api/host-quota/refresh') && r.request().method() === 'POST');
+    await page.locator('#btn-host-quota-refresh').click();
+    await quotaResp;
+    await page.waitForFunction(
+      () => String(document.querySelector('#host-quota-card [data-quota-bucket="gemini-5h"]')?.textContent || '').includes('87.5%'),
+      { timeout: 5000 },
+    );
+    assert.equal(hostQuotaState.hits, 1, '点击刷新应触发一次 POST');
+    console.log("  [PASS] 10. 宿主额度卡片：初始只读缓存（97.2%）→ 点击刷新才 POST（87.5%）");
+
+    // === 断言 11：全程零 JS 崩溃与零 5xx ===
     assert.deepEqual(pageErrors, [], `页面存在未捕获 JS 异常: ${pageErrors.join(" | ")}`);
     assert.deepEqual(server5xx, [], `存在 5xx 接口错误: ${server5xx.join(" | ")}`);
-    console.log("  [PASS] 10. 全程零 pageerror 与零 5xx 响应");
+    console.log("  [PASS] 11. 全程零 pageerror 与零 5xx 响应");
     if (unhandledApiHits.length) {
       console.log("  [INFO] 默认 200 桩兜底的未显式声明接口: " + [...new Set(unhandledApiHits)].join(", "));
     }

@@ -55,6 +55,7 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/assets/modules/weekly-poster.js",
       "/assets/modules/cmd-palette.js",
       "/assets/modules/onboarding-wizard.js",
+      "/assets/modules/host-quota.js",
       "/assets/chatroom.js",
       "/assets/chatroom.css",
       "/api/chatrooms",
@@ -65,6 +66,7 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/api/projects",
       "/api/skills/installed",
       "/api/skills/pool",
+      "/api/host-quota",
       "/api/system/context-hud"
     ]) {
       const r = await fetch(`${base}${p}`);
@@ -82,6 +84,11 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
     assert.equal(typeof ctxHud, "object");
     assert.equal(ctxHud.ok, true);
     assert.equal(typeof ctxHud.available, "boolean");
+
+    const hostQuota = await (await fetch(`${base}/api/host-quota`)).json();
+    assert.equal(hostQuota.ok, true);
+    assert.equal(typeof hostQuota.available, "boolean");
+    assert.equal(typeof hostQuota.stale, "boolean");
 
     const healthRes = await fetch(`${base}/api/orch/health`);
     assert.equal(healthRes.status, 200);
