@@ -751,6 +751,7 @@ export function removeWorkerWorktree(root, wtPath, branch, { force = false, dele
   2. 仅当用户**主动点击「刷新宿主额度」**且带短超时保护时才触发实时查询；
   3. 遇到网络/刷新失败时保留上次有效缓存，UI 显示「暂不可用（保留旧快照）」。
 - **v2 新增“未决数据源”**：5 小时额度的本地缓存文件路径 / CLI 子命令 / 是否需要读取宿主内部数据，目前**未确定**。在数据源确认前，本项不排入实现；先作为调研项，确认后再定义读取函数、刷新按钮 API 与测试。
+- **数据源调研（Observed，2026-12-21）**：本机 `agy usage [--json]` 子命令确实存在（`usage --help` 可见，但未实际调用，避免在 CLI 认证失效时触发 OAuth 弹窗）；`~/.gemini/antigravity/account_ledgers/*.json`（mtime 2026-12-02，逐 call 的 input/cache/output/thinking tokens + cost）、`pricing_ledger_v1.json`、`token_usage_archive_v2.json`（planStatus/costEstimate/dailyMap）均无 5 小时滚动窗口/剩余额度字段。结论：本机暂无可读的 5h 额度本地快照，P1-5 继续挂起，不硬写；需用户确认可登录 CLI 后 `agy usage --json` 是否返回窗口字段再定。
 
 ---
 
@@ -950,6 +951,12 @@ npm run verify:release
 | 5h 额度 | 本地缓存/状态文件路径 | 查宿主数据目录或 CLI 文档 |
 | 品牌名 | 已裁决（2026-12-21）：统一“哈基米工程队”；仓库 tracked 文件与本地 `AGENTS.md` 均已同步 | 无需再确认（Observed：`git grep` 无“哈基米工作队”） |
 | Windows 通知 | Windows 11 专注助手/勿扰模式会静默抑制托盘气泡 | 实测前确认系统通知开关；必要时控制台日志/声音兜底 |
+
+- **§7 真实宿主探针进度（Observed，2026-12-21）**：
+  - 本机 `agy.exe` 位于 `C:\Users\111\.local\bin\agy.exe`；`agy plugin list` 显示已安装的是旧名 `stitu-o-workbench` v1.9.0（`C:\Users\111\.gemini\config\plugins\stitu-o-workbench\hooks.json` 用绝对路径指向本仓库 `vendor/...` hooks；单个 hook 组件），本仓库 `plugin/`（`hagemi-crew` 2.3.8）未安装。
+  - **PreToolUse 改写、PreInvocation block/字段、Stop payload、PostToolUse、8,800 B 阈值、Lazy 工具本轮均 NOT RUN（阻塞）**：`agy -p ... --dangerously-skip-permissions --print-timeout 90s` 尝试真实运行时 CLI 未登录——stderr 出现 `Waiting for authentication (timeout 60s)...` / `authentication timed out.`，退出码 1，未进入会话。需用户完成 `agy` CLI 登录后再跑。
+  - **会话内热重载实测（Observed）**：运行中的 IDE 会话里把已安装 `hooks.json` 临时替换为只记录 payload 的探针 hook（原文件备份为 `hooks.json.bak-20261221-2055`，执行 `run_command` / `read_file` 后未产生任何探针记录），说明宿主在会话启动时加载 hooks、不支持热替换；该备份已恢复并以 SHA256 校验一致（`RESTORED_MATCH=True`）。
+  - 探针脚本与配置保留在 `scratch/agy-host-probe.mjs`、`scratch/agy-host-probe-hooks.json`、`scratch/agy-host-probe-mode.json`（`scratch/` 被 gitignore）；用户登录后可直接替换 `hooks.json` 重跑同一流程，或重启宿主新开会话重试。
 
 ---
 
