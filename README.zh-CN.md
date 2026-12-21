@@ -34,6 +34,15 @@
 - **不止是工具，更是活生生的团队**：内置 **442 位领域哈基米 × 7 大跨职能大队** + **全新多模型「💬 哈基米聊天室」**（首轮盲答防附和、异构模型互相 `@` 交锋、13 张双语人格卡含 **🐱 Gemini 猫娘**、L2/L3 长期记忆与跨房间角色记忆）；
 - **安全与工程底座拉满**：异构交叉对抗审计（Hakimi Hiss Duel）、Fake-green 假绿守卫、预算硬熔断、断点续跑、安全工具自动确认（CDP 丢脚本 2 秒自愈）、一键全量备份迁移。
 
+### 🆕 v2.4.0 新增能力
+
+- **宿主 5 小时 / 每周额度卡片**（「模型与协作」）：默认只读本地快照，点 **「↻ 刷新宿主额度」** 才实时调用 `agy usage --json`，回填 `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly` 等额度桶；
+- **Skills 市场 → 项目插件池**：把 Cursor `.mdc`、规则目录、Claude `SKILL.md`、Codex `AGENTS.md`、Antigravity 技能目录先预览转换、再导入插件池，并可对目标项目一键挂载 / 卸载 / 移除（落到 `.agy/skills`）；
+- **派单层升级**：`so_worker_execute` 新增可选 `useWorktree`（从 HEAD 建独立 Git worktree 执行后回贴 patch）与 `dependsOn`（依赖未成功即拦截并返回 `blockedBy`）；运行卡片新增依赖行与证据链行；命令执行留存脱敏证据日志并校验 sha256 / 大小 / 路径边界；
+- **长回包自动压缩**：大 JSON 数组 / JSONL 工具回包压到 8,800 B 内并优先保留异常项，元数据带 `fullLogPath` 指向完整落盘原文；
+- **后台 hooks 加固**：`cache-guard` 默认改写 `NotificationTimeoutSeconds`（长步骤压到 210s，`>=1800s` 自动置 `IsDaemon:true`）；`read-dedup-guard` 同时匹配 `read_file|view_file`；`idle-wakeup-guard` 拦截空转唤醒；
+- **离线配额审计**：`node scripts/audit-quota.mjs [transcript.jsonl]` 只读统计缓存命中率与长间隔次数。
+
 ---
 
 ## 🧩 七大核心模块

@@ -34,6 +34,15 @@
 - **Not Just a Tool — A Living Crew**: Bundles **442 domain HaGemi specialists across 7 cross-functional squads** + the new **💬 HaGemi Chatroom** (blind Round-1 anti-sycophancy, heterogeneous cross-model debate, 13 built-in bilingual personas including **🐱 Gemini Catgirl**, L2/L3 room memory & cross-room persona memory).
 - **Production Safeguards Built In**: Heterogeneous adversarial code audit (Hakimi Hiss Duel), Fake-green guard, hard budget circuit breaker, auto-resume, self-healing CDP auto-confirm, and one-click full backup/migration.
 
+### 🆕 New in v2.4.0
+
+- **Host 5-hour / weekly quota card** (Models & Collaboration): read-only local snapshot by default; **↻ Refresh host quota** runs `agy usage --json` on demand and fills buckets such as `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly`.
+- **Skills Market → Project Skill Pool**: preview and convert Cursor `.mdc`, rule directories, Claude `SKILL.md`, Codex `AGENTS.md`, and Antigravity skill directories into unified skills, import them into the pool, then mount / unmount / remove per target project (into `.agy/skills`).
+- **Dispatch-layer upgrades**: `so_worker_execute` accepts `useWorktree` (runs in an isolated Git worktree created from HEAD, then applies the patch back) and `dependsOn` (blocked dispatch returns `blockedBy`); run cards gain dependency and evidence rows; command executions keep sanitized evidence logs verified by sha256 / size / path boundaries.
+- **Automatic compact return**: large JSON array / JSONL tool results are crushed under 8,800 B with anomalies preserved first, and metadata includes `fullLogPath` pointing to the complete persisted log.
+- **Hardened background hooks**: `cache-guard` now rewrites `NotificationTimeoutSeconds` by default (long steps capped at 210s, `>=1800s` auto-sets `IsDaemon:true`); `read-dedup-guard` matches `read_file|view_file`; `idle-wakeup-guard` blocks idle wakeups.
+- **Offline quota audit**: `node scripts/audit-quota.mjs [transcript.jsonl]` reports cache hit rate and long-gap counts read-only.
+
 ---
 
 ## 🧩 Seven Core Modules
