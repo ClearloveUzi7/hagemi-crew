@@ -4,6 +4,61 @@ function safeJsonForHtml(obj) {
   return JSON.stringify(obj ?? {}).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
 }
 
+export function shortRunId(id) {
+  const s = String(id ?? "").trim();
+  if (!s) return "";
+  if (s.length <= 18) return s;
+  return s.slice(0, 8) + "…" + s.slice(-6);
+}
+
+export function formatDependencyLine(run) {
+  if (!run || typeof run !== "object") return { text: "", warn: false };
+  const blocked = Array.isArray(run.blockedBy) ? run.blockedBy.filter(Boolean) : [];
+  const deps = Array.isArray(run.dependsOn) ? run.dependsOn.filter(Boolean) : [];
+  const list = blocked.length > 0 ? blocked : deps;
+  if (list.length === 0) return { text: "", warn: false };
+  const shown = list.slice(0, 8).map(shortRunId);
+  const extra = list.length > 8 ? " …(+" + (list.length - 8) + ")" : "";
+  return { text: "前置：" + shown.join(", ") + extra, warn: blocked.length > 0 };
+}
+
+export function formatEvidenceLine(run) {
+  if (!run || typeof run !== "object") return { text: "", warn: false };
+  const summary = run.evidenceSummary && typeof run.evidenceSummary === "object" ? run.evidenceSummary : null;
+  const evidence = Array.isArray(run.evidence) ? run.evidence.filter((e) => e && typeof e === "object") : [];
+  const summaryTotal = summary && typeof summary.total === "number" ? summary.total : 0;
+  if (evidence.length === 0 && summaryTotal <= 0) {
+    const count = Number(run.evidenceCount) || 0;
+    if (count <= 0) return { text: "", warn: false };
+    const ok = run.evidenceOk === true ? true : (run.evidenceOk === false ? false : null);
+    const passed = ok === true ? count : 0;
+    const bad = ok === false;
+    const mark = bad ? "✗" : (ok === true ? "✓" : "·");
+    return { text: "证据 " + passed + "/" + count + " " + mark, warn: bad };
+  }
+  const total = summaryTotal > 0 ? summaryTotal : evidence.length;
+  const passed = summary && typeof summary.passed === "number"
+    ? summary.passed
+    : evidence.filter((e) => e.ok === true).length;
+  const failed = summary && typeof summary.failed === "number"
+    ? summary.failed
+    : evidence.filter((e) => e.ok === false).length;
+  const ok = summary && (summary.ok === true || summary.ok === false) ? summary.ok : null;
+  const bad = failed > 0 || ok === false;
+  const mark = bad ? "✗" : (passed > 0 || ok === true ? "✓" : "·");
+  const parts = ["证据 " + passed + "/" + total + " " + mark];
+  const focus = evidence.find((e) => e.ok === false) || evidence[evidence.length - 1] || null;
+  if (focus) {
+    const exitCode = focus.exitCode === undefined || focus.exitCode === null || focus.exitCode === "" ? "?" : focus.exitCode;
+    parts.push("exit=" + exitCode);
+    const command = String(focus.command || "").trim();
+    if (command) parts.push(command.length > 48 ? command.slice(0, 48) + "…" : command);
+    const sha = String(focus.outputSha256 || "").trim();
+    if (sha) parts.push("sha " + sha.slice(0, 8));
+  }
+  return { text: parts.join(" · "), warn: bad };
+}
+
 const BASE_CSS = `
   :root {
     --bg: #0b1220;
@@ -56,6 +111,15 @@ const BASE_CSS = `
     background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148,163,184,0.12);
     font-size: 12px; color: #dbeafe; white-space: pre-wrap; max-height: 160px; overflow-y: auto;
   }
+  .subline {
+    margin-top: 6px; padding: 5px 8px; border-radius: 7px;
+    background: rgba(148,163,184,0.08); border: 1px solid rgba(148,163,184,0.14);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px; color: var(--muted); word-break: break-all;
+  }
+  .subline.warn {
+    color: var(--warn); border-color: rgba(251,191,36,0.32); background: rgba(251,191,36,0.08);
+  }
   .btn {
     background: rgba(56, 189, 248, 0.12); color: #bae6fd;
     border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 7px;
@@ -85,9 +149,13 @@ const MCP_BRIDGE_JS = `
   function esc(s) {
     return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   }
+  const shortRunId = ${shortRunId.toString()};
+  const formatDependencyLine = ${formatDependencyLine.toString()};
+  const formatEvidenceLine = ${formatEvidenceLine.toString()};
   function statusMeta(st) {
     if (st === "running") return { cls: "", label: "执行中", pulse: true };
     if (st === "completed") return { cls: "ok", label: "已完成", pulse: false };
+    if (st === "blocked") return { cls: "warn", label: "等待依赖", pulse: false };
     if (st === "max_steps_reached") return { cls: "warn", label: "达步数上限", pulse: false };
     if (st === "loop_stopped") return { cls: "warn", label: "死循环早停", pulse: false };
     if (st === "budget_stopped") return { cls: "warn", label: "预算熔断", pulse: false };
@@ -146,6 +214,14 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
       ? (run.profileLabel + " (" + run.profile + ")")
       : (run.profileLabel || run.profile || "");
     const titleText = [roleText ? ("[" + roleText + "]") : "", run.model || "外部执行手"].filter(Boolean).join(" ");
+    const depLine = formatDependencyLine(run);
+    const evLine = formatEvidenceLine(run);
+    const depHtml = depLine.text
+      ? '<div class="subline' + (depLine.warn ? ' warn' : '') + '">' + esc(depLine.text) + '</div>'
+      : "";
+    const evHtml = evLine.text
+      ? '<div class="subline' + (evLine.warn ? ' warn' : '') + '">' + esc(evLine.text) + '</div>'
+      : "";
     el.innerHTML = \`
       <div class="row between">
         <span class="title">\${esc(titleText)}</span>
@@ -156,6 +232,8 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
         <span>任务：\${esc((run.taskPreview || "").slice(0, 72) || "执行中")}</span>
         <span>改 \${modCount} / 建 \${newCount}</span>
       </div>
+      \${depHtml}
+      \${evHtml}
       \${run.currentAction ? \`<div class="action">▶ \${esc(run.currentAction)}</div>\` : ""}
       \${run.summary ? \`<div class="summary">\${esc(run.summary.slice(0, 600))}</div>\` : ""}
     \`;
@@ -183,8 +261,23 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
   async function refresh() {
     try {
       const data = await callApi("list", { limit: 10 });
-      const run = pickRun(data?.runs || []);
+      let run = pickRun(data?.runs || []);
       if (run && !targetRunId && run.status === "running") targetRunId = run.runId;
+      if (run && run.runId) {
+        try {
+          const detailData = await callApi("detail", { runId: run.runId });
+          const full = detailData && detailData.run;
+          if (full && typeof full === "object") {
+            const base = run;
+            const merged = { ...base, ...full };
+            for (const k of ["profileLabel", "profile", "model", "taskPreview", "summary", "currentAction", "error"]) {
+              if (!merged[k]) merged[k] = base[k] || "";
+            }
+            if (!Number(merged.maxSteps)) merged.maxSteps = Number(base.maxSteps) || 0;
+            run = merged;
+          }
+        } catch {}
+      }
       renderRun(run);
     } catch {}
   }
