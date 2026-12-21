@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeReinforceMode, TIER_RETURN_BUDGET } from "./reinforce-mode.mjs";
+import { crushJsonArray, crushJsonl } from "./json-crusher.mjs";
 
 const TEXT_FIELDS = ["summary", "text", "output", "content"];
 const HEAVY_FIELDS = ["trace", "reasoningContent", "attempts"];
@@ -235,10 +236,59 @@ function persistLog(store, result) {
   }
 }
 
+const MIN_STRUCTURED_ITEMS = 7; // 有效条目需 > 7 才走结构化压缩
+
+/**
+ * 保守识别可结构化压缩的文本：仅 >7 项 JSON 数组，或非空行中 >=80% 可解析为
+ * JSON 对象且有效行 >7 的多行 JSONL；其余普通文本 / 代码 / Markdown 返回 null。
+ */
+function detectStructuredText(rawText) {
+  const text = String(rawText ?? "");
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    try {
+      const arr = JSON.parse(trimmed);
+      if (Array.isArray(arr) && arr.length > MIN_STRUCTURED_ITEMS) return "json-array";
+    } catch { /* 不是合法 JSON 数组 */ }
+    return null;
+  }
+
+  const nonEmpty = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (nonEmpty.length < 2) return null;
+  let validObjects = 0;
+  for (const line of nonEmpty) {
+    try {
+      const v = JSON.parse(line);
+      if (v && typeof v === "object" && !Array.isArray(v)) validObjects++;
+    } catch { /* 坏行及非 JSON 行都计入分母 */ }
+  }
+  if (validObjects > MIN_STRUCTURED_ITEMS && validObjects / nonEmpty.length >= 0.8) return "jsonl";
+  return null;
+}
+
+/** 按识别出的格式调用对应 crusher；未真正压缩时返回 null */
+function crushStructuredText(rawText, format, maxBytes) {
+  if (format === "json-array") {
+    let arr;
+    try { arr = JSON.parse(String(rawText).trim()); } catch { return null; }
+    if (!Array.isArray(arr) || arr.length <= MIN_STRUCTURED_ITEMS) return null;
+    const crushed = crushJsonArray(arr, { maxBytes });
+    return crushed && crushed.crushed ? crushed : null;
+  }
+  if (format === "jsonl") {
+    const crushed = crushJsonl(rawText, { maxBytes });
+    return crushed && crushed.crushed ? crushed : null;
+  }
+  return null;
+}
+
 /**
  * 按当前协作档位对 worker_execute / worker_generate 返回结果做硬压缩：
  * - 回传正文钳制到档位预算（collab ≤25 行 / 1400 字，supreme ≤20 行 / 900 字），含提示后缀也不超限
  * - 整个返回对象 JSON 额外受 MAX_INLINE_UTF8_BYTES（8,800 B）UTF-8 字节硬帽约束（多字节字符安全折叠）
+ * - 大 JSON 数组 / JSONL 在完整原文落盘后优先结构化压缩（P2-2，保留异常条目并带 rawSha256）
  * - 始终剥离大体积 trace / reasoningContent / attempts（完整原始结果原子落盘）
  * - 完整原始输出自动落盘至 <dataDir>/run-logs/<runId>.json，主脑可按需定向抽查
  * - 落盘失败时绝不截断原文，避免不可逆数据丢失
@@ -269,11 +319,10 @@ export function applyCompactReturn(result, store) {
     return { ...result, compactedByTier: mode, compactSkipped: "log-write-failed" };
   }
 
-  // 2. 硬截断正文：为提示后缀预留字符与行数，最终不超过档位预算
+  // 2. 组装输出壳（剥离重字段与非主文本字段），供后续测量包装字节
   const note = `\n…[已按 ${mode} 档硬压缩，完整输出已落盘：${logPath}]`;
   const bodyLimit = Math.max(0, budget.maxChars - note.length);
   const maxBodyLines = Math.max(1, budget.maxLines - 1);
-  const clipped = safeSlice(lines.slice(0, maxBodyLines).join("\n"), bodyLimit).trimEnd();
 
   const out = { ...result };
   for (const key of HEAVY_FIELDS) delete out[key];
@@ -287,6 +336,62 @@ export function applyCompactReturn(result, store) {
   out.originalChars = rawText.length;
   out.originalLines = lines.length;
   if (Array.isArray(result.trace)) out.traceOmitted = result.trace.length;
-  // 3. 再把主文本字段压进 UTF-8 字节帽（整个返回 JSON <= MAX_INLINE_UTF8_BYTES）
+
+  // 3. 结构化压缩（P2-2）：仅在完整原文已落盘之后、且主字段本身超预算时尝试。
+  //    JSONL 的 rawSha256 基于 JSON.stringify(rows) 计算，恢复时勿直接传原始 JSONL 文本给 expandFromRaw。
+  const primaryOverBudget = rawText.length > budget.maxChars
+    || lines.length > budget.maxLines
+    || Buffer.byteLength(rawText, "utf8") > MAX_INLINE_UTF8_BYTES;
+  if (primaryOverBudget) {
+    const format = detectStructuredText(rawText);
+    if (format) {
+      const baseMeta = {
+        format,
+        totalItems: 0,
+        rawBytes: 0,
+        rawSha256: "0".repeat(64),
+        rawTextPath: logPath,
+        rawSha256Basis: format === "jsonl" ? "JSON.stringify(rows)" : "JSON.stringify(items)",
+        ...(format === "jsonl" ? { badLines: 0 } : {}),
+      };
+      out.jsonCrushed = baseMeta;
+      const wrapperOverhead = Buffer.byteLength(JSON.stringify(out), "utf8") + Buffer.byteLength(note, "utf8");
+      const maxBytes = Math.max(1, Math.min(budget.maxChars, MAX_INLINE_UTF8_BYTES - wrapperOverhead));
+      let payload = crushStructuredText(rawText, format, maxBytes);
+      if (payload) {
+        const setMeta = (p) => {
+          out.jsonCrushed = {
+            ...baseMeta,
+            totalItems: p.totalItems,
+            rawBytes: p.rawBytes,
+            rawSha256: p.rawSha256,
+            ...(format === "jsonl" ? { badLines: p.badLines ?? 0 } : {}),
+          };
+        };
+        setMeta(payload);
+        let text = JSON.stringify(payload);
+        // 外层 JSON 嵌入字符串会转义引号/换行：若实际占用超帽，按超出比例收紧 maxBytes 重压一次
+        const embeddedBytes = () => Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
+        const wrapperNow = Buffer.byteLength(JSON.stringify(out), "utf8");
+        if (wrapperNow + embeddedBytes() > MAX_INLINE_UTF8_BYTES) {
+          const allowed = Math.max(1, MAX_INLINE_UTF8_BYTES - wrapperNow);
+          const tightened = Math.max(1, Math.floor(maxBytes * (allowed / Math.max(1, embeddedBytes()))));
+          const retry = crushStructuredText(rawText, format, tightened);
+          if (retry) {
+            payload = retry;
+            setMeta(payload);
+            text = JSON.stringify(payload);
+          }
+        }
+        // 主字段保持纯 JSON（可 JSON.parse）；最终仍经 fitPrimaryTextToJsonBudget 兜底 <= 8,800 B
+        return fitPrimaryTextToJsonBudget(out, primaryField, text, "");
+      }
+      delete out.jsonCrushed;
+    }
+  }
+
+  // 4. 兜底：普通文本/代码/Markdown 走原头尾折叠截断，为提示后缀预留字符与行数
+  const clipped = safeSlice(lines.slice(0, maxBodyLines).join("\n"), bodyLimit).trimEnd();
+  // 再把主文本字段压进 UTF-8 字节帽（整个返回 JSON <= MAX_INLINE_UTF8_BYTES）
   return fitPrimaryTextToJsonBudget(out, primaryField, clipped, note);
 }

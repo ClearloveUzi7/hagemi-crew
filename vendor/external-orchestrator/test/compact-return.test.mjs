@@ -8,6 +8,7 @@ import {
   allocateDynamicBudget,
   applyCompactReturn,
 } from "../lib/compact-return.mjs";
+import { expandFromRaw } from "../lib/json-crusher.mjs";
 
 const BAD_CHAR = String.fromCharCode(0xfffd);
 const FOLD_MARKER_TEXT = "中间输出已按字节帽折叠";
@@ -152,12 +153,13 @@ test("applyCompactReturn accounts for wrapper fields when enforcing the byte cap
 test("applyCompactReturn stays within cap when JSON escaping expands the summary", () => {
   const dir = makeTmpDir();
   try {
-    const line = '{"k":"\\"值\\"\\n"}';
-    const raw = `${line}\n`.repeat(300); // > 1400 chars and > 20 lines
+    const line = 'log: {"k":"\\"值\\"\\n"}';
+    const raw = `${line}\n`.repeat(300); // > 1400 chars and > 20 lines（非 JSONL，走普通折叠）
     const res = { runId: "run-json-1", status: "ok", summary: raw, extra: "y".repeat(7600) };
     const out = applyCompactReturn(res, collabStore(dir));
 
     assert.equal(out.compactedByTier, "collab");
+    assert.equal(out.jsonCrushed, undefined);
     const bytes = Buffer.byteLength(JSON.stringify(out), "utf8");
     assert.ok(bytes <= MAX_INLINE_UTF8_BYTES, `json bytes=${bytes}`);
     assertCleanUtf8(out.summary, "summary");
@@ -183,6 +185,112 @@ test("applyCompactReturn leaves non-enabled tier and log-write-failure results u
     const out = applyCompactReturn(res, brokenStore);
     assert.equal(out.compactSkipped, "log-write-failed");
     assert.equal(out.summary, raw);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("applyCompactReturn crushes large JSON array, keeps anomalies, and retains fullLogPath raw log", () => {
+  const dir = makeTmpDir();
+  try {
+    const items = [];
+    for (let i = 0; i < 120; i++) {
+      items.push({
+        id: i,
+        status: i === 57 ? "error" : "ok",
+        message: `row-${i}-` + "x".repeat(20),
+        ...(i === 57 ? { error: "boom-E57" } : {}),
+      });
+    }
+    const raw = JSON.stringify(items, null, 2);
+    const res = { runId: "run-crush-arr-1", status: "ok", summary: raw };
+    const out = applyCompactReturn(res, collabStore(dir));
+
+    assert.equal(out.compactedByTier, "collab");
+    assert.equal(out.jsonCrushed.format, "json-array");
+    assert.equal(out.jsonCrushed.totalItems, 120);
+    assert.equal(out.jsonCrushed.rawTextPath, out.fullLogPath);
+    assert.equal(out.jsonCrushed.rawSha256Basis, "JSON.stringify(items)");
+    assert.ok(out.fullLogPath && fs.existsSync(out.fullLogPath));
+    assert.ok(Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES);
+    assertCleanUtf8(out.summary, "summary");
+
+    const crushed = JSON.parse(out.summary);
+    assert.equal(crushed.crushed, true);
+    assert.equal(crushed.reversible, false);
+    assert.equal(crushed.totalItems, 120);
+    assert.equal(crushed.rawSha256, out.jsonCrushed.rawSha256);
+    assert.ok(crushed.anomalies.some((a) => a.index === 57 && a.sample.includes("boom-E57")));
+    assert.equal(expandFromRaw(JSON.stringify(items), crushed).length, 120);
+
+    const logged = JSON.parse(fs.readFileSync(out.fullLogPath, "utf8"));
+    assert.equal(logged.summary, raw);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("applyCompactReturn crushes large JSONL with bad-line tolerance and records fullLogPath + hash basis", () => {
+  const dir = makeTmpDir();
+  try {
+    const lines = [];
+    for (let i = 0; i < 60; i++) {
+      if (i === 13) lines.push("not-json-{broken");
+      lines.push(JSON.stringify({
+        i,
+        status: i === 44 ? "failed" : "ok",
+        detail: "d".repeat(40),
+        ...(i === 44 ? { error: "E44-timeout" } : {}),
+      }));
+    }
+    const raw = lines.join("\n") + "\n";
+    const res = { runId: "run-crush-jsonl-1", status: "ok", summary: raw };
+    const out = applyCompactReturn(res, collabStore(dir));
+
+    assert.equal(out.compactedByTier, "collab");
+    assert.equal(out.jsonCrushed.format, "jsonl");
+    assert.equal(out.jsonCrushed.badLines, 1);
+    assert.equal(out.jsonCrushed.rawTextPath, out.fullLogPath);
+    assert.equal(out.jsonCrushed.rawSha256Basis, "JSON.stringify(rows)");
+    assert.ok(out.fullLogPath && fs.existsSync(out.fullLogPath));
+    assert.ok(Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES);
+
+    const crushed = JSON.parse(out.summary);
+    assert.equal(crushed.crushed, true);
+    assert.equal(crushed.badLines, 1);
+    assert.equal(crushed.totalItems, 60);
+    assert.ok(crushed.anomalies.some((a) => a.sample.includes("E44-timeout")));
+
+    const loggedText = JSON.parse(fs.readFileSync(out.fullLogPath, "utf8")).summary;
+    assert.equal(loggedText, raw);
+    const rows = loggedText.split(/\r?\n/).filter((l) => l.trim()).flatMap((l) => {
+      try { return [JSON.parse(l)]; } catch { return []; }
+    });
+    assert.equal(rows.length, 60);
+    assert.equal(expandFromRaw(JSON.stringify(rows), crushed).length, 60);
+    // 文档约定：不可直接把原始 JSONL 文本喂给 expandFromRaw
+    assert.throws(() => expandFromRaw(raw, crushed), (err) => err.code === "RAW_HASH_MISMATCH");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("applyCompactReturn keeps plain text, Markdown, and code on the existing folding path", () => {
+  const dir = makeTmpDir();
+  try {
+    const raw = Array.from({ length: 120 }, (_, i) => `## Section ${i}\nplain line ${i} with 中文 and \`code\` {"not":"jsonl"}`).join("\n");
+    const res = { runId: "run-plain-1", status: "ok", summary: raw };
+    const out = applyCompactReturn(res, collabStore(dir));
+
+    assert.equal(out.compactedByTier, "collab");
+    assert.equal(out.jsonCrushed, undefined);
+    assert.ok(out.fullLogPath && fs.existsSync(out.fullLogPath));
+    assert.ok(Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES);
+    assert.ok(out.summary.includes("已按 collab 档硬压缩"), "expected legacy folding note");
+    assertCleanUtf8(out.summary, "summary");
+
+    const logged = JSON.parse(fs.readFileSync(out.fullLogPath, "utf8"));
+    assert.equal(logged.summary, raw);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

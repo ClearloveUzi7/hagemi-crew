@@ -1,6 +1,6 @@
 // vendor/external-orchestrator/lib/json-crusher.mjs
 // 可逆（需保留原文）JSON / JSONL 结构化压缩器（P2-2）。
-// 仅提供库 API，当前未接入 compact-return.mjs / executor.mjs 主流程。
+// 已接入 compact-return.mjs（仅在完整原文落盘后触发）；注意 JSONL 的 rawSha256 基于 JSON.stringify(rows) 计算。
 import crypto from "node:crypto";
 
 const ANOMALY_KEY_RE = /^(error|err|errors|exception|failed|fatal|timeout|status|code|ok)$/i;

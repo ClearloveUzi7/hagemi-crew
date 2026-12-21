@@ -840,7 +840,7 @@ export function crushJsonl(text, opts = {}) {
 }
 ```
 
-- **落地状态（Observed，2026-12-21）**：已实现 `vendor/external-orchestrator/lib/json-crusher.mjs`（**未接入 `compact-return.mjs` / `executor.mjs` 主流程**）：`isAnomalyValue` 按 v2.1 修正（健康字符串/200/`true`/空数组/空对象不算异常；`false`/≥400/错误词表/非空数组算异常），`hasAnomaly`/`findAnomaly` 深度≤4 按键路径判断，`truncateUtf8` 按 UTF-8 字节安全截断，`crushJsonArray`（head 3 / tail 2 / maxAnomalies 10 / sample ≤500B / 单元素限长 / 总字节预算优先保 anomalies，超限依次砍 tail→head→anomalies，输出 `reversible:false`、`rawBytes`、`rawSha256`），`crushJsonl`（坏行计数），`expandFromRaw`（校验 rawSha256 一致后解析原文）。单测 `json-crusher.test.mjs` 8 条全过并已双处注册。**接入注意**：`crushJsonl` 的 `rawSha256` 基于 `JSON.stringify(rows)`（解析后的数组）计算，后续接进 `compact-return.mjs` 时 `expandFromRaw` 必须喂该字符串，不能直接传原始 JSONL 换行文本（否则 `RAW_HASH_MISMATCH`）。**NOT RUN**：真实大 JSON/JSONL 样本接入验证与调用点接线。
+- **落地状态（Observed，2026-12-21）**：库 `vendor/external-orchestrator/lib/json-crusher.mjs` 已实现并双处注册：`isAnomalyValue` 按 v2.1 修正（健康字符串/200/`true`/空数组/空对象不算异常；`false`/≥400/错误词表/非空数组算异常），`hasAnomaly`/`findAnomaly` 深度≤4 按键路径判断，`truncateUtf8` 按 UTF-8 字节安全截断，`crushJsonArray`（head 3 / tail 2 / maxAnomalies 10 / sample ≤500B / 单元素限长 / 总字节预算优先保 anomalies，超限依次砍 tail→head→anomalies，输出 `reversible:false`、`rawBytes`、`rawSha256`），`crushJsonl`（坏行计数），`expandFromRaw`（校验 rawSha256 一致后解析原文）；单测 `json-crusher.test.mjs` 8 条全过。**已接入 `compact-return.mjs`（未接 `executor.mjs`）**：仅在 `persistLog()` 完整原文原子落盘成功之后、且主字段自身超预算时触发；`[...]` 合法 JSON 数组 >7 项走 `crushJsonArray`，多行文本非空行中 ≥80% 可解析为 JSON 对象且有效行 >7 走 `crushJsonl`，其余普通文本/代码/Markdown 保持原折叠逻辑；`maxBytes = Math.max(1, Math.min(budget.maxChars, MAX_INLINE_UTF8_BYTES - wrapperOverhead))`，最终仍经 `fitPrimaryTextToJsonBudget()` 兜底整包 ≤8,800 B；返回元数据 `jsonCrushed = { format, totalItems, rawBytes, rawSha256, rawTextPath (= fullLogPath), rawSha256Basis, badLines? }`，主字段保持纯 JSON（可 `JSON.parse`），原文始终可由 `fullLogPath` 取回；`compact-return.test.mjs` 新增 3 条接入测试（大 JSON 数组保异常 + `fullLogPath`、大 JSONL 坏行容错 + hash 基准确认、普通文本不走 crusher），共 10 条全过。**接入注意**：`crushJsonl` 的 `rawSha256` 基于 `JSON.stringify(rows)`（解析后的数组）计算，恢复时从 `fullLogPath` 的 JSON 中取 `summary` 解析成 rows 再 `expandFromRaw(JSON.stringify(rows), crushed)`，不能直接传原始 JSONL 换行文本（否则 `RAW_HASH_MISMATCH`）。**NOT RUN**：生产级真实大 JSON/JSONL 样本验证。
 
 ---
 
@@ -903,9 +903,9 @@ npm run verify:release
    - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 / P1-5 未做（分别缺真实 transcript 样本与 5h 额度数据源）。
 3. **落地 P2 后**：
    - P2-1 先跑现有 `node --test core/memory-index.test.mjs` 基线；不新建重复模块；
-   - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；确认调用点后再接主流程；
+   - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；已确认调用点 = `compact-return.mjs`（见 P2-2 落地状态）；
    - P2-3/P2-4 先评审接口与数据结构，再写代码。
-   - **P2 落地状态（Observed，2026-12-21）**：P2-1 已审查并补 2 条回归测试（现有 `memory-index.mjs` 已具备全部核心能力且 `hit_count` 已递增，无需新建模块/替换 trigram；基线+新增共 9 条全过）；P2-2 `json-crusher.mjs` 库 + 8 条单测已落地（未接主流程）；P2-3 / P2-4 尚未开始（按路线图先做接口与数据结构评审）。
+   - **P2 落地状态（Observed，2026-12-21）**：P2-1 已审查并补 2 条回归测试（现有 `memory-index.mjs` 已具备全部核心能力且 `hit_count` 已递增，无需新建模块/替换 trigram；基线+新增共 9 条全过）；P2-2 `json-crusher.mjs` 库 + 8 条单测已落地，并接入 `compact-return.mjs`（新增 3 条接入测试，`compact-return.test.mjs` 共 10 条）；P2-3 / P2-4 尚未开始（按路线图先做接口与数据结构评审）。
 
 ### 6.3 对外渠道现状（Observed，截至 2026-12-21）
 
