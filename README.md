@@ -17,6 +17,7 @@
   <img src="https://img.shields.io/badge/MCP_Tools-26-8b5cf6?style=flat-square" alt="26 MCP Tools" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Dark & Light Theme" />
+  <a href="https://glama.ai/mcp/servers/ClearloveUzi7/hagemi-crew"><img src="https://glama.ai/mcp/servers/ClearloveUzi7/hagemi-crew/badges/score.svg" alt="hagemi-crew on Glama" /></a>
 </p>
 
 <p align="center">
