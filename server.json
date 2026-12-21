@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ClearloveUzi7/hagemi-crew",
+  "description": "Orchestrate multi-model workers, run skills market and multi-agent chatrooms for Google Antigravity.",
+  "repository": {
+    "url": "https://github.com/ClearloveUzi7/hagemi-crew",
+    "source": "github"
+  },
+  "version": "2.3.8",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "hagemi-crew",
+      "version": "2.3.8",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

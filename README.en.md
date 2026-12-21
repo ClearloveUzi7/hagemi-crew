@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Google Antigravity Plugin" />
-  <img src="https://img.shields.io/badge/MCP_Tools-25-8b5cf6?style=flat-square" alt="25 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP_Tools-26-8b5cf6?style=flat-square" alt="26 MCP Tools" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Dark & Light Theme" />
 </p>
@@ -45,7 +45,7 @@
 | **🎓 HaGemi & Rules** | **442 domain HaGemi specialists** (with A/B/C/F behavioral discipline scores) × **7 cross-functional squads**; one-click summon, standalone chat, session mounting, and `.agy/rules/rules.json` guardrail library |
 | **🛒 Skills Market** | Aggregates 3 sources (skills.sh / SkillForge / custom GitHub) × 4 ecosystems (Skills / MCP Servers / Workflows / Tools), `S/A/B` quality grading, layered card layout with **one-click copy repo URL**, detail modal with **homepage README and Releases/commit updates** (no built-in auto-translation; on-demand model translation button), model-selectable translation, local favorites, custom GitHub repo import, and one-click local install/uninstall |
 | **✨ Prompt Optimization** | Built-in Prompt Optimizer (dark/light + ZH/EN), Gemini/Antigravity presets, and a side-by-side A/B sandbox — send directly to Cockpit or save as a rule |
-| **🛡️ Safeguards & Replay** | Auto-resume, post-`/compact` resume, safe-tool auto-confirm (auto-reinstalls within 2s after CDP reload), Fake-green guard, budget circuit breaker, Trace causal replay, and 25 MCP tools |
+| **🛡️ Safeguards & Replay** | Auto-resume, post-`/compact` resume, safe-tool auto-confirm (auto-reinstalls within 2s after CDP reload), Fake-green guard, budget circuit breaker, Trace causal replay, and 26 MCP tools |
 
 ---
 
@@ -55,7 +55,7 @@
 - **Anti-Sycophancy Engine**: `debate` & `warroom` run **Blind Round 1 → Reveal → Auto Cross-Discussion**, preventing echo-chamber agreement; supports `[PASS]` convergence and per-member failover.
 - **True IM Feel**: Left/right bubbles with reserved `avatarUrl` slots, `Enter` instant optimistic send (incoming replies never interrupt typing), `@All` & `@` autocomplete popup, **mutual `@` follow-up relay**, **🔥 Auto-Chat ×3**, 3-tier reply length (`Short / Medium / Detailed`), **📎 file attachments**, room pinning, and unread red dots.
 - **Model-Independent Long-Term Memory**: L3 shared room facts, per-member private notebooks, cross-room persona memory (`persona-memory.json`), and L2 past episodes — **switching a member's underlying model never loses their memory**.
-- **Main-Session MCP Linkage**: `so_room_list`, `so_room_create`, `so_room_discuss`, and `so_room_summary` strictly enforce a **≤ 1,500-char compact summary** return contract so raw transcripts never bloat the primary context.
+- **Main-Session MCP Linkage**: 5 `so_room_*` tools — `so_room_list`, `so_room_create`, `so_room_discuss`, `so_room_summary`, and `so_room_say` — strictly enforce a **≤ 1,500-char compact summary** return contract so raw transcripts never bloat the primary context.
 
 ### 2. 🎛️ Four-Tier Collaboration Intensity (0–3)
 - `0 · Off` → `1 · Smart (default)` → `2 · Strong Collab` → `3 · Zero-Burn` — typically saving **50%–80%** of primary-model quota. (Legacy 6-tier configs auto-migrate: `always/dual → collab`, `invincible/zero-burn → supreme`.) The hook fixes two silent failures (missing injection and inverted external-model check) and hard-truncates worker returns in the backend (tier 2 ≤25 lines / tier 3 ≤20 lines, full logs saved under `run-logs/`).

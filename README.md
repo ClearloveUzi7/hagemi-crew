@@ -14,7 +14,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Google%20Antigravity-6366f1?style=flat-square" alt="Google Antigravity Plugin" />
-  <img src="https://img.shields.io/badge/MCP_Tools-25-8b5cf6?style=flat-square" alt="25 MCP Tools" />
+  <img src="https://img.shields.io/badge/MCP_Tools-26-8b5cf6?style=flat-square" alt="26 MCP Tools" />
   <img src="https://img.shields.io/badge/Language-中文%20%2F%20English-10b981?style=flat-square" alt="Bilingual" />
   <img src="https://img.shields.io/badge/Theme-Dark%20%26%20Light-f59e0b?style=flat-square" alt="Dark & Light Theme" />
 </p>
@@ -45,7 +45,7 @@
 | **🎓 哈基米与规则** | **442 位领域哈基米**（含行为纪律 A/B/C/F 测评评分）× **7 大跨职能哈基米大队**，支持一键召唤、独立多轮会话、挂载到当前会话，以及 `.agy/rules/rules.json` 避坑规则库 |
 | **🛒 Skills 市场** | 聚合三源（skills.sh / SkillForge / 自定义 GitHub）× 四生态（Skills / MCP Servers / Workflows / Tools）、`S/A/B` 质量评级筛选、卡片分层排版与**一键复制项目地址**、详情弹窗自动加载**主页 README 与 Releases/提交更新记录**（不内置自动翻译，可点按钮用所选模型按需翻译）、弹窗选指定模型精译、本地收藏、GitHub 自定义仓库导入与本地全局/项目一键扫描装卸 |
 | **✨ 提示词优化** | 内置同源 Prompt Optimizer（适配深浅双色与中英双语）+ Gemini / Antigravity 专属模板 + 双栏 A/B 对比试跑沙盒，一键流转执行控制台或存为规则 |
-| **🛡️ 保障与回放** | 断点续跑、`/compact` 压缩后续跑、安全工具自动确认（CDP 页面重载 2 秒自愈重注）、Fake-green 假绿守卫、预算硬熔断、全链路 Trace 因果回放与 25 项 MCP 能力直通台 |
+| **🛡️ 保障与回放** | 断点续跑、`/compact` 压缩后续跑、安全工具自动确认（CDP 页面重载 2 秒自愈重注）、Fake-green 假绿守卫、预算硬熔断、全链路 Trace 因果回放与 26 项 MCP 能力直通台 |
 
 ---
 
@@ -56,7 +56,7 @@
 - **真正像微信群一样自然**：左右分栏 IM 气泡 + 预留 `avatarUrl` 头像位、`Enter` 秒发（乐观上屏零卡顿，他人回复绝不打断你打字）、`@所有人` 与 `@` 实时自动补全、**哈基米互相 `@` 自动追麦**、**🔥 自己聊 3 轮**、**简短(微信风) / 适中 / 详尽**三档字数控制、**📎 发文件**、房间置顶与红点未读提醒。
 - **双层解耦 × 8,000 字长人设**：既可拉「442 位专业哈基米 × 独立人格」开项目评审会，也可直接进「🛋️ 深夜谈天说地」和 **🐱 Gemini 猫娘 / 😏 毒舌损友 / 🍵 深夜茶馆倾听者 / 🌌 脑洞发散派 / 📚 博学杂家** 谈天说地；支持自定义你自己的昵称与人设。
 - **模型无关的长期记忆**：房间 L3 共享记忆 + 角色个人小本本 + 跨房间角色全局记忆（`persona-memory.json`）+ L2 往期回顾，**换模型不丢记忆**，且随全插件备份一键迁移。
-- **主会话 MCP 省流联动**：主会话可直接调用 `so_room_list / so_room_create / so_room_discuss / so_room_summary`，严格执行防爆上下文协议（只返回 **≤ 1,500 字精炼纪要 + `roomId`**）。
+- **主会话 MCP 省流联动**：主会话可直接调用 `so_room_list / so_room_create / so_room_discuss / so_room_summary / so_room_say` 共 5 个 `so_room_*` 工具，严格执行防爆上下文协议（只返回 **≤ 1,500 字精炼纪要 + `roomId`**）。
 
 ### 2. 🎛️ 四档协作强度（0–3 档）
 在「模型与协作」顶部随时切换，实时联动 `PreInvocation` 自动派单策略（悬停可见中英双语档位说明）；旧 6 档配置自动归一化（`always/dual → collab`、`invincible/zero-burn → supreme`）。钩子已修复漏注入与内外模型判断写反两处静默失效，外派回传在后端硬截断（2 档 ≤25 行 / 3 档 ≤20 行，完整日志落盘 `run-logs/`）：
