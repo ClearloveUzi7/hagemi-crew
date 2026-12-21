@@ -739,6 +739,7 @@ export function removeWorkerWorktree(root, wtPath, branch, { force = false, dele
   - 仅对 `p + o + th > 0` 的行更新 `lastTs` 和判断 gap；
   - 跳过 `promptTokens <= 0` 的缓存率计算；
   - 输出增加 `sampleRows` 与 `warnings`（字段缺失提示）。
+- **落地状态（Observed，2026-12-21）**：`scripts/audit-quota.mjs` 已落地（只读本地文件，无网络/无子进程；显式传入路径或自动发现 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 最新文件；入口判断用 `pathToFileURL(path.resolve(process.argv[1])).href`；支持 `--json` / `--root`，成功退出码 0、缺失/不可读退出码 1）。**真实 schema 与假设不同（Observed）**：真实行用 `created_at`（ISO 字符串）、顶层 `input_tokens` / `cache_read_tokens` / `output_tokens`，`thinking` 是文本字符串；**没有** `usage.*` 与 `thinkingTokens`。实测 1988/2063 个 token 行 `cache_read_tokens > input_tokens`，故真实 schema 按 `input_tokens` = 未命中缓存输入、`promptTok = input + cache_read` 计算，`cacheHitRatePct = cachedTok / promptTok`（真实样本 95.7%）；原假设的 `timestamp + usage.promptTokens/cachedTokens/thinkingTokens/completionTokens` 仍兼容（promptTokens 视为已含 cached；`thinkingTokens >= 30000` 且 `thinking/(thinking+completion) >= 0.6` 才计 `thinkingBurnAlerts`，缺 thinkingTokens 时只告警 `THINKING_TOKENS_ABSENT` 不伪造 token）。`gapsOver60s` 只统计带 token 行之间的时间差（跳过 tool 输出/纯文本行），`promptTokens <= 0` 跳过缓存率且除零保护；输出含 `rowsTotal/malformedRows/tokenRows/promptTok/cachedTok/uncachedTok/outputTok/thinkingTok/cacheHitRatePct/gapsOver60s/maxGapSec/thinkingBurnAlerts/thinkingTextRows/thinkingChars/firstAt/lastAt/spanHours/tokenRowsByType/topModels/schema/sampleRows/warnings`。真实样本实测（Observed，2026-12-21，本机 `transcript.jsonl` 30561 行 / 54.2 MB）：tokenRows=2063、promptTok=456,898,860、cachedTok=437,101,705、uncachedTok=19,797,155、outputTok=1,686,482、cacheHitRatePct=95.7、gapsOver60s=305、maxGapSec=67412、spanHours=104.97、thinkingTextRows=848、thinkingChars=338467、thinkingTok=0、thinkingBurnAlerts=0、warnings=`THINKING_TOKENS_ABSENT`、退出码 0（日志 `scratch/audit-quota-real-summary.log`）。新增 `scripts/audit-quota.test.mjs` 4 条（真实 schema、假设 usage+thinking burn+除零保护、CLI `--json`/人类摘要、自动发现与缺失文件退出码 1），双处注册后共 38 个测试文件；定向 4/4 `TEST_EXIT=0`（`scratch/test-audit-quota-directed.log`）。门禁实测（Observed，2026-12-21）：`node core/assemble.mjs` `ASSEMBLE_EXIT=0`、`check-plugin-sync` `SYNC_EXIT=0`、`check-prefix-budget` `PREFIX_EXIT=0`（`toolCount=26`、`totalTokens=6803`、`canonical=true`，MCP schema 未改）、`npm run verify:release` `VERIFY_EXIT=0`（327/327 单测、10/10 E2E、`ALL VERIFY GATES PASSED.`，日志 `scratch/verify-release-p1-4.log`）。
 
 ---
 
@@ -891,7 +892,7 @@ export function crushJsonl(text, opts = {}) {
 
 ### 6.1 每阶段通用门禁（Observed）
 
-- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 37 个文件，硬编码）。
+- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 38 个文件，硬编码）。
 - 发布前命令：
 
 ```powershell
@@ -912,9 +913,9 @@ npm run verify:release
    - 运行 6.1 的门禁命令。
 2. **落地 P1 后**：
    - `node scripts/check-prefix-budget.mjs` 输出真实工具数（应为 26）与估算 token（先记录 baseline，超 4,000 时不得假绿）；**Observed 2026-12-21**：`toolCount=26`、`schemaTokens=5504`、`ruleTokens=1299`、`totalTokens=6803`、`canonical=true`，门禁上限取 `max(4000, 6803)=6803`（较上一版 6748 增加 55 tokens，来自 `worker_execute` 新增的 `dependsOn` schema 字段；更早 6632→6748 为 `useWorktree` schema 字段）。P2-4c 仅改卡片/测试/路线图，未改 MCP schema，实测仍为 6803 tokens；P2-3 转换器+插件池（含第二阶段 REST/控制台入口）同样未改 MCP schema，prefix 仍 6803 tokens。
-   - 在真实会话后跑 `node scripts/audit-quota.mjs <transcript.jsonl>`，对比优化前后的 `cacheHitRatePct` 与 `gapsOver60s`（需先提供真实样本）；
+   - 在真实会话后跑 `node scripts/audit-quota.mjs <transcript.jsonl>`，对比优化前后的 `cacheHitRatePct` 与 `gapsOver60s`；**Observed 2026-12-21**：真实样本 30561 行，`cacheHitRatePct=95.7`、`gapsOver60s=305`、`maxGapSec=67412`，详见 §P1-4 落地状态。
    - 用 2 个并发 worktree 任务验证互不踩文件、dirty 保护、patch 可应用、失败可清理（worktree 根在 E 盘）。
-   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 / P1-5 未做（分别缺真实 transcript 样本与 5h 额度数据源）。
+   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 已落地（`scripts/audit-quota.mjs` + 4 条测试；真实 schema 为 `created_at` + 顶层 `input_tokens/cache_read_tokens/output_tokens`，无 `thinkingTokens`，实测 `cacheHitRatePct=95.7`、`gapsOver60s=305`，详见 §P1-4 落地状态）；P1-5 未做（缺 5h 额度数据源）。
 3. **落地 P2 后**：
    - P2-1 先跑现有 `node --test core/memory-index.test.mjs` 基线；不新建重复模块；
    - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；已确认调用点 = `compact-return.mjs`（见 P2-2 落地状态）；
@@ -944,7 +945,7 @@ npm run verify:release
 | Stop payload | `durationMs`/`terminationReason`/`fullyIdle`/`conversationId` 是否存在 | 打印一次 Stop payload |
 | PostToolUse | 事件是否支持、payload 字段（`ok`/`error`/`toolResponse`） | hooks.json 加探针后跑一次 edit_file |
 | 8,800 B 阈值 | 宿主 10 KB 阈值统计的是主字段还是含 JSON 包装 | 用不同长度的回包实测 |
-| transcript | 本机 `transcript.jsonl` 路径与 usage 字段（含 `thinkingTokens`） | 采样一份真实文件 |
+| transcript | 本机 `transcript.jsonl` 路径与 usage 字段（含 `thinkingTokens`） | **已采样（Observed 2026-12-21）**：`~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl`；字段为 `step_index/source/type/status/created_at(ISO)/model/content/tool_calls/thinking(string)/input_tokens/cache_read_tokens/output_tokens/...`，无 `usage.*`、无 `thinkingTokens`（详见 §P1-4 落地状态） |
 | Lazy 工具 | 宿主是否支持 `notifications/tools/list_changed` | MCP 协议探针 / 查宿主文档 |
 | 5h 额度 | 本地缓存/状态文件路径 | 查宿主数据目录或 CLI 文档 |
 | 品牌名 | 已裁决（2026-12-21）：统一“哈基米工程队”；仓库 tracked 文件与本地 `AGENTS.md` 均已同步 | 无需再确认（Observed：`git grep` 无“哈基米工作队”） |
