@@ -28,6 +28,16 @@ import {
   removeWorkerWorktree,
   mapPathToWorktree
 } from "./worktree-sandbox.mjs";
+import {
+  EVIDENCE_LOG_SCHEMA,
+  EVIDENCE_LOG_MAX_BYTES,
+  MAX_EVIDENCE_PER_RUN,
+  buildEvidenceId,
+  evidenceDir,
+  normalizeEvidenceEntry,
+  summarizeEvidence,
+  writeSyntheticEvidenceLog
+} from "./evidence.mjs";
 
 function comparablePathKey(p) {
   const resolved = path.resolve(String(p ?? ""));
@@ -894,6 +904,21 @@ export async function executeWorkerTask(store, opts = {}) {
     verifyCommand: originalVerifyCommand ?? verifyCommand
   });
 
+  const evidence = [];
+  let evidenceSeq = 0;
+  let evidenceTruncated = false;
+  const evidenceSummaryNow = () => summarizeEvidence(evidence, { truncated: evidenceTruncated });
+  const pushEvidence = (ev) => {
+    evidence.push(ev);
+    if (evidence.length > MAX_EVIDENCE_PER_RUN) {
+      const dropIdx = evidence.findIndex((item) => item && item.ok !== true);
+      if (dropIdx >= 0) {
+        evidence.splice(dropIdx, 1);
+        evidenceTruncated = true;
+      }
+    }
+  };
+
   const worktreePatchDir = worktree ? path.join(store.dataDir, "worktree-patches") : "";
   let worktreeSummary = null;
   let worktreeFinalized = false;
@@ -1130,6 +1155,8 @@ export async function executeWorkerTask(store, opts = {}) {
       snapshotAvailable: finalizeAndPersistSession(),
       summary: "用户手动终止任务",
       trace,
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       finishedAt,
       ...(wtInfo ? { worktree: wtInfo } : {})
     };
@@ -1169,6 +1196,8 @@ export async function executeWorkerTask(store, opts = {}) {
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
       ...(wtInfo ? { worktree: wtInfo } : {}),
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       verifyResult,
       trace,
       summary,
@@ -1217,6 +1246,8 @@ export async function executeWorkerTask(store, opts = {}) {
       snapshotAvailable,
       ...(wtInfo ? { worktree: wtInfo } : {}),
       ...(verifyResult ? { verifyResult } : {}),
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       summary,
       trace
     };
@@ -1339,26 +1370,108 @@ export async function executeWorkerTask(store, opts = {}) {
             maxSteps,
             currentAction: `执行后自检：${verifyCommand.slice(0, 60)}`
           });
+          const evRound = verifyRoundsUsed + 1;
+          const evSeq = ++evidenceSeq;
+          const evLogPath = path.join(evidenceDir(store.dataDir, run.id), `r${evRound}-${evSeq}.log`);
+          const evHeader = {
+            schema: EVIDENCE_LOG_SCHEMA,
+            runId: run.id,
+            kind: "verify",
+            round: evRound,
+            command: redactSecrets(verifyCommand)
+          };
+          const evStartedAt = Date.now();
           let vRes;
           try {
-            vRes = await execRunCommand(workerCwd, { command: verifyCommand }, workerCfg.commandTimeoutMs || 60000);
+            vRes = await execRunCommand(workerCwd, { command: verifyCommand }, workerCfg.commandTimeoutMs || 60000, {
+              evidenceLog: { filePath: evLogPath, header: evHeader }
+            });
           } catch (vErr) {
             vRes = { exitCode: -1, timedOut: false, stdout: "", stderr: vErr?.message || String(vErr) };
           }
-          if (isAborted()) return finishAborted();
+          const evFinishedAt = Date.now();
           const vOk = vRes.exitCode === 0 && !vRes.timedOut;
           vRes = { ...vRes, stdout: redactSecrets(String(vRes.stdout || "")), stderr: redactSecrets(String(vRes.stderr || "")) };
+
+          let evLogInfo = null;
+          if (typeof vRes.evidenceOutputSha256 === "string" && vRes.evidenceOutputSha256) {
+            evLogInfo = {
+              path: vRes.evidenceLogPath || evLogPath,
+              bytes: Number(vRes.evidenceLogBytes) || 0,
+              truncated: Boolean(vRes.evidenceLogTruncated),
+              sha256: vRes.evidenceOutputSha256
+            };
+          } else {
+            try {
+              evLogInfo = writeSyntheticEvidenceLog({
+                filePath: evLogPath,
+                header: evHeader,
+                stdout: vRes.stdout,
+                stderr: vRes.stderr || vRes.evidenceLogError || "",
+                maxBytes: EVIDENCE_LOG_MAX_BYTES
+              });
+            } catch {
+              evLogInfo = null;
+            }
+          }
+
+          let evError = evLogInfo && evLogInfo.sha256 ? "" : "EVIDENCE_LOG_FAILED";
+          let ev = null;
+          if (evLogInfo && evLogInfo.sha256) {
+            ev = normalizeEvidenceEntry({
+              id: buildEvidenceId(evRound, evLogInfo.sha256),
+              kind: "verify",
+              round: evRound,
+              command: redactSecrets(verifyCommand),
+              ...(originalVerifyCommand && originalVerifyCommand !== verifyCommand
+                ? { originalCommand: redactSecrets(originalVerifyCommand) }
+                : {}),
+              cwd: workerCwd,
+              exitCode: vRes.exitCode,
+              timedOut: Boolean(vRes.timedOut),
+              ok: vOk,
+              startedAt: evStartedAt,
+              finishedAt: evFinishedAt,
+              durationMs: Math.max(0, evFinishedAt - evStartedAt),
+              logPath: evLogInfo.path,
+              logBytes: evLogInfo.bytes,
+              logTruncated: Boolean(evLogInfo.truncated),
+              outputSha256: evLogInfo.sha256,
+              redacted: true,
+              verifiedAt: evFinishedAt
+            });
+          }
+
+          if (ev) {
+            pushEvidence(ev);
+            try {
+              const updated = store.updateRun(run.id, {
+                evidence: evidence.slice(),
+                evidenceSummary: evidenceSummaryNow()
+              });
+              if (!updated) throw new Error("run record missing");
+            } catch {
+              const idx = evidence.indexOf(ev);
+              if (idx >= 0) evidence.splice(idx, 1);
+              ev = null;
+              evError = "EVIDENCE_PERSIST_FAILED";
+            }
+          }
+
           verifyResult = {
             ok: vOk,
             command: verifyCommand,
             ...(verifySource === "project" ? { source: "project" } : {}),
-            rounds: verifyRoundsUsed + 1,
+            rounds: evRound,
             exitCode: vRes.exitCode,
             timedOut: Boolean(vRes.timedOut),
             // 头尾截断：失败断言通常在日志末尾
             stdout: truncateHeadTail(vRes.stdout, 2000, 0.3),
-            stderr: truncateHeadTail(vRes.stderr, 2000, 0.3)
+            stderr: truncateHeadTail(vRes.stderr, 2000, 0.3),
+            ...(ev ? { evidenceId: ev.id, logPath: ev.logPath, outputSha256: ev.outputSha256 } : {}),
+            ...(evError ? { evidenceError: evError } : {})
           };
+          if (isAborted()) return finishAborted();
           progress.pushStep({
             step,
             action: vOk ? "执行后自检通过" : `执行后自检失败 (exit=${vRes.exitCode})`,
@@ -1373,7 +1486,7 @@ export async function executeWorkerTask(store, opts = {}) {
             thoughtPreview: `[Verify Gate] ${verifyCommand}`,
             tools: [{
               tool: "verify_gate",
-              args: { command: verifyCommand, round: verifyRoundsUsed + 1 },
+              args: { command: verifyCommand, round: evRound },
               ok: vOk,
               preview: summarizeToolResult(vRes.stderr || vRes.stdout || `exitCode=${vRes.exitCode}`)
             }]
@@ -1426,6 +1539,8 @@ export async function executeWorkerTask(store, opts = {}) {
           snapshotAvailable,
           ...(wtInfo ? { worktree: wtInfo } : {}),
           verifyResult,
+          evidence: evidence.slice(),
+          evidenceSummary: evidenceSummaryNow(),
           overDelegatedHint,
           driftedFiles,
           trace,
@@ -1477,6 +1592,8 @@ export async function executeWorkerTask(store, opts = {}) {
           blockedWrites: tracker.blockedWrites,
           snapshotAvailable,
           ...(verifyResult ? { verifyResult } : {}),
+          evidence: evidence.slice(),
+          evidenceSummary: evidenceSummaryNow(),
           ...(overDelegatedHint ? { overDelegatedHint } : {}),
           ...(projectConfig ? { projectConfig: projectConfig.error ? { path: projectConfig.path, error: projectConfig.error } : projectConfig.path } : {}),
           ...(completedReviewVerdict ? { reviewVerdict: completedReviewVerdict } : {}),
@@ -1710,6 +1827,8 @@ export async function executeWorkerTask(store, opts = {}) {
       snapshotAvailable,
       ...(wtInfo ? { worktree: wtInfo } : {}),
       verifyResult,
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       stopReason,
       trace,
       summary,
@@ -1765,6 +1884,8 @@ export async function executeWorkerTask(store, opts = {}) {
       snapshotAvailable,
       ...(wtInfo ? { worktree: wtInfo } : {}),
       ...(verifyResult ? { verifyResult } : {}),
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       summary,
       trace
     };
@@ -1788,6 +1909,8 @@ export async function executeWorkerTask(store, opts = {}) {
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
       ...(wtInfo ? { worktree: wtInfo } : {}),
+      evidence: evidence.slice(),
+      evidenceSummary: evidenceSummaryNow(),
       trace,
       error: errMsg,
       finishedAt

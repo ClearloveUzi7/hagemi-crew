@@ -295,3 +295,50 @@ test("applyCompactReturn keeps plain text, Markdown, and code on the existing fo
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("applyCompactReturn preserves evidence, evidenceSummary, and dependency fields", () => {
+  const dir = makeTmpDir();
+  try {
+    const evidence = [
+      {
+        id: "ev_1_abcd1234",
+        kind: "verify",
+        round: 1,
+        command: "npm test",
+        cwd: "E:/AGY-Office/AGY-Tools",
+        exitCode: 0,
+        timedOut: false,
+        ok: true,
+        startedAt: 1766300100000,
+        finishedAt: 1766300104500,
+        durationMs: 4500,
+        logPath: "E:/tmp/data/run-logs/evidence/run-ev-1/r1-1.log",
+        logBytes: 18432,
+        logTruncated: false,
+        outputSha256: "a".repeat(64),
+        redacted: true,
+        verifiedAt: 1766300104500,
+      },
+    ];
+    const evidenceSummary = { total: 1, passed: 1, failed: 0, ok: true, verifiedAt: 1766300104500 };
+    const res = {
+      runId: "run-evidence-compact-1",
+      status: "completed",
+      summary: "汉".repeat(6000),
+      evidence,
+      evidenceSummary,
+      dependsOn: ["run_prev_1"],
+      blockedBy: [],
+    };
+    const out = applyCompactReturn(res, collabStore(dir));
+
+    assert.equal(out.compactedByTier, "collab");
+    assert.deepEqual(out.evidence, evidence);
+    assert.deepEqual(out.evidenceSummary, evidenceSummary);
+    assert.deepEqual(out.dependsOn, ["run_prev_1"]);
+    assert.deepEqual(out.blockedBy, []);
+    assert.ok(Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

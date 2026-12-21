@@ -6,6 +6,7 @@ import { writeJsonAtomic, readJsonSafe, withFileLock } from "./fs-atomic.mjs";
 import { normalizeStabilityTier, normalizeComplianceTag } from "./response-guard.mjs";
 import { normalizeReasoningEffort, normalizeModelReasoningEffortMap } from "./reasoning-effort.mjs";
 import { normalizeReinforceMode } from "./reinforce-mode.mjs";
+import { emptyEvidenceSummary } from "./evidence.mjs";
 
 export const PROVIDER_PRESETS = [
   {
@@ -1614,6 +1615,8 @@ export class OrchestratorStore {
       modifiedCount: item.modifiedCount || 0,
       createdCount: item.createdCount || 0,
       stepsCount: 0,
+      evidenceCount: typeof item.evidenceCount === "number" ? item.evidenceCount : 0,
+      evidenceOk: item.evidenceOk === true || item.evidenceOk === false ? item.evidenceOk : null,
       source: "history"
     }));
 
@@ -1656,6 +1659,8 @@ export class OrchestratorStore {
         ...active,
         modifiedCount: active.modifiedFiles.length,
         createdCount: active.createdFiles.length,
+        evidence: [],
+        evidenceSummary: emptyEvidenceSummary(),
         source: "active"
       };
     }
@@ -1701,6 +1706,10 @@ export class OrchestratorStore {
       usage: full.usage || null,
       modifiedCount: (base.modifiedFiles.length > 0 ? base.modifiedFiles : (full.modifiedFiles || [])).length,
       createdCount: (base.createdFiles.length > 0 ? base.createdFiles : (full.createdFiles || [])).length,
+      evidence: Array.isArray(full.evidence) ? full.evidence : [],
+      evidenceSummary: full.evidenceSummary && typeof full.evidenceSummary === "object"
+        ? full.evidenceSummary
+        : emptyEvidenceSummary(),
       source: active ? "active" : "history"
     };
   }
@@ -1734,6 +1743,8 @@ export class OrchestratorStore {
       allowedPaths: Array.isArray(meta.allowedPaths) ? meta.allowedPaths : [],
       verifyCommand: meta.verifyCommand || "",
       verifyResult: null,
+      evidence: [],
+      evidenceSummary: emptyEvidenceSummary(),
       snapshotAvailable: false,
       rolledBackAt: null,
       overDelegatedHint: null,
@@ -1796,6 +1807,10 @@ export class OrchestratorStore {
         snapshotAvailable: Boolean(run.snapshotAvailable),
         rolledBackAt: run.rolledBackAt || null,
         verifyOk: run.verifyResult ? Boolean(run.verifyResult.ok) : null,
+        evidenceCount: Array.isArray(run.evidence) ? run.evidence.length : 0,
+        evidenceOk: run.evidenceSummary && typeof run.evidenceSummary === "object"
+          ? (run.evidenceSummary.ok === true ? true : run.evidenceSummary.ok === false ? false : null)
+          : null,
         overDelegated: Boolean(run.overDelegatedHint),
         startedAt: run.startedAt,
         finishedAt: run.finishedAt,
@@ -1834,7 +1849,11 @@ export class OrchestratorStore {
     const wantArchived = Boolean(options?.archived ?? options?.archivedOnly);
     const filtered = index.filter((item) => item && Boolean(item.archived) === wantArchived);
     const n = Math.max(1, Math.min(200, Number(limit) || 30));
-    return filtered.slice(0, n);
+    return filtered.slice(0, n).map((item) => ({
+      ...item,
+      evidenceCount: typeof item.evidenceCount === "number" ? item.evidenceCount : 0,
+      evidenceOk: item.evidenceOk === true || item.evidenceOk === false ? item.evidenceOk : null
+    }));
   }
 
   archiveRuns(ids = []) {
@@ -1934,7 +1953,13 @@ export class OrchestratorStore {
 
   getRun(runId) {
     if (!runId || /[\\/]/.test(runId)) return null;
-    return readJsonSafe(path.join(this.runsDir, `${runId}.json`), null);
+    const run = readJsonSafe(path.join(this.runsDir, `${runId}.json`), null);
+    if (!run || typeof run !== "object") return null;
+    if (!Array.isArray(run.evidence)) run.evidence = [];
+    if (!run.evidenceSummary || typeof run.evidenceSummary !== "object") {
+      run.evidenceSummary = emptyEvidenceSummary();
+    }
+    return run;
   }
 
   clearRuns() {

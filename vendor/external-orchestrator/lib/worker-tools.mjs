@@ -12,6 +12,7 @@ import {
   diffDirSnapshots
 } from "./guard-snapshot.mjs";
 import { isSensitiveFilePath, isEnvStyleFile, redactEnvContent } from "./redact.mjs";
+import { createEvidenceLogWriter } from "./evidence.mjs";
 
 export const MAX_CAPTURE_BYTES = 256 * 1024;
 
@@ -645,6 +646,27 @@ export async function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = nu
   // 非 Git 仓库：降级为 mtime/size 目录快照审计
   const beforeDir = needAudit && !beforeGit ? await getDirMtimeSnapshotAsync(cwd) : null;
   const captureLimit = Math.max(16 * 1024, Number(auditOpts?.maxCaptureBytes) || MAX_CAPTURE_BYTES);
+  let evidenceWriter = null;
+  let evidenceLogError = "";
+  if (auditOpts?.evidenceLog?.filePath) {
+    try {
+      evidenceWriter = createEvidenceLogWriter({
+        filePath: auditOpts.evidenceLog.filePath,
+        header: auditOpts.evidenceLog.header ?? null,
+        maxBytes: auditOpts.evidenceLog.maxBytes
+      });
+    } catch (err) {
+      evidenceLogError = err?.message || String(err);
+    }
+  }
+  const pushEvidence = (stream, chunk) => {
+    if (!evidenceWriter || evidenceLogError) return;
+    try {
+      evidenceWriter.push(stream, chunk);
+    } catch (err) {
+      evidenceLogError = err?.message || String(err);
+    }
+  };
 
   return new Promise((resolve) => {
     const isWin = process.platform === "win32";
@@ -681,6 +703,23 @@ export async function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = nu
           stderr: truncateHeadTail(errCap.text(), 12000, 0.3),
           ...(outputTruncated ? { outputTruncated: true, outputBytes: outCap.totalBytes + errCap.totalBytes } : {})
         };
+      let evidenceInfo = null;
+      if (evidenceWriter) {
+        try {
+          if (spawnError) evidenceWriter.push("stderr", spawnError);
+          evidenceInfo = evidenceWriter.finish();
+        } catch (err) {
+          evidenceLogError = err?.message || String(err);
+        }
+        evidenceWriter = null;
+      }
+      if (evidenceInfo && !evidenceLogError) {
+        result.evidenceLogPath = evidenceInfo.path;
+        result.evidenceLogBytes = evidenceInfo.bytes;
+        result.evidenceLogTruncated = Boolean(evidenceInfo.truncated);
+        result.evidenceOutputSha256 = evidenceInfo.sha256;
+      }
+      if (evidenceLogError) result.evidenceLogError = evidenceLogError;
       if (needAudit) {
         let changed = null;
         if (beforeGit) {
@@ -731,8 +770,14 @@ export async function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = nu
       }, 5000);
     }, timeoutMs);
 
-    child.stdout.on("data", (chunk) => outCap.push(chunk));
-    child.stderr.on("data", (chunk) => errCap.push(chunk));
+    child.stdout.on("data", (chunk) => {
+      outCap.push(chunk);
+      pushEvidence("stdout", chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      errCap.push(chunk);
+      pushEvidence("stderr", chunk);
+    });
     child.on("close", (code) => { void finish(code); });
     child.on("error", (err) => { void finish(-1, err?.message || String(err)); });
   });

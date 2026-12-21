@@ -1,4 +1,5 @@
 import { readJsonSafe, writeJsonAtomic, withFileLock } from "./fs-atomic.mjs";
+import { toCompactEvidence } from "./evidence.mjs";
 
 const MAX_PENDING = 32;
 const MAX_PENDING_AGE = 30 * 60 * 1000;
@@ -109,6 +110,8 @@ function projectCompletedResult(runId, kind, payload, { includeTrace = false } =
     ...(src.resumableTtlSec ? { resumableTtlSec: src.resumableTtlSec } : {}),
     ...(src.resumedFrom ? { resumedFrom: src.resumedFrom } : {}),
     ...(src.verifyResult ? { verifyResult: src.verifyResult } : {}),
+    ...(src.evidenceSummary ? { evidenceSummary: src.evidenceSummary } : {}),
+    ...(Array.isArray(src.evidence) ? { evidence: src.evidence.map(toCompactEvidence).filter(Boolean) } : {}),
     ...(src.overDelegatedHint ? { overDelegatedHint: src.overDelegatedHint } : {}),
     ...(src.reviewVerdict ? { reviewVerdict: src.reviewVerdict } : {}),
     ...(src.budget ? { budget: src.budget } : {}),

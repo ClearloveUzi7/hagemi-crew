@@ -291,6 +291,17 @@ test("worktree integration A: background execute with useWorktree applies patch,
     assert.equal(run.cwd, repo);
     assert.equal(run.verifyCommand, verifyCommand);
 
+    // P2-4a 证据链：worker_wait 投影精简证据，完整 run 保留 originalCommand（主仓原命令）
+    assert.equal(res.evidenceSummary.ok, true);
+    assert.equal(res.evidence.length, 1);
+    assert.equal(res.evidence[0].ok, true);
+    assert.equal(res.evidence[0].command, res.verifyResult.command);
+    assert.equal(res.evidence[0].cwd, undefined);
+    assert.equal(run.evidence.length, 1);
+    assert.equal(run.evidence[0].originalCommand, verifyCommand);
+    assert.equal(run.evidence[0].command, res.verifyResult.command);
+    assert.equal(fs.existsSync(run.evidence[0].logPath), true, "evidence log lives under dataDir and survives worktree cleanup");
+
     // system prompt / 任务文本中的主仓路径均已改写为 worktree 路径
     const cap = state.captures.get("wt-a");
     assert.ok(cap && cap.systems.length >= 2);

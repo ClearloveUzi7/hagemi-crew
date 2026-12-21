@@ -856,7 +856,7 @@ export function crushJsonl(text, opts = {}) {
   - 现状（Observed）：`core/routes/skills.mjs` 已有 `.agy/skills/<slug>/SKILL.md`、`~/.gemini/antigravity/skills`、`session-inject`（`bus.addRule`）与 uninstall/installed；`core/assemble.mjs` 的 copyList 不含 `skills/`，`plugin/` 无 skills 目录；全仓检索无任何转换器 / 项目池 / junction 挂载实现；`/api/skills/uninstall` 目前 `rmSync(recursive)` 对 junction 是否跟随需实测。
   - 建议 v1：新增 `core/skill-convert.mjs`（cursor `.mdc` / claude `SKILL.md` / codex `AGENTS.md`/规则 → Antigravity `SKILL.md`，纯文本、无 `child_process`，frontmatter 只输出 `name`+`description` 且 `name===slug`）与 `core/skill-pool.mjs`（`<STITUO_DATA_DIR>/skill-pool/` 下的 `index.json` / `skills/<slug>/SKILL.md` / `mounts.json` / `backups/`；per-skill junction 挂到 `<project>/.agy/skills/<slug>`，写 `.git/info/exclude` 精确行，先写 pending journal 再挂载、失败回滚；卸载只 `unlink` 并精确删 exclude 行）。
   - 兼容与待裁决：`/api/skills/installed` 已接受 symlink 项（Windows junction 需实测）；`/api/skills/uninstall` 建议对池挂载 junction 返回 409 `SKILL_IS_POOL_MOUNT` 或委托 `pool.unmount`；`agy plugin validate --strict` 对 plugin 内 `skills/` 布局与 frontmatter 允许键待真实探针；v1 仅本地输入、不做远端抓取。
-  - 测试计划：新增 `core/skill-convert.test.mjs`、`core/skill-pool.test.mjs`（双处注册，31→33 个文件，含 Windows 真 junction 挂载/卸载/冲突/回滚/`git status` 干净断言）。
+  - 测试计划：新增 `core/skill-convert.test.mjs`、`core/skill-pool.test.mjs`（双处注册，32→34 个文件，含 Windows 真 junction 挂载/卸载/冲突/回滚/`git status` 干净断言）。
 
 ### P2-4：`AgentGraph` 风格任务依赖与证据链卡片
 
@@ -870,6 +870,7 @@ export function crushJsonl(text, opts = {}) {
   - 建议拆分：**P2-4a 证据链**（新 `lib/evidence.mjs` + `execRunCommand` 可选流式脱敏日志落盘 + executor verify gate 写 `evidence[]`/`evidenceSummary`/`verifyResult.evidenceId` + store/index 字段 + `worker_wait/history/progress_api` 透出）；**P2-4b 依赖门禁**（新 `lib/run-deps.mjs`，`worker_execute` 加 `dependsOn`，派发时校验 `DEPENDENCY_INVALID/SELF/CYCLE/NOT_FOUND/PENDING/FAILED/VERIFY_FAILED`，v1 不做自动排队）；**P2-4c 卡片**（`progress-ui.mjs` 加依赖/证据行与 `blocked` 样式）。
   - 关键设计：证据日志路径 `<dataDir>/run-logs/evidence/<runId>/r<round>-<seq>.log`，`outputSha256 = sha256(落盘字节)`，`ok` 由 `exitCode===0 && !timedOut` 重算（防伪造/防改日志）；旧 run 缺省归一为 `[]`；不新增 MCP 工具（避免 prefix 膨胀），新增 `dependsOn` 字段后按实测重算 prefix baseline。
   - 测试计划：新增 `test/evidence-chain.test.mjs`、`test/run-dependencies.test.mjs`（双处注册，31→33 个文件）；`compact-return` 补 evidence 保留断言。
+  - **P2-4a 落地状态（Observed，2026-12-21）**：证据链已落地。新增 `lib/evidence.mjs`（路径边界/防伪造校验/汇总/白名单归一化/流式脱敏日志写入器）；`execRunCommand` 支持可选 `auditOpts.evidenceLog`（按行脱敏、增量 sha256、8 MiB 截断标记，返回 `evidenceLogPath/evidenceLogBytes/evidenceLogTruncated/evidenceOutputSha256`，不传时行为不变）；`executor.mjs` verify gate 逐轮落盘 `<dataDir>/run-logs/evidence/<runId>/r<round>-<seq>.log` 并把 `evidence[]`/`evidenceSummary`/`verifyResult.evidenceId|logPath|outputSha256` 写入 run JSON（每轮立即持久化；落盘/写库失败不造伪证据，记 `evidenceError`）；`store.mjs` `createRun` 默认字段、旧 run 归一化、索引 `evidenceCount`/`evidenceOk`、`progress_api detail` 透出全量证据；`worker_wait` 投影精简证据（`id/ok/exitCode/command/outputSha256/logPath`）+ `evidenceSummary`；`compact-return` 保留这些字段。测试：新增 `test/evidence-chain.test.mjs` 8 条（成功/失败/超时/长输出/篡改/脱敏/无 verifyCommand/worker_wait 投影与 compact-return）+ `compact-return.test.mjs` 1 条 + `worktree-integration.test.mjs` 证据断言；双处注册后共 32 个测试文件。实测（Observed）：定向 26/26 通过（`evidence-chain` 8 + `compact-return` 11 + `worktree-integration` 5）；`npm run verify:release` 全绿（289/289 单测、9/9 E2E、`VERIFY_EXIT=0`）；`check-prefix-budget` 仍为 26 工具 / 6748 tokens（未改 MCP schema，baseline 不变）。P2-4b 依赖门禁与 P2-4c 卡片未做。
 
 ---
 
@@ -887,7 +888,7 @@ export function crushJsonl(text, opts = {}) {
 
 ### 6.1 每阶段通用门禁（Observed）
 
-- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 31 个文件，硬编码）。
+- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 32 个文件，硬编码）。
 - 发布前命令：
 
 ```powershell
@@ -915,7 +916,7 @@ npm run verify:release
    - P2-1 先跑现有 `node --test core/memory-index.test.mjs` 基线；不新建重复模块；
    - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；已确认调用点 = `compact-return.mjs`（见 P2-2 落地状态）；
    - P2-3/P2-4 先评审接口与数据结构，再写代码。
-   - **P2 落地状态（Observed，2026-12-21）**：P2-1 已审查并补 2 条回归测试（现有 `memory-index.mjs` 已具备全部核心能力且 `hit_count` 已递增，无需新建模块/替换 trigram；基线+新增共 9 条全过）；P2-2 `json-crusher.mjs` 库 + 8 条单测已落地，并接入 `compact-return.mjs`（新增 3 条接入测试，`compact-return.test.mjs` 共 10 条）；P2-3 / P2-4 尚无业务代码，已完成接口与数据结构评审（2026-12-21，详见 `docs/p2-3-p2-4-interface-review-2026-12-21.md`，待按 P2-4a→P2-4b→P2-4c、P2-3 转换器→池→路由兼容的顺序落地）。
+   - **P2 落地状态（Observed，2026-12-21）**：P2-1 已审查并补 2 条回归测试（现有 `memory-index.mjs` 已具备全部核心能力且 `hit_count` 已递增，无需新建模块/替换 trigram；基线+新增共 9 条全过）；P2-2 `json-crusher.mjs` 库 + 8 条单测已落地，并接入 `compact-return.mjs`（新增 3 条接入测试，`compact-return.test.mjs` 共 10 条）；P2-3 / P2-4 尚无业务代码，已完成接口与数据结构评审（2026-12-21，详见 `docs/p2-3-p2-4-interface-review-2026-12-21.md`，待按 P2-4a→P2-4b→P2-4c、P2-3 转换器→池→路由兼容的顺序落地）；**P2-4a 证据链已完成**（`lib/evidence.mjs` + `execRunCommand` 流式日志 + executor verify gate 证据写入 + store/index/worker_wait 透出；新增 8 条 `evidence-chain` 测试、1 条 `compact-return` 断言、`worktree-integration` 证据断言；详见 P2-4 节）；P2-4b 依赖门禁 / P2-4c 卡片 / P2-3 未做。
 
 ### 6.3 对外渠道现状（Observed，截至 2026-12-21）
 
