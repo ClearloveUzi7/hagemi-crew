@@ -490,14 +490,35 @@ function recordBlockedWrite(tracker, tool, label, allowedPaths, reason, kind = "
   };
 }
 
+function matchesScopePatterns(targetPath, patterns, cwd) {
+  const normPatterns = normalizeAllowedPaths(patterns);
+  if (normPatterns.length === 0) return true;
+  const raw = String(targetPath || "").trim();
+  const absTarget = cwd ? path.resolve(cwd, raw) : raw;
+  const relToCwd = cwd ? path.relative(path.resolve(cwd), absTarget).replace(/\\/g, "/") : "";
+  const insideCwd = relToCwd === "" || (!relToCwd.startsWith("..") && !path.isAbsolute(relToCwd));
+  for (const pat of normPatterns) {
+    if (pat === ".") {
+      if (insideCwd) return true;
+      continue;
+    }
+    if (path.isAbsolute(pat) || /^[a-zA-Z]:\//.test(pat)) {
+      if (matchesAllowedPaths(absTarget, [pat])) return true;
+      continue;
+    }
+    if (matchesAllowedPaths(targetPath, [pat])) return true;
+  }
+  return false;
+}
+
 /** 写域校验：项目级 readonlyPaths 优先级高于 allowedPaths */
-function checkWriteScope(tracker, tool, label, allowedPaths, readonlyPaths) {
+function checkWriteScope(tracker, tool, label, allowedPaths, readonlyPaths, cwd) {
   const ro = normalizeAllowedPaths(readonlyPaths);
-  if (ro.length > 0 && matchesAllowedPaths(label, ro)) {
+  if (ro.length > 0 && matchesScopePatterns(label, ro, cwd)) {
     return recordBlockedWrite(tracker, tool, label, ro, "命中项目级 readonlyPaths 只读保护", "readonly");
   }
   const patterns = normalizeAllowedPaths(allowedPaths);
-  if (patterns.length > 0 && !matchesAllowedPaths(label, patterns)) {
+  if (patterns.length > 0 && !matchesScopePatterns(label, patterns, cwd)) {
     return recordBlockedWrite(tracker, tool, label, patterns, "不在 allowedPaths 写域白名单内");
   }
   return null;
@@ -508,7 +529,7 @@ function execWriteFile(cwd, args, allowOutside, tracker, allowedPaths = [], snap
   if (args.content === undefined || args.content === null) throw new Error("缺少 content 参数");
   const filePath = resolveSafePath(cwd, args.path, allowOutside);
   const label = toRelOrAbs(cwd, filePath);
-  const blocked = checkWriteScope(tracker, "write_file", label, allowedPaths, readonlyPaths);
+  const blocked = checkWriteScope(tracker, "write_file", label, allowedPaths, readonlyPaths, cwd);
   if (blocked) return blocked;
   const existed = fs.existsSync(filePath);
   snapshotManager?.captureBeforeWrite(filePath, label);
@@ -539,7 +560,7 @@ function execEditFile(cwd, args, allowOutside, tracker, allowedPaths = [], snaps
   const filePath = resolveSafePath(cwd, args.path, allowOutside);
   if (!fs.existsSync(filePath)) throw new Error(`文件不存在：${args.path}`);
   const label = toRelOrAbs(cwd, filePath);
-  const blocked = checkWriteScope(tracker, "edit_file", label, allowedPaths, readonlyPaths);
+  const blocked = checkWriteScope(tracker, "edit_file", label, allowedPaths, readonlyPaths, cwd);
   if (blocked) return blocked;
 
   const raw = fs.readFileSync(filePath, "utf8");
@@ -738,8 +759,8 @@ export async function execRunCommand(cwd, args, defaultTimeoutMs, auditOpts = nu
         }
         const outOfScope = [];
         for (const p of changed || []) {
-          const hitReadonly = readonlyPatterns.length > 0 && matchesAllowedPaths(p, readonlyPatterns);
-          const outside = auditPatterns.length > 0 && !matchesAllowedPaths(p, auditPatterns);
+          const hitReadonly = readonlyPatterns.length > 0 && matchesScopePatterns(p, readonlyPatterns, cwd);
+          const outside = auditPatterns.length > 0 && !matchesScopePatterns(p, auditPatterns, cwd);
           if (!hitReadonly && !outside) continue;
           outOfScope.push(p);
           if (auditOpts?.tracker && Array.isArray(auditOpts.tracker.blockedWrites)) {

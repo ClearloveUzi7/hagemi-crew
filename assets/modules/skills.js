@@ -1526,6 +1526,7 @@ function renderPoolPreview(r) {
       btn.textContent = '再点确认移除';
       return;
     }
+    if (act === 'remove') delete btn.dataset.poolConfirm;
     const cwd = poolCwd();
     const old = btn.textContent;
     btn.disabled = true;
@@ -1547,7 +1548,7 @@ function renderPoolPreview(r) {
       toast(`${verb}失败：` + (e.message || e), 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = old;
+      btn.textContent = act === 'remove' ? '移除' : old;
     }
   });
 })();

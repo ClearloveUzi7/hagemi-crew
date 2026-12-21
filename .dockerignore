@@ -18,3 +18,9 @@ decisions
 runtime.json
 ag-skills-cache.json
 agy-docs-bundle.txt
+.env
+.env*
+*.pem
+*.key
+*.p12
+*.pfx

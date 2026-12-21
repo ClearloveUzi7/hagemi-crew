@@ -1475,6 +1475,20 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           const dir = scope === 'global'
             ? join(homeDir, '.gemini', 'antigravity', 'skills', slug)
             : join(targetCwd, '.agy', 'skills', slug);
+          let targetStat = null;
+          try { targetStat = lstatSync(dir); } catch (e) {
+            if (e && e.code !== 'ENOENT') { send(500, { ok: false, error: '无法检查安装目标：' + (e.message || String(e)) }); return true; }
+          }
+          if (targetStat && targetStat.isSymbolicLink()) {
+            send(409, {
+              ok: false,
+              code: 'SKILL_IS_POOL_MOUNT',
+              error: '该 Skill 是插件池挂载点（junction），请在插件池更新或先 unmount，避免写穿池目录',
+              slug,
+              path: dir.replace(/\\/g, '/'),
+            });
+            return true;
+          }
           mkdirSync(dir, { recursive: true });
           const finalMd = content || `---\nname: ${name}\ndescription: ${description || 'Custom imported skill'}\n---\n\n# ${name}\n\nSource: ${urlOrRepo || 'custom'}\n`;
           installedPath = join(dir, 'SKILL.md').replace(/\\/g, '/');

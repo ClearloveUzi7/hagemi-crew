@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { handleIdleWakeupRaw, IDLE_NOTICE_RE } from "../hooks/idle-wakeup-guard.mjs";
+import { spawnSync } from "node:child_process";
+import { handleIdleWakeupRaw, resolveIdleConfig, saveIdleState, IDLE_NOTICE_RE } from "../hooks/idle-wakeup-guard.mjs";
 
 const NOTICE = "[Notice] The conversation has been idle for 5m with background tasks or subagents still running";
 
@@ -92,4 +93,39 @@ test("idle-wakeup-guard: prompt fallback field is recognized", () => {
 test("idle-wakeup-guard: hooks.json mounts PreInvocation guard", () => {
   const hooks = JSON.parse(fs.readFileSync("hooks.json", "utf8"))["hagemi-crew"];
   assert.ok((hooks.PreInvocation || []).some((h) => String(h.command).includes("idle-wakeup-guard.mjs")));
+});
+
+test("idle-wakeup-guard: invalid cooldown falls back/clamps and failed save cleans tmp", () => {
+  const dir = makeTmpDir();
+  try {
+    assert.equal(resolveIdleConfig({ HAGEMI_IDLE_COOLDOWN_SEC: "abc" }).cooldownMs, 300_000);
+    assert.equal(resolveIdleConfig({ HAGEMI_IDLE_COOLDOWN_SEC: "0" }).cooldownMs, 60_000);
+
+    const blockingDir = path.join(dir, "state-as-dir");
+    fs.mkdirSync(blockingDir, { recursive: true });
+    saveIdleState(blockingDir, { c: { lastBlockedAt: 1, count: 1 } });
+    const leftovers = fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"));
+    assert.deepEqual(leftovers, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("idle-wakeup-guard: CLI subprocess handles stdin and writes state cleanly", () => {
+  const dir = makeTmpDir();
+  try {
+    const res = spawnSync(process.execPath, ["vendor/auto-continue/hooks/idle-wakeup-guard.mjs"], {
+      input: JSON.stringify({ lastUserInput: NOTICE, conversationId: "cli-conv" }),
+      env: { ...process.env, STITUO_DATA_DIR: dir, HAGEMI_IDLE_BLOCK_VERIFIED: "1" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(res.status, 0);
+    assert.deepEqual(JSON.parse(res.stdout), { decision: "block", reason: "empty_idle_wakeup_suppressed", systemMessage: "" });
+    const state = JSON.parse(fs.readFileSync(path.join(dir, "idle-wakeup-state.json"), "utf8"));
+    assert.equal(state["cli-conv"].count, 1);
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

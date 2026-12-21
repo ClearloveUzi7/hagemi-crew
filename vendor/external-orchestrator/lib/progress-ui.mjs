@@ -16,7 +16,13 @@ export function formatDependencyLine(run) {
   const blocked = Array.isArray(run.blockedBy) ? run.blockedBy.filter(Boolean) : [];
   const deps = Array.isArray(run.dependsOn) ? run.dependsOn.filter(Boolean) : [];
   const list = blocked.length > 0 ? blocked : deps;
-  if (list.length === 0) return { text: "", warn: false };
+  if (list.length === 0) {
+    const blockedCount = Number(run.blockedByCount) || 0;
+    if (blockedCount > 0) return { text: "前置：" + blockedCount + " 项", warn: true };
+    const depsCount = Number(run.dependsOnCount) || 0;
+    if (depsCount > 0) return { text: "前置：" + depsCount + " 项", warn: false };
+    return { text: "", warn: false };
+  }
   const shown = list.slice(0, 8).map(shortRunId);
   const extra = list.length > 8 ? " …(+" + (list.length - 8) + ")" : "";
   return { text: "前置：" + shown.join(", ") + extra, warn: blocked.length > 0 };
@@ -188,6 +194,22 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
   let state = ${initJson};
   let targetRunId = "";
   let toolDone = false;
+  let pollStopped = false;
+  let pollTimer = null;
+  let refreshSeq = 0;
+  const TERMINAL_STATUSES = new Set([
+    "completed",
+    "blocked",
+    "max_steps_reached",
+    "loop_stopped",
+    "budget_stopped",
+    "budget_exhausted",
+    "failed",
+    "aborted",
+    "cancelled",
+    "canceled",
+    "error"
+  ]);
 
   function pickRun(runs) {
     if (!Array.isArray(runs) || !runs.length) return null;
@@ -253,19 +275,28 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
     if (msg.method === "ui/notifications/tool-result") {
       toolDone = true;
       const sc = msg.params?.structuredContent;
-      if (sc && sc.runId) { targetRunId = sc.runId; }
+      if (sc && sc.runId) {
+        targetRunId = sc.runId;
+        pollStopped = false;
+        if (!pollTimer) {
+          pollTimer = setInterval(() => { if (!pollStopped) refresh(); }, 2000);
+        }
+      }
       refresh();
     }
   });
 
   async function refresh() {
+    const seq = ++refreshSeq;
     try {
       const data = await callApi("list", { limit: 10 });
+      if (seq !== refreshSeq) return;
       let run = pickRun(data?.runs || []);
       if (run && !targetRunId && run.status === "running") targetRunId = run.runId;
       if (run && run.runId) {
         try {
           const detailData = await callApi("detail", { runId: run.runId });
+          if (seq !== refreshSeq) return;
           const full = detailData && detailData.run;
           if (full && typeof full === "object") {
             const base = run;
@@ -278,7 +309,13 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
           }
         } catch {}
       }
+      if (seq !== refreshSeq) return;
       renderRun(run);
+      const matchedTarget = !targetRunId || (run && run.runId === targetRunId);
+      if (toolDone && matchedTarget && (!run || TERMINAL_STATUSES.has(run.status))) {
+        pollStopped = true;
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      }
     } catch {}
   }
 
@@ -289,7 +326,7 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
       refresh();
     })
     .catch(() => {});
-  setInterval(() => { if (!toolDone) refresh(); }, 2000);
+  pollTimer = setInterval(() => { if (!pollStopped) refresh(); }, 2000);
 })();
 </script>
 </body>

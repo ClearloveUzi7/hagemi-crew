@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // mcp-server.mjs · 思图工作台单插件真入口
 // stdio JSON-RPC MCP Server：initialize / tools/list / tools/call（支持 --dump-tools 打印 tools/list 后退出）
 // 把 router + bus + fuse + safety-gate + spa-proxy + adapter 实例化在同一主进程并互注入
@@ -17,7 +18,26 @@ const ROOT = resolve(import.meta.dirname);
 const HOME = process.env.HOME || process.env.USERPROFILE || '.';
 const DATA_DIR = process.env.STITUO_DATA_DIR || join(HOME, '.gemini/stitu-o-studio');
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+
+function readServerInfo() {
+  try {
+    const raw = readFileSync(join(ROOT, 'package.json'), 'utf8').replace(/^\uFEFF/, '');
+    const pkg = JSON.parse(raw);
+    return {
+      name: String(pkg?.name || 'hagemi-crew'),
+      version: String(pkg?.version || '2.4.0'),
+    };
+  } catch {
+    try {
+      const raw = readFileSync(join(ROOT, 'plugin.json'), 'utf8').replace(/^\uFEFF/, '');
+      const pj = JSON.parse(raw);
+      if (pj?.name && pj?.version) return { name: String(pj.name), version: String(pj.version) };
+    } catch { /* ignore fallback error */ }
+    return { name: 'hagemi-crew', version: '2.4.0' };
+  }
+}
+const SERVER_INFO = readServerInfo();
 // 4 上游源码路径（优先 vendor/ 与环境变量，默认回退本地/homedir，不硬编码）
 const CFG_DIR = process.env.STITUO_CONFIG_DIR || join(HOME, '.gemini', 'config', 'plugins');
 const defaultAgyDir = existsSync(join(ROOT, 'vendor', 'agy-agency-agents'))
@@ -131,7 +151,7 @@ async function handleRequest(req) {
     return send({ jsonrpc: '2.0', id: req.id, result: {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
-      serverInfo: { name: 'stitu-o-workbench', version: '1.0.0' },
+      serverInfo: SERVER_INFO,
     }});
   }
   if (req.method === 'notifications/initialized') {

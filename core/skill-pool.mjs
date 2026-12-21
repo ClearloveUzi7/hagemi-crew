@@ -22,7 +22,7 @@ import {
 import { join, resolve, dirname, basename, isAbsolute, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { convertSkillSource } from "./skill-convert.mjs";
+import { convertSkillSource, isValidSkillSlug } from "./skill-convert.mjs";
 
 export const SKILL_POOL_SCHEMA = "hagemi.skill-pool/v1";
 export const SKILL_MOUNTS_SCHEMA = "hagemi.skill-mounts/v1";
@@ -245,6 +245,55 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
     return candidate;
   }
 
+  function assertSafeSlugDir(slug, { mustExist = false } = {}) {
+    if (!isValidSkillSlug(slug)) {
+      return fail("SKILL_NAME_INVALID", `invalid skill slug: ${String(slug)}`);
+    }
+    let skillsStat = null;
+    try { skillsStat = lstatSync(skillsDir); } catch (e) {
+      if (e && e.code !== "ENOENT") throw e;
+    }
+    if (skillsStat) {
+      if (skillsStat.isSymbolicLink()) {
+        return fail("POOL_DIR_SYMLINK", `pool skills root must not be a symlink: ${displayPath(skillsDir)}`);
+      }
+      if (!skillsStat.isDirectory()) {
+        return fail("POOL_OUTSIDE", `pool skills root is not a directory: ${displayPath(skillsDir)}`);
+      }
+    }
+    const slugDir = join(skillsDir, slug);
+    let dirStat = null;
+    try { dirStat = lstatSync(slugDir); } catch (e) {
+      if (e && e.code !== "ENOENT") throw e;
+    }
+    if (!dirStat) {
+      return mustExist
+        ? fail("POOL_FILE_MISSING", `skill directory missing: ${displayPath(slugDir)}`)
+        : { ok: true, slugDir, exists: false };
+    }
+    if (dirStat.isSymbolicLink()) {
+      return fail("POOL_DIR_SYMLINK", `pool skill directory must not be a symlink: ${displayPath(slugDir)}`);
+    }
+    if (!dirStat.isDirectory()) {
+      return fail("POOL_TARGET_CORRUPT", `pool skill path is not a directory: ${displayPath(slugDir)}`);
+    }
+    const skillsReal = realpathSync(skillsDir);
+    const dirReal = realpathSync(slugDir);
+    if (!isInsideReal(dirReal, skillsReal) || normalizeLinkTarget(dirReal) === normalizeLinkTarget(skillsReal)) {
+      return fail("POOL_OUTSIDE", `pool skill directory escapes pool skills dir: ${displayPath(slugDir)}`);
+    }
+    return { ok: true, slugDir, exists: true };
+  }
+
+  function samePendingMount(m, rec) {
+    return Boolean(
+      m && rec
+      && m.id === rec.id
+      && m.slug === rec.slug
+      && canonicalProjectKey(m.projectRoot) === canonicalProjectKey(rec.projectRoot)
+    );
+  }
+
   function list() {
     try {
       const index = loadIndex();
@@ -267,10 +316,9 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
     try {
       const entry = findEntry(loadIndex(), id);
       if (!entry) return fail("NOT_FOUND", `skill not found in pool: ${String(id)}`);
-      const slugDir = join(skillsDir, entry.slug);
-      let dst = null;
-      try { dst = lstatSync(slugDir); } catch { return fail("POOL_FILE_MISSING", `skill directory missing: ${slugDir}`); }
-      if (dst.isSymbolicLink()) return fail("POOL_DIR_SYMLINK", `pool skill directory must not be a symlink: ${slugDir}`);
+      const dirCheck = assertSafeSlugDir(entry.slug, { mustExist: true });
+      if (!dirCheck.ok) return dirCheck;
+      const slugDir = dirCheck.slugDir;
       const skillFile = join(slugDir, "SKILL.md");
       let lst = null;
       try { lst = lstatSync(skillFile); } catch { return fail("POOL_FILE_MISSING", `SKILL.md missing: ${skillFile}`); }
@@ -314,7 +362,17 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
       const index = loadIndex();
       const existingById = index.entries.find((e) => e && e.id === id);
       if (existingById) {
-        return { ok: true, entry: existingById, deduped: true, warnings: conv.warnings };
+        const verified = verify(existingById.id);
+        if (verified.ok) {
+          return { ok: true, entry: existingById, deduped: true, warnings: conv.warnings };
+        }
+        if (!replace) {
+          return fail(
+            "POOL_TARGET_CORRUPT",
+            `existing pool entry "${existingById.slug}" (${existingById.id}) failed integrity check (${verified.code}): ${verified.error}`,
+            { existingId: existingById.id, verifyCode: verified.code },
+          );
+        }
       }
       const conflict = index.entries.find((e) => e && e.slug === conv.slug);
       if (conflict && !replace) {
@@ -328,16 +386,24 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         }
       }
 
-      const slugDir = join(skillsDir, conv.slug);
+      const dirCheck = assertSafeSlugDir(conv.slug);
+      if (!dirCheck.ok) return dirCheck;
+      const slugDir = dirCheck.slugDir;
       const skillFile = join(slugDir, "SKILL.md");
-      hadSlugDirBefore = existsSync(slugDir);
+      let skillFileStat = null;
+      try { skillFileStat = lstatSync(skillFile); } catch (e) {
+        if (e && e.code !== "ENOENT") throw e;
+      }
+      if (skillFileStat && skillFileStat.isSymbolicLink() && !replace) {
+        return fail("POOL_FILE_SYMLINK", `SKILL.md must not be a symlink: ${displayPath(skillFile)}`);
+      }
+      hadSlugDirBefore = dirCheck.exists;
       if (conflict && replace) {
         oldEntry = conflict;
-        const oldDir = join(skillsDir, conv.slug);
-        if (existsSync(oldDir)) {
+        if (dirCheck.exists) {
           backupDir = uniqueBackupDir(conv.slug);
-          cpSync(oldDir, backupDir, { recursive: true });
-          rmSync(oldDir, { recursive: true, force: true });
+          cpSync(slugDir, backupDir, { recursive: true, verbatimSymlinks: true });
+          rmSync(slugDir, { recursive: true, force: true });
         }
       }
       createdSlug = conv.slug;
@@ -392,7 +458,7 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
           if (oldEntry) {
             const targetDir = join(skillsDir, oldEntry.slug);
             rmSync(targetDir, { recursive: true, force: true });
-            if (backupDir && existsSync(backupDir)) cpSync(backupDir, targetDir, { recursive: true });
+            if (backupDir && existsSync(backupDir)) cpSync(backupDir, targetDir, { recursive: true, verbatimSymlinks: true });
           } else if (createdSlug && !hadSlugDirBefore) {
             rmSync(join(skillsDir, createdSlug), { recursive: true, force: true });
           } else if (createdSlug && wroteSkillFile) {
@@ -413,7 +479,11 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
       if (mounts.mounts.some((m) => m && (m.id === entry.id || m.slug === entry.slug))) {
         return fail("MOUNTED_REFUSE", `skill "${entry.slug}" is still mounted; unmount it first`);
       }
-      rmSync(join(skillsDir, entry.slug), { recursive: true, force: true });
+      const dirCheck = assertSafeSlugDir(entry.slug);
+      if (!dirCheck.ok) return dirCheck;
+      if (dirCheck.exists) {
+        rmSync(dirCheck.slugDir, { recursive: true, force: true });
+      }
       index.entries = index.entries.filter((e) => e && e.id !== entry.id);
       saveIndex(index);
       return { ok: true, removed: entry.id, slug: entry.slug };
@@ -447,7 +517,8 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
       const projSkillsDir = join(agyDir, "skills");
       linkPath = join(projSkillsDir, entry.slug);
       for (const p of [agyDir, projSkillsDir]) {
-        const st = existsSync(p) ? lstatSync(p) : null;
+        let st = null;
+        try { st = lstatSync(p); } catch { st = null; }
         if (st && st.isSymbolicLink()) {
           return fail("PROJECT_SKILLS_LINKED", `refuse to mount into symlinked project skills dir: ${displayPath(p)}`);
         }
@@ -521,6 +592,10 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         mountedAt: now(),
       };
       pendingRecord = record;
+      // lst 为 null 说明该槽位物理链接不存在：先清掉同 slug+projectRoot 的陈旧记录，避免重复记录导致 unmount 永久 MOUNT_AMBIGUOUS
+      mounts.mounts = mounts.mounts.filter(
+        (m) => !(m && m.slug === entry.slug && canonicalProjectKey(m.projectRoot) === projectKey)
+      );
       mounts.mounts.push(record);
       saveMounts(mounts);
       pendingSaved = true;
@@ -568,7 +643,7 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         if (pendingSaved && pendingRecord) {
           try {
             const fresh = loadMounts();
-            fresh.mounts = fresh.mounts.filter((m) => !(m && m.id === pendingRecord.id && m.slug === pendingRecord.slug && canonicalProjectKey(m.projectRoot) === canonicalProjectKey(pendingRecord.projectRoot)));
+            fresh.mounts = fresh.mounts.filter((m) => !samePendingMount(m, pendingRecord));
             saveMounts(fresh);
             pendingSaved = false;
           } catch { ok = false; }
@@ -576,16 +651,21 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         return ok;
       }
     } catch (e) {
-      let rolledBack = false;
+      let rolledBack = true;
       try {
-        if (createdLink && linkPath) removeTempJunction(linkPath);
-        if (addedExclude && excludeFile && excludeLine) removeExcludeLine(excludeFile, excludeLine);
+        if (createdLink && linkPath) {
+          if (removeTempJunction(linkPath)) createdLink = false;
+          else rolledBack = false;
+        }
+        if (addedExclude && excludeFile && excludeLine) {
+          if (removeExcludeLine(excludeFile, excludeLine)) addedExclude = false;
+          else rolledBack = false;
+        }
         if (pendingSaved && pendingRecord) {
           const fresh = loadMounts();
-          fresh.mounts = fresh.mounts.filter((m) => !(m && m.id === pendingRecord.id && m.slug === pendingRecord.slug));
+          fresh.mounts = fresh.mounts.filter((m) => !samePendingMount(m, pendingRecord));
           saveMounts(fresh);
         }
-        rolledBack = true;
       } catch { rolledBack = false; }
       return fail(e.code || "MOUNT_FAILED", e.message || String(e), { rolledBack });
     }
@@ -653,6 +733,10 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         try {
           excludeRemoved = removeExcludeLine(resolve(record.excludeFile), record.excludeLine);
         } catch (e) {
+          try {
+            mounts.mounts = mounts.mounts.filter((m) => m !== record);
+            saveMounts(mounts);
+          } catch { /* 不掩盖原始 EXCLUDE_REMOVE_FAILED 错误 */ }
           return fail("EXCLUDE_REMOVE_FAILED", e.message || String(e), { removedLink: true });
         }
       }

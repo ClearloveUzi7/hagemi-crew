@@ -296,6 +296,64 @@ test("run-deps 4: completed dependency failing verifyResult or evidence is rejec
   }
 });
 
+test("run-deps 4b: multi-round self-fix (fail round 1 -> pass round 2) passes, while final fail rejects", () => {
+  const { tmpRoot, workDir, dataDir } = mkTmp("hg-deps-");
+  try {
+    const store = makeStore(dataDir);
+    const depFixedWithVr = makeRun(store, workDir, {
+      status: "completed",
+      verifyResult: { ok: true, rounds: 2 },
+      evidence: [
+        { id: "ev1", round: 1, ok: false, exitCode: 1 },
+        { id: "ev2", round: 2, ok: true, exitCode: 0 }
+      ]
+    });
+    const depFixedEvOnly = makeRun(store, workDir, {
+      status: "completed",
+      evidence: [
+        { id: "ev1", round: 1, ok: false, exitCode: 1 },
+        { id: "ev2", round: 2, ok: true, exitCode: 0 }
+      ]
+    });
+    const depStillFailWithVr = makeRun(store, workDir, {
+      status: "completed",
+      verifyResult: { ok: false, rounds: 2 },
+      evidence: [
+        { id: "ev1", round: 1, ok: false, exitCode: 1 },
+        { id: "ev2", round: 2, ok: false, exitCode: 1 }
+      ]
+    });
+    const depStillFailEvOnly = makeRun(store, workDir, {
+      status: "completed",
+      evidence: [
+        { id: "ev1", round: 1, ok: true, exitCode: 0 },
+        { id: "ev2", round: 2, ok: false, exitCode: 1 }
+      ]
+    });
+
+    const passRes = resolveRunDependencies({ store, dependsOn: [depFixedWithVr, depFixedEvOnly] });
+    assert.equal(passRes.ok, true);
+    assert.deepEqual(passRes.deps, [
+      { runId: depFixedWithVr, status: "completed", verifyOk: true },
+      { runId: depFixedEvOnly, status: "completed", verifyOk: true }
+    ]);
+
+    const failRes = resolveRunDependencies({ store, dependsOn: [depStillFailWithVr, depStillFailEvOnly] });
+    assert.equal(failRes.ok, false);
+    assert.equal(failRes.code, "DEPENDENCY_VERIFY_FAILED");
+    assert.deepEqual(failRes.blockedBy, [depStillFailWithVr, depStillFailEvOnly]);
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("run-deps 4c: normalizeDependsOn rejects dot segments and invalid runId characters", () => {
+  for (const bad of [".", "..", "../x", "a/b", "a\\b", "run 1", "run:1"]) {
+    assert.equal(normalizeDependsOn([bad]).code, "DEPENDENCY_INVALID", `expected invalid for ${bad}`);
+  }
+  assert.deepEqual(normalizeDependsOn([" run_1.v2-a "]), { ok: true, dependsOn: ["run_1.v2-a"] });
+});
+
 test("run-deps 5: running and blocked dependencies are rejected as DEPENDENCY_PENDING", () => {
   const { tmpRoot, workDir, dataDir } = mkTmp("hg-deps-");
   try {

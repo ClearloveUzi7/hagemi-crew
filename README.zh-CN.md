@@ -40,7 +40,7 @@
 - **Skills 市场 → 项目插件池**：把 Cursor `.mdc`、规则目录、Claude `SKILL.md`、Codex `AGENTS.md`、Antigravity 技能目录先预览转换、再导入插件池，并可对目标项目一键挂载 / 卸载 / 移除（落到 `.agy/skills`）；
 - **派单层升级**：`so_worker_execute` 新增可选 `useWorktree`（从 HEAD 建独立 Git worktree 执行后回贴 patch）与 `dependsOn`（依赖未成功即拦截并返回 `blockedBy`）；运行卡片新增依赖行与证据链行；命令执行留存脱敏证据日志并校验 sha256 / 大小 / 路径边界；
 - **长回包自动压缩**：大 JSON 数组 / JSONL 工具回包压到 8,800 B 内并优先保留异常项，元数据带 `fullLogPath` 指向完整落盘原文；
-- **后台 hooks 加固**：`cache-guard` 默认改写 `NotificationTimeoutSeconds`（长步骤压到 210s，`>=1800s` 自动置 `IsDaemon:true`）；`read-dedup-guard` 同时匹配 `read_file|view_file`；`idle-wakeup-guard` 拦截空转唤醒；
+- **后台 hooks 加固**：`cache-guard` 默认改写 `NotificationTimeoutSeconds`（长步骤压到 210s，`>=1800s` 自动置 `IsDaemon:true`）；`read-dedup-guard` 同时匹配 `read_file|view_file`；`idle-wakeup-guard` 默认仅识别记录空转唤醒并零注入放行（`{}`），仅在设置 `HAGEMI_IDLE_BLOCK_VERIFIED=1` 时输出 `block`。
 - **离线配额审计**：`node scripts/audit-quota.mjs [transcript.jsonl]` 只读统计缓存命中率与长间隔次数。
 
 ---

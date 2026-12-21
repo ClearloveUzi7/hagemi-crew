@@ -10,15 +10,22 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { estimateTokens, sortToolsCanonical } from "../core/mcp-tools-canonical.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+function parsePositiveIntEnv(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+}
+
 export const HARD_TURN0_BUDGET_TOKENS = 4000;
 // Observed baseline（2026-12-21，26 工具 + 两份规则）：schemaTokens=5504 + ruleTokens=1299 = 6803
 // （较上一版 6748 增加 55 tokens：worker_execute 新增 dependsOn schema 字段）
 // 已超 4,000 硬预算，按路线图改为“不得超过已记录 baseline”；若需上调，必须同步更新此处与路线图。
 export const RECORDED_BASELINE_TOKENS = 6803;
-export const MAX_TURN0_TOKENS = Number(
-  process.env.HAGEMI_MAX_TURN0_TOKENS || Math.max(HARD_TURN0_BUDGET_TOKENS, RECORDED_BASELINE_TOKENS)
+export const MAX_TURN0_TOKENS = parsePositiveIntEnv(
+  process.env.HAGEMI_MAX_TURN0_TOKENS,
+  Math.max(HARD_TURN0_BUDGET_TOKENS, RECORDED_BASELINE_TOKENS)
 );
-export const EXPECTED_TOOL_COUNT = Number(process.env.HAGEMI_EXPECTED_TOOL_COUNT || 26);
+export const EXPECTED_TOOL_COUNT = parsePositiveIntEnv(process.env.HAGEMI_EXPECTED_TOOL_COUNT, 26);
 export const RULE_FILES = [
   "vendor/external-orchestrator/rules/AGENTS.md",
   "vendor/azure-orbit/rules/AGENTS.md",
@@ -39,6 +46,8 @@ function fetchToolsViaJsonRpc(root) {
       env: scratchDataEnv(root),
     });
     let buf = "";
+    let stderrTail = "";
+    const MAX_STDERR_CHARS = 4096;
     let settled = false;
     const finish = (err, tools) => {
       if (settled) return;
@@ -46,7 +55,11 @@ function fetchToolsViaJsonRpc(root) {
       clearTimeout(timer);
       if (err) {
         try { child.kill(); } catch { /* ignore */ }
-        reject(err);
+        const tail = stderrTail.trim();
+        const outErr = tail && !String(err.message || "").includes(tail)
+          ? new Error(`${err.message} | stderr: ${tail}`)
+          : err;
+        reject(outErr);
         return;
       }
       try { child.stdin.end(); } catch { /* ignore */ }
@@ -56,6 +69,15 @@ function fetchToolsViaJsonRpc(root) {
       resolve(tools);
     };
     const timer = setTimeout(() => finish(new Error("tools/list timeout")), 20000);
+    if (child.stderr) {
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        stderrTail += chunk;
+        if (stderrTail.length > MAX_STDERR_CHARS) {
+          stderrTail = stderrTail.slice(-MAX_STDERR_CHARS);
+        }
+      });
+    }
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       buf += chunk;
@@ -114,7 +136,13 @@ export async function fetchToolsFromMcpServer({ root = ROOT } = {}) {
       if (Array.isArray(parsed) && parsed.length) return parsed;
     } catch { /* fall through to JSON-RPC */ }
   }
-  return fetchToolsViaJsonRpc(root);
+  const dumpStderr = String(dump.stderr || "").trim().slice(-2048);
+  const dumpDiag = dump.error
+    ? `dumpErr=${dump.error.message}`
+    : `dumpStatus=${dump.status}${dumpStderr ? ` dumpStderr=${dumpStderr}` : ""}`;
+  return fetchToolsViaJsonRpc(root).catch((err) => {
+    throw new Error(`${err.message} [${dumpDiag}]`);
+  });
 }
 
 export function isCanonicalTools(tools) {

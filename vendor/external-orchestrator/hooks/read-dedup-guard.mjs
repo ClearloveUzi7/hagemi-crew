@@ -53,9 +53,16 @@ export function pickToolCall(payload) {
 }
 
 export function resolveReadPath(args, cwd) {
-  const raw = args?.Path ?? args?.path ?? args?.file_path ?? args?.FilePath ?? args?.filePath;
+  const raw = args?.Path ?? args?.path ?? args?.file_path ?? args?.FilePath ?? args?.filePath
+    ?? args?.AbsolutePath ?? args?.absolutePath ?? args?.absolute_path
+    ?? args?.TargetFile ?? args?.targetFile ?? args?.target_file;
   if (typeof raw !== "string" || !raw.trim()) return "";
   return path.resolve(cwd || process.cwd(), raw.trim());
+}
+
+export function normalizePathKey(absPath, platform = process.platform) {
+  const s = String(absPath || "");
+  return platform === "win32" ? s.toLowerCase() : s;
 }
 
 export function buildReadRangeKey(args = {}) {
@@ -66,7 +73,7 @@ export function buildReadRangeKey(args = {}) {
 }
 
 export function buildReadKey(absPath, args = {}) {
-  return `${absPath}|${buildReadRangeKey(args)}`;
+  return `${normalizePathKey(absPath)}|${buildReadRangeKey(args)}`;
 }
 
 /** Windows 下 ino 可能为 0：用 size:mtimeMs；图片再加内容 sha1 前 12 位防同尺寸同毫秒改写。 */
@@ -95,12 +102,17 @@ export function loadReadState(stateFile) {
 }
 
 export function saveReadState(stateFile, state) {
+  let tmp = "";
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    const tmp = `${stateFile}.${process.pid}.${Date.now()}.tmp`;
+    tmp = `${stateFile}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmp, stateFile);
-  } catch { /* 状态写入失败 fail-open（下次当作首次读取） */ }
+  } catch {
+    if (tmp) {
+      try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    }
+  }
 }
 
 export function pruneReadState(state, now = Date.now()) {
@@ -167,10 +179,11 @@ function unlockPath(stateFile, convId, absPath, now) {
   const state = loadReadState(stateFile);
   const sess = state.sessions[convId];
   if (!sess || !sess.reads) return;
-  const prefix = `${absPath}|`;
+  const prefix = `${normalizePathKey(absPath)}|`;
   let changed = false;
   for (const key of Object.keys(sess.reads)) {
-    if (key.startsWith(prefix)) {
+    const cmp = process.platform === "win32" ? key.toLowerCase() : key;
+    if (cmp.startsWith(prefix)) {
       delete sess.reads[key];
       changed = true;
     }
@@ -194,10 +207,13 @@ export function processReadGuard(raw, { env = process.env, now = Date.now(), isP
   const { toolName, args } = pickToolCall(payload);
   const convId = String(payload.conversationId || payload.sessionId || "global");
   const post = Boolean(isPost || payload.event === "PostToolUse" || payload.hookEventName === "PostToolUse");
+  const effectiveCwd = (typeof cwd === "string" && cwd.trim())
+    ? cwd
+    : (payload.cwd || payload.workingDirectory || payload.working_directory || payload.projectPath || payload.project_path || undefined);
 
   if (post) {
     if (!EDIT_TOOLS.has(toolName)) return {};
-    const absPath = resolveReadPath(args, cwd);
+    const absPath = resolveReadPath(args, effectiveCwd);
     if (!absPath) return {};
     unlockPath(cfg.stateFile, convId, absPath, now);
     return {};
@@ -205,7 +221,7 @@ export function processReadGuard(raw, { env = process.env, now = Date.now(), isP
 
   if (!READ_TOOLS.has(toolName)) return {};
   if (fs.existsSync(cfg.pauseFile)) return {};
-  const absPath = resolveReadPath(args, cwd);
+  const absPath = resolveReadPath(args, effectiveCwd);
   if (!absPath) return {};
 
   const fp = fileFingerprint(absPath);
@@ -244,14 +260,33 @@ export function processReadGuard(raw, { env = process.env, now = Date.now(), isP
 
 function readStdin(timeoutMs = 4000) {
   return new Promise((resolve) => {
+    if (process.stdin.isTTY) return resolve("");
     let data = "";
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(data); } };
-    const timer = setTimeout(finish, timeoutMs);
+    const onData = (chunk) => { data += chunk; };
+    const onEnd = () => finish(false);
+    const onError = () => finish(false);
+    const finish = (timedOut) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      process.stdin.off("data", onData);
+      process.stdin.off("end", onEnd);
+      process.stdin.off("error", onError);
+      try { process.stdin.pause(); } catch { /* ignore */ }
+      try { process.stdin.unref?.(); } catch { /* ignore */ }
+      if (timedOut) {
+        process.stdin.once("error", () => {});
+        try { process.stdin.destroy(); } catch { /* ignore */ }
+      }
+      resolve(data);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => { data += chunk; });
-    process.stdin.on("end", () => { clearTimeout(timer); finish(); });
-    process.stdin.on("error", () => { clearTimeout(timer); finish(); });
+    process.stdin.on("data", onData);
+    process.stdin.on("end", onEnd);
+    process.stdin.on("error", onError);
   });
 }
 

@@ -15,6 +15,21 @@ export function normalizeRelPath(p) {
     .replace(/\/+$/, "");
 }
 
+/**
+ * 归一化「匹配域/白名单模式」用路径：
+ * - 保留 POSIX 绝对路径的前导 /（避免剥离后绝对路径退化为相对模式）；
+ * - "./" 归一为 "."、"/" 保留为 "/"，绝不因归一为空而被丢弃（防止空模式列表=全放行）；
+ * - 统一斜杠并去尾部斜杠。
+ */
+function normalizeScopePath(p) {
+  const original = String(p ?? "").trim().replace(/\\/g, "/");
+  if (!original) return "";
+  const absPosix = original.startsWith("/");
+  const body = original.replace(/^(?:\.\/)+/, "").replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!body) return absPosix ? "/" : ".";
+  return absPosix ? `/${body}` : body;
+}
+
 export function sha256Text(text) {
   return crypto.createHash("sha256").update(String(text ?? ""), "utf8").digest("hex");
 }
@@ -35,7 +50,7 @@ export function sha256File(absPath) {
  * 零依赖轻量 Glob 转正则：支持 **、*、? 与目录前缀简写（如 "src/auth" 匹配 "src/auth/**"）
  */
 export function globPatternToRegex(pattern) {
-  const norm = normalizeRelPath(pattern);
+  const norm = normalizeScopePath(pattern);
   if (!norm) return null;
   const flags = process.platform === "win32" ? "i" : "";
 
@@ -81,7 +96,7 @@ export function normalizeAllowedPaths(allowedPaths) {
   const seen = new Set();
   const out = [];
   for (const raw of allowedPaths) {
-    const norm = normalizeRelPath(raw);
+    const norm = normalizeScopePath(raw);
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
     out.push(norm);
@@ -92,9 +107,17 @@ export function normalizeAllowedPaths(allowedPaths) {
 export function matchesAllowedPaths(relPath, allowedPaths) {
   const patterns = normalizeAllowedPaths(allowedPaths);
   if (patterns.length === 0) return true;
-  const target = normalizeRelPath(relPath);
+  const target = normalizeScopePath(relPath);
   if (!target) return false;
   for (const pat of patterns) {
+    if (pat === ".") {
+      if (target !== ".." && !target.startsWith("../") && !target.startsWith("/") && !/^[a-zA-Z]:\//.test(target)) return true;
+      continue;
+    }
+    if (pat === "/") {
+      if (target.startsWith("/")) return true;
+      continue;
+    }
     if (pat === "*" || pat === "**" || pat === "**/*") return true;
     const re = globPatternToRegex(pat);
     if (re && re.test(target)) return true;

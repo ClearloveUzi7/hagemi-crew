@@ -20,6 +20,7 @@ export const GAP_WARN_MS = 60_000;
 export const THINKING_BURN_MIN_TOK = 30_000;
 export const THINKING_BURN_MIN_SHARE = 0.6;
 export const MAX_SAMPLE_ROWS = 5;
+export const MAX_DATE_MS = 8.64e15;
 
 function toNum(v) {
   if (typeof v === "number" && Number.isFinite(v)) return v > 0 ? v : 0;
@@ -37,19 +38,31 @@ function firstDefined(obj, keys) {
   return undefined;
 }
 
+function toIsoSafe(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || Math.abs(ms) > MAX_DATE_MS) return null;
+  try {
+    return new Date(ms).toISOString();
+  } catch {
+    return null;
+  }
+}
+
 export function parseTimestamp(v) {
   if (typeof v === "number" && Number.isFinite(v)) {
     if (v <= 0) return null;
-    return v < 1e12 ? Math.round(v * 1000) : v;
+    const ms = v < 1e12 ? Math.round(v * 1000) : v;
+    return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? ms : null;
   }
   if (typeof v === "string" && v.trim() !== "") {
-    if (/^\d+(?:\.\d+)?$/.test(v.trim())) {
-      const n = Number(v);
+    const trimmed = v.trim();
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+      const n = Number(trimmed);
       if (!Number.isFinite(n) || n <= 0) return null;
-      return n < 1e12 ? Math.round(n * 1000) : n;
+      const ms = n < 1e12 ? Math.round(n * 1000) : n;
+      return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? ms : null;
     }
-    const ms = Date.parse(v);
-    return Number.isFinite(ms) ? ms : null;
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? ms : null;
   }
   return null;
 }
@@ -71,20 +84,37 @@ function timeFieldName(row) {
 export function extractUsage(row) {
   const u = row && typeof row.usage === "object" && row.usage !== null ? row.usage : null;
   if (u) {
-    const prompt = toNum(firstDefined(u, ["promptTokens", "prompt_tokens", "input_tokens", "inputTokens"]));
+    const rawPrompt = firstDefined(u, ["promptTokens", "prompt_tokens"]);
+    const rawInput = firstDefined(u, ["input_tokens", "inputTokens"]);
     const cached = toNum(firstDefined(u, ["cachedTokens", "cached_tokens", "cache_read_input_tokens", "cache_read_tokens"]));
     const thinking = toNum(firstDefined(u, ["thinkingTokens", "thinking_tokens", "reasoning_tokens", "reasoningTokens"]));
     const output = toNum(firstDefined(u, ["completionTokens", "completion_tokens", "output_tokens", "outputTokens"]));
-    if (prompt + cached + thinking + output > 0) {
-      return {
-        promptTok: prompt,
-        cachedTok: cached,
-        uncachedTok: Math.max(0, prompt - cached),
-        thinkingTok: thinking,
-        outputTok: output,
-        shape: "usage",
-        promptIncludesCached: true,
-      };
+    if (rawPrompt !== undefined) {
+      const prompt = toNum(rawPrompt);
+      if (prompt + cached + thinking + output > 0) {
+        return {
+          promptTok: prompt,
+          cachedTok: cached,
+          uncachedTok: Math.max(0, prompt - cached),
+          thinkingTok: thinking,
+          outputTok: output,
+          shape: "usage",
+          promptIncludesCached: true,
+        };
+      }
+    } else {
+      const input = toNum(rawInput);
+      if (input + cached + thinking + output > 0) {
+        return {
+          promptTok: input + cached,
+          cachedTok: cached,
+          uncachedTok: input,
+          thinkingTok: thinking,
+          outputTok: output,
+          shape: "usage",
+          promptIncludesCached: false,
+        };
+      }
     }
   }
 
@@ -130,8 +160,11 @@ export function auditTranscriptLines(lines, base = {}) {
   const timeFields = new Set();
   const sampleRows = [];
 
-  for (const line of lines) {
-    if (typeof line !== "string" || line.trim() === "") continue;
+  for (let idx = 0; idx < lines.length; idx++) {
+    const rawLine = lines[idx];
+    if (typeof rawLine !== "string") continue;
+    const line = idx === 0 ? rawLine.replace(/^\uFEFF/, "") : rawLine;
+    if (line.trim() === "") continue;
     rowsTotal++;
     let row;
     try {
@@ -163,7 +196,7 @@ export function auditTranscriptLines(lines, base = {}) {
       models[row.model] = (models[row.model] || 0) + 1;
     }
 
-    if (usage.shape === "usage" && usage.cachedTok > usage.promptTok) cacheOverPromptRows++;
+    if (usage.promptIncludesCached && usage.cachedTok > usage.promptTok) cacheOverPromptRows++;
 
     let tChars = 0;
     if (typeof row.thinking === "string" && row.thinking.length > 0) {
@@ -195,7 +228,7 @@ export function auditTranscriptLines(lines, base = {}) {
     if (sampleRows.length < MAX_SAMPLE_ROWS) {
       sampleRows.push({
         step: row.step_index !== undefined ? row.step_index : null,
-        at: ts === null ? null : new Date(ts).toISOString(),
+        at: ts === null ? null : toIsoSafe(ts),
         type,
         model: typeof row.model === "string" ? row.model : null,
         prompt: usage.promptTok,
@@ -231,14 +264,14 @@ export function auditTranscriptLines(lines, base = {}) {
     uncachedTok,
     outputTok,
     thinkingTok,
-    cacheHitRatePct: promptTok > 0 ? Number(((cachedTok / promptTok) * 100).toFixed(1)) : 0,
+    cacheHitRatePct: promptTok > 0 ? Math.min(100, Number(((Math.min(cachedTok, promptTok) / promptTok) * 100).toFixed(1))) : 0,
     gapsOver60s,
     maxGapSec: Number((maxGapMs / 1000).toFixed(1)),
     thinkingBurnAlerts,
     thinkingTextRows,
     thinkingChars,
-    firstAt: firstTs === null ? null : new Date(firstTs).toISOString(),
-    lastAt: lastTs === null ? null : new Date(lastTs).toISOString(),
+    firstAt: firstTs === null ? null : toIsoSafe(firstTs),
+    lastAt: lastTs === null ? null : toIsoSafe(lastTs),
     spanHours: firstTs !== null && lastTs !== null ? Number(((lastTs - firstTs) / 3600000).toFixed(2)) : 0,
     tokenRowsByType,
     topModels,
@@ -253,7 +286,7 @@ export function auditTranscriptLines(lines, base = {}) {
 }
 
 export function auditTranscriptText(raw, base = {}) {
-  return auditTranscriptLines(String(raw).split(/\r?\n/), base);
+  return auditTranscriptLines(String(raw).replace(/^\uFEFF/, "").split(/\r?\n/), base);
 }
 
 export function auditTranscriptFile(filePath) {
@@ -336,20 +369,41 @@ function formatHuman(r) {
 }
 
 function parseArgs(argv) {
-  const out = { json: false, root: null, target: null };
+  const out = { json: false, root: null, target: null, help: false, error: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") out.json = true;
+    else if (a === "--help" || a === "-h") out.help = true;
     else if (a === "--root") {
-      out.root = argv[++i] || null;
-    } else if (a === "--help" || a === "-h") out.help = true;
-    else if (!a.startsWith("-") && out.target === null) out.target = a;
+      const next = argv[i + 1];
+      if (next === undefined || next === "" || next.startsWith("-")) {
+        out.error = "--root 缺少有效的目录路径参数";
+        return out;
+      }
+      out.root = next;
+      i++;
+    } else if (a.startsWith("--root=")) {
+      const val = a.slice("--root=".length).trim();
+      if (!val) {
+        out.error = "--root 缺少有效的目录路径参数";
+        return out;
+      }
+      out.root = val;
+    } else if (a.startsWith("-")) {
+      out.error = `未知参数: ${a}`;
+      return out;
+    } else if (out.target === null) out.target = a;
   }
   return out;
 }
 
 function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
+  if (args.error) {
+    console.error(`参数错误: ${args.error}`);
+    console.error("Usage: node scripts/audit-quota.mjs [transcript.jsonl] [--json] [--root <brainDir>]");
+    return 1;
+  }
   if (args.help) {
     console.log("Usage: node scripts/audit-quota.mjs [transcript.jsonl] [--json] [--root <brainDir>]");
     return 0;

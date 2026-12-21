@@ -21,7 +21,6 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSpaProxy } from "../core/spa-proxy.mjs";
 
 const STRICT = process.argv.includes("--strict") || process.env.E2E_STRICT === "1";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -133,14 +132,15 @@ function createFakeGreenMockBackend() {
 }
 
 async function run() {
+  const { createSpaProxy } = await import("../core/spa-proxy.mjs");
   const chromium = await loadPlaywright();
   if (!chromium) {
-    const msg = "[e2e-console-smoke] 未安装 playwright / playwright-core；可执行: npm i -D playwright-core";
+    const msg = "未安装 playwright / playwright-core；可执行: npm i -D playwright-core";
     if (STRICT) {
-      console.error(msg + "（--strict 模式下阻断通过）");
+      console.error("[e2e-console-smoke] " + msg + "（--strict 模式下阻断通过）");
       process.exit(1);
     }
-    console.warn(msg + "（非 strict 模式，跳过浏览器冒烟）");
+    console.warn("[E2E-SKIPPED] " + msg + "（非 strict 模式，跳过浏览器冒烟）");
     process.exit(0);
   }
 
@@ -212,12 +212,13 @@ async function run() {
   // P2-3 项目插件池 mock 状态（供断言 9：预览 → 导入 → 挂载 → 卸载 → 移除）
   const skillPoolState = { entries: [], mounts: [] };
   // P1-5 宿主额度 mock 状态（供断言 10：打开只读缓存 → 点击刷新才 POST）
+  const quotaNow = Date.now();
   const hostQuotaState = {
     hits: 0,
     snapshot: {
       schema: "hagemi.host-quota/v1",
-      fetchedAt: "2026-12-21T14:05:59.000Z",
-      fetchedAtMs: 1766325959000,
+      fetchedAt: new Date(quotaNow - 42_000).toISOString(),
+      fetchedAtMs: quotaNow - 42_000,
       source: "agy usage --json",
       hasFiveHour: true,
       groups: [
@@ -225,8 +226,8 @@ async function run() {
           name: "Gemini Models",
           description: "",
           buckets: [
-            { id: "gemini-5h", name: "Five Hour Limit Remaining", description: "", window: "5h", remainingFraction: 0.971813440322876, remainingPct: 97.2, resetTime: "2026-12-21T18:40:32.000Z" },
-            { id: "gemini-weekly", name: "Weekly Limit Remaining", description: "", window: "weekly", remainingFraction: 0.9008955955505371, remainingPct: 90.1, resetTime: "2026-12-27T06:42:15.000Z" },
+            { id: "gemini-5h", name: "Five Hour Limit Remaining", description: "", window: "5h", remainingFraction: 0.971813440322876, remainingPct: 97.2, resetTime: new Date(quotaNow + 4 * 3600 * 1000).toISOString() },
+            { id: "gemini-weekly", name: "Weekly Limit Remaining", description: "", window: "weekly", remainingFraction: 0.9008955955505371, remainingPct: 90.1, resetTime: new Date(quotaNow + 5 * 24 * 3600 * 1000).toISOString() },
           ],
         },
       ],
@@ -487,7 +488,12 @@ async function run() {
                 summaries: [],
                 snapshot: null,
               });
-            } catch { return undefined; }
+            } catch (err) {
+              if (!/closed|disposed|already handled|Target/i.test(String(err?.message || err))) {
+                throw err;
+              }
+              return undefined;
+            }
           }
         }
       }
@@ -502,6 +508,12 @@ async function run() {
       }
       if (p === "/api/skills/installed") {
         return json(route, 200, { ok: true, global: [], project: [] });
+      }
+      if (p === "/api/skills/descs" && method === "GET") {
+        return json(route, 200, { ok: true, descs: {}, zh: {} });
+      }
+      if (p === "/api/skills/stars" && method === "GET") {
+        return json(route, 200, { ok: true, stars: {} });
       }
       // --- P2-3 项目插件池 mock（预览/导入/挂载/卸载/移除本地状态机）---
       if (p === "/api/skills/pool" && method === "GET") {
@@ -580,7 +592,7 @@ async function run() {
       if (CORE_PASSTHROUGH.has(p)) return route.continue();
 
       unhandledApiHits.push(`${method} ${p}`);
-      return json(route, 200, { ok: true });
+      return json(route, 404, { ok: false, error: `unhandled mock api route: ${method} ${p}` });
     });
 
     await page.goto(baseUrl, { waitUntil: "networkidle" });
@@ -800,7 +812,11 @@ async function run() {
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => {
       const q = document.querySelector("#skill-q");
-      if (q) q.value = "mock";
+      if (q) {
+        q.value = "mock";
+        q.dispatchEvent(new Event("input", { bubbles: true }));
+        q.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     });
     await page.locator("#btn-skill-search").click();
     await page.waitForFunction(
@@ -852,8 +868,17 @@ async function run() {
     const poolCwdVal = await page.evaluate(() => document.querySelector('#skill-target-cwd')?.value || '');
     assert.ok(poolCwdVal.length > 0, '目标项目选择器应有默认项目');
     await page.evaluate(() => {
-      document.querySelector('#pool-input-path').value = '/tmp/e2e-pool.mdc';
-      document.querySelector('#pool-slug').value = 'e2e-pool-skill';
+      for (const [sel, val] of [
+        ["#pool-input-path", "/tmp/e2e-pool.mdc"],
+        ["#pool-slug", "e2e-pool-skill"],
+      ]) {
+        const el = document.querySelector(sel);
+        if (el) {
+          el.value = val;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
     });
     const previewResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/convert-preview') && r.request().method() === 'POST');
     await page.locator('#btn-pool-preview').click();
@@ -903,16 +928,18 @@ async function run() {
     assert.equal(hostQuotaState.hits, 1, '点击刷新应触发一次 POST');
     console.log("  [PASS] 10. 宿主额度卡片：初始只读缓存（97.2%）→ 点击刷新才 POST（87.5%）");
 
-    // === 断言 11：全程零 JS 崩溃与零 5xx ===
+    // === 断言 11：全程零 JS 崩溃、零 5xx、零未声明路由 ===
     assert.deepEqual(pageErrors, [], `页面存在未捕获 JS 异常: ${pageErrors.join(" | ")}`);
     assert.deepEqual(server5xx, [], `存在 5xx 接口错误: ${server5xx.join(" | ")}`);
-    console.log("  [PASS] 11. 全程零 pageerror 与零 5xx 响应");
-    if (unhandledApiHits.length) {
-      console.log("  [INFO] 默认 200 桩兜底的未显式声明接口: " + [...new Set(unhandledApiHits)].join(", "));
-    }
+    assert.deepEqual(
+      unhandledApiHits,
+      [],
+      `存在未显式声明的 mock API 路由: ${[...new Set(unhandledApiHits)].join(", ")}`,
+    );
+    console.log("  [PASS] 11. 全程零 pageerror、零 5xx 响应、零未声明 API 路由");
   } finally {
     if (browser) { try { await browser.close(); } catch {} }
-    if (proxy && typeof proxy.stop === "function") { try { proxy.stop(); } catch {} }
+    if (proxy && typeof proxy.stop === "function") { try { await proxy.stop(); } catch {} }
     await new Promise((resolve) => acStub.close(() => resolve()));
     try { fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true }); } catch {}
   }

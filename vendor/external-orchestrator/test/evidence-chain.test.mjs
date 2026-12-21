@@ -525,3 +525,261 @@ test("evidence chain 8: worker_wait projects compact evidence + summary, full ru
     cleanupTmp(tmpRoot);
   }
 });
+
+test("evidence chain 9: exitCode coercion guard rejects null/empty/false/array in verify and summarize", () => {
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  const tmpRoot = fs.mkdtempSync(path.join(TEST_BASE, "hg-evidence-exit-"));
+  const dataDir = path.join(tmpRoot, "data");
+  const runId = "run_exit_guard";
+  try {
+    const filePath = path.join(dataDir, "run-logs", "evidence", runId, "r1-1.log");
+    const header = { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 1, command: "npm test" };
+    const writer = createEvidenceLogWriter({ filePath, header });
+    writer.push("stdout", "ok\n");
+    const info = writer.finish();
+
+    for (const badExit of [null, "", false, [], undefined, 0.5]) {
+      const forged = {
+        id: buildEvidenceId(1, info.sha256),
+        kind: "verify",
+        round: 1,
+        command: "npm test",
+        exitCode: badExit,
+        timedOut: false,
+        ok: true,
+        logPath: info.path,
+        logBytes: info.bytes,
+        outputSha256: info.sha256
+      };
+      const v = verifyEvidenceEntry(dataDir, runId, forged);
+      assert.equal(v.ok, false);
+      assert.equal(v.code, "EVIDENCE_OK_TAMPERED");
+      assert.equal(v.recomputedOk, false);
+
+      const sum = summarizeEvidence([forged]);
+      assert.equal(sum.ok, false);
+      assert.equal(sum.passed, 0);
+      assert.equal(sum.failed, 1);
+    }
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("evidence chain 10: verifyEvidenceEntry rejects cross-run, cross-entry, invalid, and wrong-schema headers", () => {
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  const tmpRoot = fs.mkdtempSync(path.join(TEST_BASE, "hg-evidence-hdr-"));
+  const dataDir = path.join(tmpRoot, "data");
+  const runId = "run_hdr_1";
+  try {
+    const dir = path.join(dataDir, "run-logs", "evidence", runId);
+
+    // 1. 同目录不同轮次/命令日志错引
+    const log2Path = path.join(dir, "r2-2.log");
+    const w2 = createEvidenceLogWriter({
+      filePath: log2Path,
+      header: { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 2, command: "cmd-2" }
+    });
+    w2.push("stdout", "round2\n");
+    const info2 = w2.finish();
+    const mismatchRoundEv = normalizeEvidenceEntry({
+      id: buildEvidenceId(1, info2.sha256),
+      kind: "verify",
+      round: 1,
+      command: "cmd-1",
+      exitCode: 0,
+      timedOut: false,
+      ok: true,
+      logPath: info2.path,
+      logBytes: info2.bytes,
+      outputSha256: info2.sha256
+    });
+    assert.equal(verifyEvidenceEntry(dataDir, runId, mismatchRoundEv).code, "EVIDENCE_HEADER_MISMATCH");
+
+    // 2. 跨 runId 日志放入当前目录
+    const crossPath = path.join(dir, "cross.log");
+    const wCross = createEvidenceLogWriter({
+      filePath: crossPath,
+      header: { schema: EVIDENCE_LOG_SCHEMA, runId: "run_other", kind: "verify", round: 1, command: "npm test" }
+    });
+    wCross.push("stdout", "other\n");
+    const infoCross = wCross.finish();
+    assert.equal(
+      verifyEvidenceEntry(dataDir, runId, normalizeEvidenceEntry({
+        id: buildEvidenceId(1, infoCross.sha256),
+        kind: "verify",
+        round: 1,
+        command: "npm test",
+        exitCode: 0,
+        timedOut: false,
+        ok: true,
+        logPath: infoCross.path,
+        logBytes: infoCross.bytes,
+        outputSha256: infoCross.sha256
+      })).code,
+      "EVIDENCE_HEADER_MISMATCH"
+    );
+
+    // 3. 首行非 JSON header
+    const noJsonPath = path.join(dir, "nojson.log");
+    const wNoJson = createEvidenceLogWriter({ filePath: noJsonPath, header: null });
+    wNoJson.push("stdout", "plain\n");
+    const infoNoJson = wNoJson.finish();
+    assert.equal(
+      verifyEvidenceEntry(dataDir, runId, normalizeEvidenceEntry({
+        id: buildEvidenceId(1, infoNoJson.sha256),
+        kind: "verify",
+        round: 1,
+        command: "npm test",
+        exitCode: 0,
+        timedOut: false,
+        ok: true,
+        logPath: infoNoJson.path,
+        logBytes: infoNoJson.bytes,
+        outputSha256: infoNoJson.sha256
+      })).code,
+      "EVIDENCE_HEADER_INVALID"
+    );
+
+    // 4. 错误 schema
+    const badSchemaPath = path.join(dir, "badschema.log");
+    const wBadSchema = createEvidenceLogWriter({
+      filePath: badSchemaPath,
+      header: { schema: "wrong.schema/v0", runId, kind: "verify", round: 1, command: "npm test" }
+    });
+    wBadSchema.push("stdout", "bad\n");
+    const infoBadSchema = wBadSchema.finish();
+    assert.equal(
+      verifyEvidenceEntry(dataDir, runId, normalizeEvidenceEntry({
+        id: buildEvidenceId(1, infoBadSchema.sha256),
+        kind: "verify",
+        round: 1,
+        command: "npm test",
+        exitCode: 0,
+        timedOut: false,
+        ok: true,
+        logPath: infoBadSchema.path,
+        logBytes: infoBadSchema.bytes,
+        outputSha256: infoBadSchema.sha256
+      })).code,
+      "EVIDENCE_HEADER_MISMATCH"
+    );
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("evidence chain 11: log writer keeps full header, avoids fd leak on init error, and trims UTF-8 on truncation", () => {
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  const tmpRoot = fs.mkdtempSync(path.join(TEST_BASE, "hg-evidence-writer-"));
+  const dataDir = path.join(tmpRoot, "data");
+  const runId = "run_writer_edge";
+  try {
+    // 1. header 初始化抛错时不泄漏 fd（Windows 下若未关闭会阻塞删除）
+    const leakTestPath = path.join(dataDir, "run-logs", "evidence", runId, "leak.log");
+    const cyclic = {};
+    cyclic.self = cyclic;
+    assert.throws(() => createEvidenceLogWriter({ filePath: leakTestPath, header: cyclic }));
+    fs.unlinkSync(leakTestPath);
+
+    // 2. 小 maxBytes 下 header 行完整写入，不被截断
+    const hdrPath = path.join(dataDir, "run-logs", "evidence", runId, "longhdr.log");
+    const longCmd = "echo " + "x".repeat(120);
+    const hdr = { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 1, command: longCmd };
+    const wHdr = createEvidenceLogWriter({ filePath: hdrPath, header: hdr, maxBytes: 64 });
+    wHdr.push("stdout", "body\n");
+    const hdrInfo = wHdr.finish();
+    assert.equal(hdrInfo.truncated, true);
+    const firstLine = fs.readFileSync(hdrPath, "utf8").split("\n")[0];
+    assert.deepEqual(JSON.parse(firstLine), hdr);
+    assert.equal(
+      verifyEvidenceEntry(dataDir, runId, normalizeEvidenceEntry({
+        id: buildEvidenceId(1, hdrInfo.sha256),
+        kind: "verify",
+        round: 1,
+        command: longCmd,
+        exitCode: 0,
+        timedOut: false,
+        ok: true,
+        logPath: hdrInfo.path,
+        logBytes: hdrInfo.bytes,
+        logTruncated: hdrInfo.truncated,
+        outputSha256: hdrInfo.sha256
+      })).ok,
+      true
+    );
+
+    // 3. stderr 按 UTF-8 边界截断，不产生 U+FFFD
+    const errPath = path.join(dataDir, "run-logs", "evidence", runId, "stderr-utf8.log");
+    const wErr = createEvidenceLogWriter({
+      filePath: errPath,
+      header: { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 1, command: "test" },
+      maxBytes: 120
+    });
+    wErr.push("stderr", Buffer.from("中".repeat(60), "utf8"));
+    wErr.push("stderr", Buffer.from("尾\n", "utf8"));
+    const errInfo = wErr.finish();
+    assert.equal(errInfo.truncated, true);
+    const errText = fs.readFileSync(errPath, "utf8");
+    assert.equal(errText.includes("\uFFFD"), false, "stderr truncation must preserve UTF-8 character boundaries");
+
+    // 4. stdout 超长无换行输出在 push 阶段即触发截断且不切碎 UTF-8
+    const outPath = path.join(dataDir, "run-logs", "evidence", runId, "stdout-longline.log");
+    const wOut = createEvidenceLogWriter({
+      filePath: outPath,
+      header: { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 1, command: "test" },
+      maxBytes: 160
+    });
+    const chunk = Buffer.from("汉".repeat(100), "utf8");
+    wOut.push("stdout", chunk);
+    wOut.push("stdout", chunk);
+    const outInfo = wOut.finish();
+    assert.equal(outInfo.truncated, true);
+    const outText = fs.readFileSync(outPath, "utf8");
+    assert.equal(outText.includes("\uFFFD"), false, "stdout truncation must preserve UTF-8 character boundaries");
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("evidence chain 12: resolveEvidenceLogPath rejects symlinks and handles realpath normalization", () => {
+  fs.mkdirSync(TEST_BASE, { recursive: true });
+  const tmpRoot = fs.mkdtempSync(path.join(TEST_BASE, "hg-evidence-path-"));
+  const longBase = path.join(tmpRoot, "very_long_directory_name_segment");
+  const dataDir = path.join(longBase, "data");
+  const runId = "run_path_1";
+  try {
+    const logPath = path.join(dataDir, "run-logs", "evidence", runId, "r1-1.log");
+    const w = createEvidenceLogWriter({
+      filePath: logPath,
+      header: { schema: EVIDENCE_LOG_SCHEMA, runId, kind: "verify", round: 1, command: "test" }
+    });
+    w.push("stdout", "ok\n");
+    w.finish();
+
+    assert.equal(resolveEvidenceLogPath(dataDir, runId, logPath).ok, true);
+    assert.equal(resolveEvidenceLogPath(dataDir, runId, "r1-1.log").ok, true);
+
+    // 若系统允许创建符号链接，验证文件/目录符号链接均被拒绝
+    const outsideFile = path.join(tmpRoot, "outside-target.log");
+    fs.writeFileSync(outsideFile, "secret\n", "utf8");
+    const symFile = path.join(dataDir, "run-logs", "evidence", runId, "sym.log");
+    let createdSym = false;
+    try {
+      fs.symlinkSync(outsideFile, symFile);
+      createdSym = true;
+    } catch {
+      createdSym = false;
+    }
+    if (createdSym) {
+      assert.equal(resolveEvidenceLogPath(dataDir, runId, symFile).code, "EVIDENCE_PATH_OUTSIDE");
+    }
+
+    // 即使传入与磁盘大小写不同的路径（Windows 下），也应通过；若为非 Windows 则大小写不同自然找不到
+    if (process.platform === "win32") {
+      assert.equal(resolveEvidenceLogPath(dataDir.toUpperCase(), runId, logPath.toLowerCase()).ok, true);
+    }
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});

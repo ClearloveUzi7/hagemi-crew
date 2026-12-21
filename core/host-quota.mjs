@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { execFile as nodeExecFile } from "node:child_process";
 
 export const HOST_QUOTA_SCHEMA = "hagemi.host-quota/v1";
@@ -34,10 +35,20 @@ function clampStaleMs(value, fallback = DEFAULT_QUOTA_STALE_MS) {
   return Math.max(60_000, Math.min(24 * 60 * 60 * 1000, Math.round(n)));
 }
 
+function resolveHomeDir(env = process.env) {
+  if (env) {
+    const picked = process.platform === "win32"
+      ? (env.USERPROFILE || env.HOME)
+      : (env.HOME || env.USERPROFILE);
+    if (picked) return picked;
+  }
+  return os.homedir() || ".";
+}
+
 export function resolveQuotaDataDir(env = process.env) {
   const override = env && typeof env.STITUO_DATA_DIR === "string" ? env.STITUO_DATA_DIR.trim() : "";
   if (override) return path.resolve(override);
-  const home = (env && (env.HOME || env.USERPROFILE)) || os.homedir() || ".";
+  const home = resolveHomeDir(env);
   return path.resolve(path.join(home, ".gemini", "stitu-o-studio"));
 }
 
@@ -49,7 +60,7 @@ export function quotaSnapshotPath(dataDir) {
 export function resolveAgyBin(env = process.env) {
   const override = env && typeof env.HAGEMI_AGY_BIN === "string" ? env.HAGEMI_AGY_BIN.trim() : "";
   if (override) return override;
-  const home = (env && (env.HOME || env.USERPROFILE)) || os.homedir() || ".";
+  const home = resolveHomeDir(env);
   const exe = process.platform === "win32" ? "agy.exe" : "agy";
   const local = path.join(home, ".local", "bin", exe);
   try { if (fs.existsSync(local)) return local; } catch { /* fall through */ }
@@ -76,8 +87,16 @@ function shortText(value, max = 240) {
 }
 
 function clampFraction(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const n = Number(value);
+  let n;
+  if (typeof value === "number") {
+    n = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    n = Number(trimmed);
+  } else {
+    return null;
+  }
   if (!Number.isFinite(n)) return null;
   return Math.min(1, Math.max(0, n));
 }
@@ -137,7 +156,8 @@ export function parseUsageJson(raw) {
 function isValidSnapshot(obj) {
   return Boolean(
     obj && typeof obj === "object" && obj.schema === HOST_QUOTA_SCHEMA &&
-    Number.isFinite(Number(obj.fetchedAtMs)) && Array.isArray(obj.groups)
+    typeof obj.fetchedAtMs === "number" && Number.isFinite(obj.fetchedAtMs) && obj.fetchedAtMs > 0 &&
+    Array.isArray(obj.groups)
   );
 }
 
@@ -177,9 +197,15 @@ export function writeQuotaSnapshot(dataDir, snapshot) {
   const dir = dataDir || resolveQuotaDataDir();
   fs.mkdirSync(dir, { recursive: true });
   const file = quotaSnapshotPath(dir);
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf8");
-  fs.renameSync(tmp, file);
+  const suffix = crypto.randomBytes(6).toString("hex");
+  const tmp = `${file}.${process.pid}.${Date.now()}.${suffix}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2), "utf8");
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore cleanup error */ }
+    throw err;
+  }
   return file;
 }
 
@@ -190,7 +216,7 @@ function defaultExecFile(file, args, opts, cb) {
 function classifyExecError(err) {
   const code = err && err.code;
   if (code === "ENOENT") return "QUOTA_CLI_NOT_FOUND";
-  if (err && (err.killed === true || code === "ETIMEDOUT" || /timeout|timed out/i.test(String(err.message || "")))) {
+  if (err && (err.killed === true || code === "ETIMEDOUT")) {
     return "QUOTA_REFRESH_TIMEOUT";
   }
   return "QUOTA_REFRESH_FAILED";

@@ -6,7 +6,7 @@ import http from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkTmp, rmTmp, sleep } from "./helpers.mjs";
-import { OrchestratorStore } from "../lib/store.mjs";
+import { OrchestratorStore, normalizeActiveRun } from "../lib/store.mjs";
 import { BackgroundRunManager, readUncollectedRuns } from "../lib/background-runs.mjs";
 import {
   dispatchWorkerTaskBackground,
@@ -454,6 +454,89 @@ test("PreInvocation reminds native models only while completed runs are uncollec
     assert.ok(injectSteps[0].systemMessage.systemMessage.includes(runId));
     assert.equal(bg.cancel(null, { runId }).alreadyFinishedCount, 1);
     assert.deepEqual(invoke(), {});
+  } finally {
+    rmTmp(dir);
+  }
+});
+
+test("worker_wait projects worktree and patchPath on failed background runs (from err.worktree and store fallback)", async () => {
+  const dir = mkTmp("eo-bg-wt-err-");
+  try {
+    const store = new OrchestratorStore(dir);
+    const run = store.createRun({ kind: "execute", task: "wt fail", cwd: dir, mode: "edit" });
+    const wtMeta = {
+      wtPath: path.join(dir, "wt-fail"),
+      patchPath: path.join(dir, "worktree-patches", `${run.id}.patch`),
+      kept: true,
+      keepReason: "error"
+    };
+    const bg = new BackgroundRunManager({ maxConcurrent: 4 });
+
+    // 1. err.worktree 直接透传
+    bg.register({
+      runId: "run_err_wt",
+      kind: "execute",
+      runner: async () => {
+        const e = new Error("model crashed");
+        e.worktree = wtMeta;
+        throw e;
+      }
+    });
+    const w1 = await bg.wait(store, { runIds: ["run_err_wt"], timeoutSec: 5 });
+    assert.equal(w1.results[0].status, "failed");
+    assert.equal(w1.results[0].error, "model crashed");
+    assert.deepEqual(w1.results[0].worktree, wtMeta);
+    assert.equal(w1.results[0].worktree.patchPath, wtMeta.patchPath);
+
+    // 2. err 未挂 worktree 时从 store.getRun(runId).worktree 兜底透传
+    store.updateRun(run.id, { status: "failed", worktree: wtMeta, error: "disk error" });
+    bg.register({
+      runId: run.id,
+      kind: "execute",
+      runner: async () => {
+        throw new Error("disk error");
+      }
+    });
+    const w2 = await bg.wait(store, { runIds: [run.id], timeoutSec: 5 });
+    assert.equal(w2.results[0].status, "failed");
+    assert.deepEqual(w2.results[0].worktree, wtMeta);
+    assert.equal(w2.results[0].worktree.patchPath, wtMeta.patchPath);
+  } finally {
+    rmTmp(dir);
+  }
+});
+
+test("normalizeActiveRun and upsertActiveRun preserve dependsOnCount and blockedBy across incremental updates", () => {
+  const dir = mkTmp("eo-bg-norm-");
+  try {
+    const normalized = normalizeActiveRun({
+      runId: "run_dep_norm",
+      status: "running",
+      dependsOnCount: 3,
+      blockedBy: ["run_a", "run_b", "run_a"]
+    });
+    assert.equal(normalized.dependsOnCount, 3);
+    assert.deepEqual(normalized.blockedBy, ["run_a", "run_b"]);
+
+    const store = new OrchestratorStore(dir);
+    store.upsertActiveRun({
+      runId: "run_dep_keep",
+      status: "running",
+      dependsOnCount: 2,
+      blockedBy: ["run_x"]
+    });
+    // 后续增量更新不传 dependsOnCount / blockedBy 时不应覆盖为 0 / []
+    store.upsertActiveRun({
+      runId: "run_dep_keep",
+      status: "running",
+      step: 2,
+      currentAction: "editing"
+    });
+    const listed = store.listProgressRuns(10).find((r) => r.runId === "run_dep_keep");
+    assert.ok(listed);
+    assert.equal(listed.dependsOnCount, 2);
+    assert.deepEqual(listed.blockedBy, ["run_x"]);
+    assert.equal(listed.blockedByCount, 1);
   } finally {
     rmTmp(dir);
   }

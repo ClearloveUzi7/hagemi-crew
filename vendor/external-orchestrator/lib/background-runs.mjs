@@ -234,6 +234,7 @@ export class BackgroundRunManager {
       finishedAt: null,
       result: null,
       error: "",
+      worktree: null,
       controller: new AbortController(),
       collected: false,
       cancelled: false,
@@ -250,6 +251,9 @@ export class BackgroundRunManager {
       .catch((err) => {
         job.error = err?.message || String(err);
         job.status = job.cancelled ? "aborted" : "failed";
+        if (err?.worktree && typeof err.worktree === "object") {
+          job.worktree = err.worktree;
+        }
       })
       .then(() => {
         job.finishedAt = Date.now();
@@ -320,13 +324,15 @@ export class BackgroundRunManager {
     const job = this.jobs.get(runId);
     if (job) {
       if (job.status !== "running") {
+        const wt = job.result?.worktree || job.worktree || store?.getRun?.(runId)?.worktree || null;
         const payload = job.result
-          ? { ...job.result, status: job.status }
+          ? { ...job.result, ...(wt && !job.result.worktree ? { worktree: wt } : {}), status: job.status }
           : {
               runId,
               kind: job.kind,
               status: job.status,
               error: job.error,
+              ...(wt ? { worktree: wt } : {}),
               durationMs: job.finishedAt ? Math.max(0, job.finishedAt - job.startedAt) : 0
             };
         return { state: "done", result: projectCompletedResult(runId, job.kind, payload, { includeTrace }) };

@@ -3,8 +3,11 @@
 // 已接入 compact-return.mjs（仅在完整原文落盘后触发）；注意 JSONL 的 rawSha256 基于 JSON.stringify(rows) 计算。
 import crypto from "node:crypto";
 
-const ANOMALY_KEY_RE = /^(error|err|errors|exception|failed|fatal|timeout|status|code|ok)$/i;
-const ERROR_TEXT_RE = /^(error|err|fail|failed|failure|fatal|timeout|denied|blocked|crash|exception|ENOENT|EACCES|4\d\d|5\d\d)/i;
+const POSITIVE_KEY_RE = /^(ok|success|passed)$/i;
+const NEGATIVE_KEY_RE = /^(error|err|errors|exception|failed|fatal|timeout|failure)$/i;
+const STATUS_KEY_RE = /^(status|code)$/i;
+const ANOMALY_KEY_RE = /^(error|err|errors|exception|failed|fatal|timeout|failure|status|code|ok|success|passed)$/i;
+const ERROR_TEXT_RE = /^(error|err|fail|failed|failure|fatal|timeout|denied|blocked|crash|exception|ENOENT|EACCES)/i;
 const DEFAULT_MAX_SAMPLE_BYTES = 500;
 const DEFAULT_MAX_ITEM_BYTES = 600;
 const MAX_ANOMALY_DEPTH = 4;
@@ -32,17 +35,45 @@ export function truncateUtf8(text, maxBytes, suffix = "…") {
   return out + suffix;
 }
 
-function safeJson(value) {
+function tryJson(value) {
   try {
     const text = JSON.stringify(value);
     return text === undefined ? "null" : text;
   } catch {
-    return String(value);
+    return null;
   }
 }
 
-export function isAnomalyValue(v) {
+function safeJson(value) {
+  return tryJson(value) ?? '"[unserializable]"';
+}
+
+export function isAnomalyValue(v, key) {
   if (v == null) return false;
+  if (key && POSITIVE_KEY_RE.test(key)) {
+    if (typeof v === "boolean") return v === false;
+    if (typeof v === "string") return v.trim().toLowerCase() === "false";
+    return false;
+  }
+  if (key && NEGATIVE_KEY_RE.test(key)) {
+    if (typeof v === "boolean") return v === true;
+    if (typeof v === "number") return Number.isFinite(v) && v !== 0;
+    if (typeof v === "string") {
+      const s = v.trim().toLowerCase();
+      return s !== "" && s !== "0" && s !== "none" && s !== "false";
+    }
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === "object") return Object.keys(v).length > 0;
+    return false;
+  }
+  if (key && STATUS_KEY_RE.test(key)) {
+    if (typeof v === "number") return Number.isFinite(v) && v >= 400;
+    if (typeof v === "string") {
+      const s = v.trim();
+      return ERROR_TEXT_RE.test(s) || (/^\d+$/.test(s) && Number(s) >= 400);
+    }
+    return false;
+  }
   if (typeof v === "boolean") return v === false;
   if (typeof v === "number") return Number.isFinite(v) && v >= 400;
   if (typeof v === "string") return ERROR_TEXT_RE.test(v.trim());
@@ -67,7 +98,7 @@ export function findAnomaly(value, depth = 0, prefix = "") {
   if (typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
       const path = prefix ? `${prefix}.${k}` : k;
-      if (ANOMALY_KEY_RE.test(k) && isAnomalyValue(v)) return { path, value: v };
+      if (ANOMALY_KEY_RE.test(k) && isAnomalyValue(v, k)) return { path, value: v };
       const hit = findAnomaly(v, depth + 1, path);
       if (hit) return hit;
     }
@@ -86,7 +117,10 @@ function clampInt(n, fallback, min = 0) {
 }
 
 function boundItem(item, maxItemBytes) {
-  const raw = safeJson(item);
+  const raw = tryJson(item);
+  if (raw === null) {
+    return { __truncated: true, preview: "[unserializable]" };
+  }
   if (byteLength(raw) <= maxItemBytes) return item;
   const previewBudget = Math.max(16, maxItemBytes - 32);
   return { __truncated: true, preview: truncateUtf8(raw, previewBudget) };
@@ -120,11 +154,19 @@ export function crushJsonArray(items, opts = {}) {
   const maxItemBytes = clampInt(opts.maxItemBytes, DEFAULT_MAX_ITEM_BYTES, 32);
 
   const total = items.length;
-  const rawText = safeJson(items);
+  let rawText;
+  try {
+    rawText = JSON.stringify(items);
+  } catch {
+    return null;
+  }
+  if (typeof rawText !== "string") return null;
   const rawBytes = byteLength(rawText);
 
   if (total <= headCount + tailCount + 2) {
-    return { crushed: false, reversible: true, items };
+    const small = { crushed: false, reversible: true, items };
+    const smallText = tryJson(small);
+    if (smallText !== null && byteLength(smallText) <= maxBytes) return small;
   }
 
   const rawSha256 = crypto.createHash("sha256").update(rawText).digest("hex");
@@ -146,10 +188,14 @@ export function crushJsonArray(items, opts = {}) {
   };
 
   // 预算优先保 anomalies；超限时依次削减 tail、head、anomalies 数量。
-  const fits = () => byteLength(safeJson(result)) <= maxBytes;
+  const fits = () => {
+    const serialized = tryJson(result);
+    return serialized !== null && byteLength(serialized) <= maxBytes;
+  };
   while (!fits() && result.tail.length > 0) result.tail.pop();
   while (!fits() && result.head.length > 0) result.head.pop();
   while (!fits() && result.anomalies.length > 0) result.anomalies.pop();
+  if (!fits()) return null;
 
   return result;
 }
@@ -162,28 +208,63 @@ export function crushJsonl(text, opts = {}) {
   let badLines = 0;
   for (const line of lines) {
     try {
-      rows.push(JSON.parse(line));
+      const v = JSON.parse(line);
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        rows.push(v);
+      } else {
+        badLines++;
+      }
     } catch {
       badLines++;
     }
   }
-  const res = crushJsonArray(rows, opts);
-  return { ...(res || {}), badLines };
+  const maxBytes = clampInt(opts.maxBytes, 8000, 1);
+  // 预留成品末尾追加 ",\"badLines\":<n>" 的字节，确保追加后仍满足 maxBytes 契约。
+  const suffixBytes = 12 + String(badLines).length;
+  let innerMaxBytes = maxBytes - suffixBytes;
+  for (let attempt = 0; attempt < 4 && innerMaxBytes >= 1; attempt++) {
+    const base = crushJsonArray(rows, { ...opts, maxBytes: innerMaxBytes });
+    if (!base) return null;
+    const out = { ...base, badLines };
+    const serialized = tryJson(out);
+    if (serialized === null) return null;
+    const size = byteLength(serialized);
+    if (size <= maxBytes) return out;
+    innerMaxBytes -= size - maxBytes;
+  }
+  return null;
 }
 
 /**
  * 恢复入口：压缩输出本身不可逆，调用方必须保留原始 rawText；
  * 校验 sha256 一致后返回解析后的原始 JSON，避免把错配原文当恢复结果。
+ * 若原文为带缩进的合法 JSON，允许按紧凑 JSON.stringify 重新计算比对。
  */
 export function expandFromRaw(rawText, crushed) {
   const text = String(rawText ?? "");
   if (crushed && crushed.rawSha256) {
     const got = crypto.createHash("sha256").update(text).digest("hex");
-    if (got !== crushed.rawSha256) {
+    if (got === crushed.rawSha256) {
+      return JSON.parse(text);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
       const err = new Error("rawSha256 mismatch: rawText does not match crushed snapshot");
       err.code = "RAW_HASH_MISMATCH";
       throw err;
     }
+    const canonical = JSON.stringify(parsed);
+    const canonicalHash = typeof canonical === "string"
+      ? crypto.createHash("sha256").update(canonical).digest("hex")
+      : "";
+    if (canonicalHash !== crushed.rawSha256) {
+      const err = new Error("rawSha256 mismatch: rawText does not match crushed snapshot");
+      err.code = "RAW_HASH_MISMATCH";
+      throw err;
+    }
+    return parsed;
   }
   return JSON.parse(text);
 }

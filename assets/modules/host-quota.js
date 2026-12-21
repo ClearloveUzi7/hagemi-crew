@@ -4,6 +4,7 @@
  */
 (function initHostQuotaCard() {
   let started = false;
+  let lastPayload = null;
 
   function q(sel) { return document.querySelector(sel); }
   function safeEsc(v) {
@@ -71,7 +72,18 @@
     if (!card || !badge || !meta || !body) return;
 
     const snapshot = payload && payload.snapshot ? payload.snapshot : null;
-    if (!snapshot) {
+    if (snapshot) {
+      lastPayload = payload;
+    } else {
+      const cacheErr = !failed && payload && payload.cacheError ? String(payload.cacheError) : '';
+      if (cacheErr) {
+        card.dataset.quotaState = 'corrupt';
+        badge.className = 'tag err';
+        badge.textContent = '缓存损坏';
+        meta.textContent = cacheErr;
+        body.innerHTML = '<div class="dim" style="font-size:12px">缓存损坏/不可读（' + safeEsc(payload.cacheErrorDetail || cacheErr) + '）。请点击右上角「↻ 刷新宿主额度」重新查询 <code>agy usage --json</code>。</div>';
+        return;
+      }
       card.dataset.quotaState = failed ? 'unavailable' : 'empty';
       badge.className = 'tag ' + (failed ? 'err' : 'warn');
       badge.textContent = failed ? '暂不可用' : '暂无快照';
@@ -91,7 +103,7 @@
       : (stale ? '缓存已过期' : '已就绪');
     const age = payload && payload.ageSec !== undefined && payload.ageSec !== null ? fmtAge(payload.ageSec) : '';
     const when = fmtTime(snapshot.fetchedAt);
-    meta.textContent = [when ? '更新于 ' + when : '', age ? '(' + age + ')' : '', snapshot.durationMs !== undefined ? '' : '']
+    meta.textContent = [when ? '更新于 ' + when : '', age ? '(' + age + ')' : '']
       .filter(Boolean).join(' ') || '已缓存';
 
     let html = '';
@@ -130,7 +142,8 @@
       const r = await API.hostQuota();
       apply(r, { failed: false });
     } catch (e) {
-      apply(null, { failed: true, errorText: e && e.message ? e.message : String(e) });
+      const fallback = lastPayload && lastPayload.snapshot ? lastPayload : null;
+      apply(fallback, { failed: true, errorText: e && e.message ? e.message : String(e) });
     }
   }
 
@@ -139,11 +152,13 @@
     if (!btn || btn.disabled) return;
     const oldText = btn.textContent;
     btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
     btn.textContent = '⏳ 刷新中…';
     try {
       const r = await API.hostQuotaRefresh();
       if (r && r.ok === false) {
-        apply(r.snapshot ? r : null, { failed: true, errorText: r.error || r.code || '刷新失败' });
+        const fallback = (r.snapshot ? r : null) || (lastPayload && lastPayload.snapshot ? lastPayload : null);
+        apply(fallback, { failed: true, errorText: r.error || r.code || '刷新失败' });
         notify('刷新宿主额度失败：' + (r.error || r.code || '未知错误'), 'err');
         return;
       }
@@ -151,10 +166,12 @@
       notify('已刷新宿主额度');
     } catch (e) {
       const data = e && e.data ? e.data : null;
-      apply(data && data.snapshot ? data : null, { failed: true, errorText: (data && data.error) || (e && e.message) || '刷新失败' });
+      const fallback = (data && data.snapshot ? data : null) || (lastPayload && lastPayload.snapshot ? lastPayload : null);
+      apply(fallback, { failed: true, errorText: (data && data.error) || (e && e.message) || '刷新失败' });
       notify('刷新宿主额度失败：' + ((data && data.error) || (e && e.message) || '未知错误'), 'err');
     } finally {
       btn.disabled = false;
+      btn.setAttribute('aria-busy', 'false');
       btn.textContent = oldText;
     }
   }

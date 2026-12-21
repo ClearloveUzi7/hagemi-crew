@@ -332,3 +332,108 @@ test("worktree-sandbox: default root is repo-sibling scratch/worktrees and timed
     cleanupTmp(tmpRoot);
   }
 });
+
+test("worktree-sandbox: 3-way conflict fails cleanly without dirtying main repo or index", () => {
+  const { tmpRoot, repo } = makeTempRepo();
+  const baseDir = path.join(tmpRoot, "worktrees");
+  try {
+    fs.writeFileSync(path.join(repo, "shared.txt"), "L1\nL2\nL3\nL4\nL5\n", "utf8");
+    fs.writeFileSync(path.join(repo, "clean.txt"), "base\n", "utf8");
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-m", "add shared"]);
+
+    const wt = createWorkerWorktree(repo, "conflict-task", { baseDir });
+    fs.writeFileSync(path.join(wt.wtPath, "shared.txt"), "L1\nL2\nL3\nL4\nL5-wt\n", "utf8");
+    fs.writeFileSync(path.join(wt.wtPath, "clean.txt"), "wt-clean\n", "utf8");
+    const collected = collectWorktreePatch(wt.wtPath);
+    assert.equal(collected.hasChanges, true);
+
+    // 主仓同一行也被修改提交，制造 3-way 文本冲突
+    fs.writeFileSync(path.join(repo, "shared.txt"), "L1\nL2\nL3\nL4\nL5-main\n", "utf8");
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-m", "main conflict edit"]);
+
+    assert.throws(
+      () => applyWorktreePatch(repo, collected.patchBuffer || collected.patch),
+      (err) => err && err.code === "PATCH_APPLY_FAILED"
+    );
+    // 主仓工作区和索引必须完全干净，不含冲突标记或部分落盘文件
+    assert.equal(git(repo, ["status", "--porcelain"]), "");
+    assert.equal(fs.readFileSync(path.join(repo, "shared.txt"), "utf8"), "L1\nL2\nL3\nL4\nL5-main\n");
+    assert.equal(fs.readFileSync(path.join(repo, "clean.txt"), "utf8"), "base\n");
+
+    // 同一文件上下文重叠但行不冲突的修改：普通 --check 失败，仍可通过 3-way 安全合并成功
+    const wtOk = createWorkerWorktree(repo, "threeway-ok", { baseDir });
+    fs.writeFileSync(path.join(wtOk.wtPath, "shared.txt"), "L1-wt\nL2\nL3\nL4\nL5-main\n", "utf8");
+    const pOk = collectWorktreePatch(wtOk.wtPath);
+    fs.writeFileSync(path.join(repo, "shared.txt"), "L1\nL2\nL3\nL4-main\nL5-main\n", "utf8");
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-m", "main disjoint edit within context"]);
+    const appliedOk = applyWorktreePatch(repo, pOk.patchBuffer || pOk.patch);
+    assert.equal(appliedOk.applied, true);
+    assert.equal(appliedOk.threeWay, true);
+    assert.equal(fs.readFileSync(path.join(repo, "shared.txt"), "utf8"), "L1-wt\nL2\nL3\nL4-main\nL5-main\n");
+
+    removeWorkerWorktree(wt.root, wt.wtPath, wt.branch, { force: true, baseDir });
+    removeWorkerWorktree(wtOk.root, wtOk.wtPath, wtOk.branch, { force: true, baseDir });
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("worktree-sandbox: non-UTF8 text patch round-trips byte-for-byte via patchBuffer", () => {
+  const { tmpRoot, repo } = makeTempRepo();
+  const baseDir = path.join(tmpRoot, "worktrees");
+  try {
+    // 构造含 GBK/Latin-1 高字节且无 NUL 的文本文件（git diff 走文本 diff 而非 binary base85）
+    const origBytes = Buffer.from([0x68, 0x65, 0x61, 0x64, 0x0a, 0xb0, 0xa1, 0x0a, 0x74, 0x61, 0x69, 0x6c, 0x0a]);
+    const nextBytes = Buffer.from([0x68, 0x65, 0x61, 0x64, 0x0a, 0xb0, 0xa1, 0x0a, 0xc4, 0xe3, 0xba, 0xc3, 0x0a, 0x74, 0x61, 0x69, 0x6c, 0x0a]);
+    fs.writeFileSync(path.join(repo, "gbk.txt"), origBytes);
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-m", "add non-utf8"]);
+
+    const wt = createWorkerWorktree(repo, "nonutf8-task", { baseDir });
+    fs.writeFileSync(path.join(wt.wtPath, "gbk.txt"), nextBytes);
+    const collected = collectWorktreePatch(wt.wtPath);
+    assert.equal(collected.hasChanges, true);
+    assert.ok(Buffer.isBuffer(collected.patchBuffer));
+
+    const applied = applyWorktreePatch(repo, collected.patchBuffer);
+    assert.equal(applied.applied, true);
+    assert.equal(Buffer.compare(fs.readFileSync(path.join(repo, "gbk.txt")), nextBytes), 0);
+
+    removeWorkerWorktree(wt.root, wt.wtPath, wt.branch, { force: true, baseDir });
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("worktree-sandbox: cleanupTimedOutWorktrees honors meta.expiresAt and cleans custom wtPath meta", () => {
+  const { tmpRoot, repo } = makeTempRepo();
+  const baseDir = path.join(tmpRoot, "worktrees");
+  try {
+    const customWtPath = path.join(baseDir, "custom-dir-name");
+    const wt = createWorkerWorktree(repo, "meta-key-task", {
+      baseDir,
+      wtPath: customWtPath,
+      timeoutMs: 200,
+    });
+    const metaFile = path.join(baseDir, ".meta", `${wt.safeId}.json`);
+    assert.equal(fs.existsSync(metaFile), true);
+
+    // 未到 expiresAt 时不应被清理
+    const early = cleanupTimedOutWorktrees(repo, { baseDir, now: wt.createdAt + 50 });
+    assert.equal(early.length, 0);
+    assert.equal(fs.existsSync(customWtPath), true);
+
+    // 超过 expiresAt 后应清理 worktree 及其 safeId meta 文件
+    const expired = cleanupTimedOutWorktrees(repo, { baseDir, now: wt.expiresAt + 10 });
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0].ok, true);
+    assert.equal(expired[0].removed, true);
+    assert.equal(fs.existsSync(customWtPath), false);
+    assert.equal(fs.existsSync(metaFile), false);
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});

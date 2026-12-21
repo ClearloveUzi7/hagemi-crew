@@ -12,9 +12,10 @@ import { pathToFileURL } from 'node:url';
 
 function resolveAgyEntry() {
   if (process.env.STITUO_AGY_SOURCE) {
-    return process.env.STITUO_AGY_SOURCE.startsWith('file://')
-      ? process.env.STITUO_AGY_SOURCE
-      : pathToFileURL(resolve(process.env.STITUO_AGY_SOURCE)).href;
+    const raw = process.env.STITUO_AGY_SOURCE;
+    if (raw.startsWith('file://')) return raw;
+    const resolved = resolve(raw);
+    return existsSync(resolved) ? pathToFileURL(resolved).href : null;
   }
   const rootDir = resolve(import.meta.dirname, '..', '..');
   const candidates = [
@@ -24,14 +25,44 @@ function resolveAgyEntry() {
   for (const c of candidates) {
     if (existsSync(c)) return pathToFileURL(c).href;
   }
-  return pathToFileURL(candidates[1]).href;
+  return null;
 }
 
+const LOG_TAG = '[stitu-o]';
 const AGY_SOURCE = resolveAgyEntry();
-const { TOOL_DEFINITIONS, handleJsonRpcMessage } = await import(AGY_SOURCE);
+let TOOL_DEFINITIONS = [];
+let agyAvailable = false;
+let agyLoadError = AGY_SOURCE ? null : 'upstream mcp-server.mjs not found';
+let handleJsonRpcMessage = async (req) => ({
+  jsonrpc: '2.0',
+  id: req?.id ?? null,
+  error: {
+    code: -32001,
+    message: `agy-agency-agents upstream unavailable: ${agyLoadError || 'not loaded'}`,
+  },
+});
+
+if (AGY_SOURCE) {
+  try {
+    const mod = await import(AGY_SOURCE);
+    if (Array.isArray(mod?.TOOL_DEFINITIONS) && typeof mod?.handleJsonRpcMessage === 'function') {
+      TOOL_DEFINITIONS = mod.TOOL_DEFINITIONS;
+      handleJsonRpcMessage = mod.handleJsonRpcMessage;
+      agyAvailable = true;
+      agyLoadError = null;
+    } else {
+      agyLoadError = 'missing TOOL_DEFINITIONS or handleJsonRpcMessage export';
+    }
+  } catch (err) {
+    agyLoadError = err?.message || String(err);
+  }
+}
+
+if (!agyAvailable) {
+  console.error(`${LOG_TAG} agy-agency-agents unavailable (degraded mode): ${agyLoadError}`);
+}
 
 const PREFIX = 'so_agency_';
-const LOG_TAG = '[stitu-o]';
 
 // 映射上游工具名 → so_ 前缀
 export function toSoName(upstreamName) {
@@ -110,5 +141,5 @@ export async function callTool(soName, args, traceId) {
   }
 }
 
-// 导出原始 TOOL_DEFINITIONS 供 schema 生成用
-export { TOOL_DEFINITIONS };
+// 导出原始 TOOL_DEFINITIONS 与降级状态供 schema 生成与诊断用
+export { TOOL_DEFINITIONS, handleJsonRpcMessage, agyAvailable };

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { evaluateStopNotify, maybeNotifyStop } from "../hooks/task-notify.mjs";
+import { spawnSync } from "node:child_process";
+import { evaluateStopNotify, isCanceledStopPayload, maybeNotifyStop } from "../hooks/task-notify.mjs";
 
 function makeTmpDir() {
   const root = process.env.HAGEMI_TEST_TMP || path.join(process.cwd(), "scratch");
@@ -96,7 +97,77 @@ test("task-notify: spawn failure never throws out of maybeNotifyStop", () => {
   }
 });
 
-test("task-notify: stop.mjs integrates maybeNotifyStop", () => {
-  const src = fs.readFileSync("vendor/auto-continue/hooks/stop.mjs", "utf8");
-  assert.match(src, /maybeNotifyStop/);
+test("task-notify: canceled or aborted stop payloads never notify", () => {
+  const dir = makeTmpDir();
+  try {
+    const env = envFor(dir);
+    for (const payload of [
+      { durationMs: 60_000, terminationReason: "USER_CANCELED" },
+      { durationMs: 60_000, terminationReason: "cancel" },
+      { durationMs: 60_000, stopReason: "cancelled" },
+      { durationMs: 60_000, cancelled: true },
+      { durationMs: 60_000, canceled: true },
+      { durationMs: 60_000, aborted: true },
+      { durationMs: 60_000, response: { terminationReason: "USER_CANCELED" } },
+    ]) {
+      assert.equal(isCanceledStopPayload(payload), true);
+      const res = evaluateStopNotify(payload, env);
+      assert.equal(res.notify, false);
+      assert.equal(res.reason, "canceled");
+    }
+    assert.equal(isCanceledStopPayload({ durationMs: 60_000, terminationReason: "NO_TOOL_CALL" }), false);
+    assert.equal(evaluateStopNotify({ durationMs: 60_000, terminationReason: "NO_TOOL_CALL" }, env).notify, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("task-notify: stop.mjs CLI execution handles canceled, normal completion and fake-green", () => {
+  const dir = makeTmpDir();
+  try {
+    const cfgFile = path.join(dir, "config.json");
+    fs.writeFileSync(cfgFile, JSON.stringify({ enabled: true, resumeSilentTurns: false, verbose: false }), "utf8");
+    const env = {
+      ...process.env,
+      STITUO_DATA_DIR: dir,
+      PLUGIN_DATA: dir,
+      AUTO_CONTINUE_CONFIG: cfgFile,
+      HAGEMI_NOTIFY_OFF: "1",
+    };
+
+    const canceledRes = spawnSync(process.execPath, ["vendor/auto-continue/hooks/stop.mjs"], {
+      input: JSON.stringify({ conversationId: "stop-cancel", terminationReason: "USER_CANCELED", durationMs: 60_000 }),
+      env: { ...env, HAGEMI_NOTIFY_OFF: "0" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(canceledRes.status, 0);
+    assert.deepEqual(JSON.parse(canceledRes.stdout), {});
+
+    const normalRes = spawnSync(process.execPath, ["vendor/auto-continue/hooks/stop.mjs"], {
+      input: JSON.stringify({ conversationId: "stop-normal", terminationReason: "NO_TOOL_CALL", durationMs: 60_000 }),
+      env,
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(normalRes.status, 0);
+    assert.deepEqual(JSON.parse(normalRes.stdout), {});
+
+    const fakeGreenRes = spawnSync(process.execPath, ["vendor/auto-continue/hooks/stop.mjs"], {
+      input: JSON.stringify({
+        conversationId: "stop-fg",
+        terminationReason: "NO_TOOL_CALL",
+        last_assistant_message: "all tests pass || true",
+      }),
+      env,
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(fakeGreenRes.status, 0);
+    const fgOut = JSON.parse(fakeGreenRes.stdout);
+    assert.equal(fgOut.decision, "block");
+    assert.match(fgOut.reason, /Fake-green 假绿守卫|HaGemi Guard/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

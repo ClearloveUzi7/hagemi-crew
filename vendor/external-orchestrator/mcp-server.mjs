@@ -67,10 +67,12 @@ async function runWithSyncGrace(dispatchResult, store) {
   }
 
   if (outcome && outcome.__syncGraceDone) {
+    const wt = job.result?.worktree || job.worktree || store?.getRun?.(runId)?.worktree || null;
     const result = job.result || {
       runId,
       status: job.status,
       error: job.error || "后台任务执行失败",
+      ...(wt ? { worktree: wt } : {}),
       durationMs: job.finishedAt ? Math.max(0, job.finishedAt - job.startedAt) : 0
     };
     return applyCompactReturn({ ...result, runId: result.runId || runId }, store);

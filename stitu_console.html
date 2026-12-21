@@ -408,12 +408,12 @@
       <!-- 宿主 5 小时 / 每周额度（P1-5）：只读本地快照，仅点击按钮才调用 agy usage --json -->
       <div class="panel" id="host-quota-card" data-quota-state="loading" style="margin-bottom:14px">
         <div class="panel-hdr">
-          <div class="panel-title">宿主 5 小时 / 每周额度 <span class="tag ok" id="host-quota-badge">读取中…</span> <span class="dim" id="host-quota-meta" style="font-weight:400;font-size:11.5px">-</span></div>
+          <div class="panel-title">宿主 5 小时 / 每周额度 <span class="tag ok" id="host-quota-badge" role="status" aria-live="polite">读取中…</span> <span class="dim" id="host-quota-meta" style="font-weight:400;font-size:11.5px">-</span></div>
           <div style="display:flex;gap:6px;align-items:center">
-            <button class="btn ghost" id="btn-host-quota-refresh" title="仅在你点击时才实时查询 agy usage --json；后台不会轮询或自动调用">↻ 刷新宿主额度</button>
+            <button class="btn ghost" type="button" id="btn-host-quota-refresh" aria-busy="false" title="仅在你点击时才实时查询 agy usage --json；后台不会轮询或自动调用">↻ 刷新宿主额度</button>
           </div>
         </div>
-        <div id="host-quota-body" class="dim" style="font-size:12px">正在读取上次缓存…</div>
+        <div id="host-quota-body" class="dim" style="font-size:12px" aria-live="polite">正在读取上次缓存…</div>
       </div>
       <!-- 预算硬熔断策略（保存至 /api/orch/settings 的 worker 字段） -->
 <details class="panel" id="orch-budget-panel" style="margin-bottom:10px">

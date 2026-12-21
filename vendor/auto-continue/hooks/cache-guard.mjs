@@ -14,15 +14,40 @@ const DAEMON_PROMOTE_SEC = 1800;
 
 function readStdin(timeoutMs = 4000) {
   return new Promise((resolve) => {
+    if (process.stdin.isTTY) return resolve("");
     let data = "";
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(data); } };
-    const timer = setTimeout(finish, timeoutMs);
+    const onData = (chunk) => { data += chunk; };
+    const onEnd = () => finish(false);
+    const onError = () => finish(false);
+    const finish = (timedOut) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      process.stdin.off("data", onData);
+      process.stdin.off("end", onEnd);
+      process.stdin.off("error", onError);
+      try { process.stdin.pause(); } catch { /* ignore */ }
+      try { process.stdin.unref?.(); } catch { /* ignore */ }
+      if (timedOut) {
+        process.stdin.once("error", () => {});
+        try { process.stdin.destroy(); } catch { /* ignore */ }
+      }
+      resolve(data);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => { data += chunk; });
-    process.stdin.on("end", () => { clearTimeout(timer); finish(); });
-    process.stdin.on("error", () => { clearTimeout(timer); finish(); });
+    process.stdin.on("data", onData);
+    process.stdin.on("end", onEnd);
+    process.stdin.on("error", onError);
   });
+}
+
+function positiveNumberOr(raw, fallback) {
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 export function resolveCacheGuardConfig(env = process.env) {
@@ -31,9 +56,9 @@ export function resolveCacheGuardConfig(env = process.env) {
     ? true
     : ["1", "true", "on"].includes(String(raw).toLowerCase());
   return {
-    minTokens: Number(env.HAGEMI_CACHE_MIN_TOKENS || 150_000),
-    minSteps: Number(env.HAGEMI_CACHE_MIN_STEPS || 60),
-    wakeupSec: Number(env.HAGEMI_CACHE_WAKEUP_SEC || 210),
+    minTokens: positiveNumberOr(env.HAGEMI_CACHE_MIN_TOKENS, 150_000),
+    minSteps: positiveNumberOr(env.HAGEMI_CACHE_MIN_STEPS, 60),
+    wakeupSec: positiveNumberOr(env.HAGEMI_CACHE_WAKEUP_SEC, 210),
     daemonPromoteSec: DAEMON_PROMOTE_SEC,
     allowOverwrite,
   };

@@ -26,17 +26,19 @@ function isInside(parent, child) {
 }
 
 export function git(cwd, args, opts = {}) {
-  const { input, allowFail = false, trim = true } = opts;
+  const { input, allowFail = false, trim = true, encoding = "utf8" } = opts;
   const hasInput = input !== undefined;
+  const wantBuffer = encoding === null || encoding === "buffer";
   try {
     const out = execFileSync("git", args, {
       cwd,
-      encoding: "utf8",
+      ...(wantBuffer ? {} : { encoding }),
       input: hasInput ? input : undefined,
       stdio: [hasInput ? "pipe" : "ignore", "pipe", "pipe"],
       maxBuffer: GIT_MAX_BUFFER,
       windowsHide: true,
     });
+    if (wantBuffer || Buffer.isBuffer(out)) return Buffer.from(out);
     return trim ? String(out).trim() : String(out);
   } catch (err) {
     if (allowFail) return null;
@@ -137,6 +139,57 @@ function removeWorktreeMeta(baseDir, id) {
     fs.rmSync(metaFileFor(baseDir, id), { force: true });
   } catch {
     // 忽略 meta 清理失败
+  }
+}
+
+function findWorktreeMeta(baseDir, wtPath, safeIdHint) {
+  const candidates = [];
+  if (safeIdHint) candidates.push(String(safeIdHint));
+  if (wtPath) {
+    const base = path.basename(path.resolve(String(wtPath)));
+    if (base && !candidates.includes(base)) candidates.push(base);
+  }
+  for (const id of candidates) {
+    const m = readWorktreeMeta(baseDir, id);
+    if (m && (!wtPath || !m.wtPath || samePath(m.wtPath, wtPath))) {
+      return m;
+    }
+  }
+  if (!wtPath) return null;
+  try {
+    const dir = metaDirFor(baseDir);
+    if (!fs.existsSync(dir)) return null;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith(".json")) continue;
+      const m = readWorktreeMeta(baseDir, name.slice(0, -5));
+      if (m && m.wtPath && samePath(m.wtPath, wtPath)) return m;
+    }
+  } catch {
+    // 忽略目录扫描异常
+  }
+  return null;
+}
+
+function removeWorktreeMetaEntries(baseDir, wtPath, safeIdHint) {
+  if (safeIdHint) removeWorktreeMeta(baseDir, String(safeIdHint));
+  if (wtPath) {
+    const base = path.basename(path.resolve(String(wtPath)));
+    if (base) removeWorktreeMeta(baseDir, base);
+    try {
+      const dir = metaDirFor(baseDir);
+      if (fs.existsSync(dir)) {
+        for (const name of fs.readdirSync(dir)) {
+          if (!name.endsWith(".json")) continue;
+          const id = name.slice(0, -5);
+          const m = readWorktreeMeta(baseDir, id);
+          if (m && m.wtPath && samePath(m.wtPath, wtPath)) {
+            removeWorktreeMeta(baseDir, id);
+          }
+        }
+      }
+    } catch {
+      // 忽略扫描异常
+    }
   }
 }
 
@@ -280,44 +333,154 @@ export function collectWorktreePatch(wtPath) {
   const nodeModulesIgnored = isIgnoredByGit(cwd, "node_modules");
   git(cwd, nodeModulesIgnored ? ["add", "-N", "--", "."] : ["add", "-N", "--", ".", excludeNodeModules]);
   const status = git(cwd, ["status", "--short", "--", ".", excludeNodeModules]);
-  const patch = git(cwd, ["diff", "--binary", "HEAD", "--", ".", excludeNodeModules], { trim: false });
-  return { status, patch, hasChanges: Boolean(status) };
+  const patchBuffer = git(cwd, ["diff", "--binary", "HEAD", "--", ".", excludeNodeModules], {
+    trim: false,
+    encoding: "buffer",
+  });
+  const patch = patchBuffer.toString("utf8");
+  return { status, patch, patchBuffer, hasChanges: Boolean(status) };
+}
+
+function listPatchTouchedPaths(cwd, patchInput) {
+  const out = execFileSync("git", ["apply", "--numstat", "-z", "-"], {
+    cwd,
+    input: patchInput,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: GIT_MAX_BUFFER,
+    windowsHide: true,
+  }).toString("utf8");
+  const tokens = out.split("\0");
+  const rels = [];
+  const seen = new Set();
+  const pushRel = (p) => {
+    const clean = String(p || "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      rels.push(clean);
+    }
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok) continue;
+    const parts = tok.split("\t");
+    if (parts.length >= 3) {
+      const p = parts.slice(2).join("\t");
+      if (p) {
+        pushRel(p);
+      } else {
+        pushRel(tokens[i + 1]);
+        pushRel(tokens[i + 2]);
+        i += 2;
+      }
+    }
+  }
+  return rels;
+}
+
+function sandboxCheckThreeWay(cwd, patchInput) {
+  const gitDir = path.resolve(cwd, git(cwd, ["rev-parse", "--git-dir"]));
+  const indexRel = git(cwd, ["rev-parse", "--git-path", "index"]);
+  const indexPath = path.resolve(cwd, indexRel);
+  const rels = listPatchTouchedPaths(cwd, patchInput);
+  const tmpBase = path.dirname(gitDir);
+  const tmp = fs.mkdtempSync(path.join(tmpBase, ".hg-apply-chk-"));
+  try {
+    const tmpIndex = path.join(tmp, "index");
+    const tmpTree = path.join(tmp, "tree");
+    fs.mkdirSync(tmpTree, { recursive: true });
+    if (fs.existsSync(indexPath)) {
+      fs.copyFileSync(indexPath, tmpIndex);
+    }
+    for (const rel of rels) {
+      const src = path.join(cwd, rel);
+      const dst = path.join(tmpTree, rel);
+      if (fs.existsSync(src)) {
+        const st = fs.lstatSync(src);
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        if (st.isDirectory()) {
+          fs.mkdirSync(dst, { recursive: true });
+        } else if (st.isFile()) {
+          fs.copyFileSync(src, dst);
+        }
+      }
+    }
+    const env = { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: tmpTree, GIT_INDEX_FILE: tmpIndex };
+    if (rels.length > 0) {
+      try {
+        execFileSync("git", ["update-index", "--refresh", "-q", "--", ...rels], {
+          cwd: tmpTree,
+          env,
+          stdio: "ignore",
+          windowsHide: true,
+        });
+      } catch {
+        // 刷新 stat cache 允许非零退出（例如工作区原本有改动）
+      }
+    }
+    execFileSync("git", ["apply", "--3way", "--whitespace=nowarn", "-"], {
+      cwd: tmpTree,
+      env,
+      input: patchInput,
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: GIT_MAX_BUFFER,
+      windowsHide: true,
+    });
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      // 忽略临时目录清理异常
+    }
+  }
 }
 
 export function applyWorktreePatch(repoCwd, patch, opts = {}) {
-  const text = String(patch ?? "");
-  if (!text.trim()) return { applied: false, reason: "empty-patch" };
+  const isBuf = Buffer.isBuffer(patch);
+  const rawInput = isBuf ? patch : String(patch ?? "");
+  const isEmpty = isBuf ? rawInput.toString("utf8").trim() === "" : !rawInput.trim();
+  if (isEmpty) return { applied: false, reason: "empty-patch" };
   const cwd = path.resolve(String(repoCwd));
   const threeWay = opts.threeWay !== false;
   const runApply = (args) =>
     execFileSync("git", args, {
       cwd,
-      encoding: "utf8",
-      input: text,
+      input: rawInput,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: GIT_MAX_BUFFER,
       windowsHide: true,
     });
-  let firstErr = null;
-  if (threeWay) {
-    try {
-      runApply(["apply", "--3way", "--whitespace=nowarn", "-"]);
-      return { applied: true, threeWay: true };
-    } catch (err) {
-      firstErr = err;
-    }
-  }
+
+  let checkErr = null;
   try {
+    // 1. 先做只读 --check：可直接干净应用时绝不触碰 --3way，避免产生冲突标记。
+    runApply(["apply", "--check", "--whitespace=nowarn", "-"]);
     runApply(["apply", "--whitespace=nowarn", "-"]);
     return { applied: true, threeWay: false };
   } catch (err) {
-    const stderr = (err && err.stderr) || (firstErr && firstErr.stderr) || "";
-    const e = new Error(`git apply failed: ${String(stderr).trim() || err.message}`);
-    e.code = "PATCH_APPLY_FAILED";
-    e.stderr = String(stderr);
-    e.status = err && typeof err.status === "number" ? err.status : undefined;
-    throw e;
+    checkErr = err;
   }
+
+  let threeWayErr = null;
+  if (threeWay) {
+    try {
+      // 2. --check --3way 在冲突时会返回 0，因此用临时 index+worktree 沙箱预检；
+      // 仅当 3-way 无冲突时才真正落盘到主仓。
+      sandboxCheckThreeWay(cwd, rawInput);
+      runApply(["apply", "--3way", "--whitespace=nowarn", "-"]);
+      return { applied: true, threeWay: true };
+    } catch (err) {
+      threeWayErr = err;
+    }
+  }
+
+  const finalErr = threeWayErr || checkErr;
+  const stderr = (finalErr && finalErr.stderr) || (checkErr && checkErr.stderr) || "";
+  const msg = Buffer.isBuffer(stderr) ? stderr.toString("utf8") : String(stderr);
+  const e = new Error(`git apply failed: ${msg.trim() || finalErr?.message || "unknown error"}`);
+  e.code = "PATCH_APPLY_FAILED";
+  e.stderr = msg;
+  e.status = finalErr && typeof finalErr.status === "number" ? finalErr.status : undefined;
+  throw e;
 }
 
 export function removeWorkerWorktree(repoCwd, wtPath, branch, opts = {}) {
@@ -383,7 +546,7 @@ export function removeWorkerWorktree(repoCwd, wtPath, branch, opts = {}) {
     }
   }
   git(root, ["worktree", "prune"], { allowFail: true });
-  removeWorktreeMeta(baseDir, path.basename(target));
+  removeWorktreeMetaEntries(baseDir, target, opts.safeId);
 
   return {
     removed,
@@ -397,7 +560,8 @@ export function removeWorkerWorktree(repoCwd, wtPath, branch, opts = {}) {
 export function cleanupTimedOutWorktrees(repoCwd, opts = {}) {
   const root = path.resolve(String(repoCwd));
   const baseDir = resolveWorktreeBaseDir(root, opts.baseDir);
-  const maxAgeMsRaw = opts.maxAgeMs !== undefined ? Number(opts.maxAgeMs) : Number(process.env.HAGEMI_WORKTREE_TIMEOUT_MS);
+  const hasExplicitMaxAge = opts.maxAgeMs !== undefined;
+  const maxAgeMsRaw = hasExplicitMaxAge ? Number(opts.maxAgeMs) : Number(process.env.HAGEMI_WORKTREE_TIMEOUT_MS);
   const maxAgeMs = Number.isFinite(maxAgeMsRaw) && maxAgeMsRaw >= 0 ? maxAgeMsRaw : DEFAULT_TIMEOUT_MS;
   const now = opts.now !== undefined ? Number(opts.now) : Date.now();
   const force = Boolean(opts.force);
@@ -408,7 +572,7 @@ export function cleanupTimedOutWorktrees(repoCwd, opts = {}) {
     (w) => !samePath(w.path, root) && isInside(baseDir, w.path)
   );
   for (const w of entries) {
-    const meta = readWorktreeMeta(baseDir, path.basename(w.path));
+    const meta = findWorktreeMeta(baseDir, w.path);
     let createdAt = meta && Number.isFinite(Number(meta.createdAt)) ? Number(meta.createdAt) : null;
     if (createdAt === null) {
       try {
@@ -418,9 +582,19 @@ export function cleanupTimedOutWorktrees(repoCwd, opts = {}) {
       }
     }
     const ageMs = createdAt === null ? null : now - createdAt;
-    if (ageMs !== null && ageMs < maxAgeMs) continue;
+    const expiresAt = meta && Number.isFinite(Number(meta.expiresAt)) ? Number(meta.expiresAt) : null;
+    if (!hasExplicitMaxAge && expiresAt !== null) {
+      if (now < expiresAt) continue;
+    } else if (ageMs !== null && ageMs < maxAgeMs) {
+      continue;
+    }
     try {
-      const res = removeWorkerWorktree(root, w.path, w.branch, { force, deleteBranch, baseDir });
+      const res = removeWorkerWorktree(root, w.path, w.branch, {
+        force,
+        deleteBranch,
+        baseDir,
+        safeId: meta?.safeId,
+      });
       results.push({ ok: true, ageMs, ...res });
     } catch (err) {
       results.push({

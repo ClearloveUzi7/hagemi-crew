@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import {
   processReadGuard,
   inspectReadGate,
   fileFingerprint,
   resolveReadPath,
+  saveReadState,
 } from "../hooks/read-dedup-guard.mjs";
 
 function makeTmpDir() {
@@ -194,4 +196,106 @@ test("read-dedup-guard: hooks.json mounts PreToolUse read_file|view_file and Pos
   const post = hooks.PostToolUse || [];
   const mounted = post.some((g) => (g.hooks || []).some((h) => String(h.command).includes("read-dedup-guard.mjs") && String(h.command).includes("--post")));
   assert.equal(mounted, true);
+});
+
+test("read-dedup-guard: supports view_file AbsolutePath, TargetFile/targetFile and payload.cwd", () => {
+  const dir = makeTmpDir();
+  try {
+    fs.writeFileSync(path.join(dir, "sample.txt"), "hello\n", "utf8");
+    const env = { STITUO_DATA_DIR: dir };
+
+    assert.equal(resolveReadPath({ AbsolutePath: "sample.txt" }, dir), path.join(dir, "sample.txt"));
+    assert.equal(resolveReadPath({ TargetFile: "sample.txt" }, dir), path.join(dir, "sample.txt"));
+    assert.equal(resolveReadPath({ targetFile: "sample.txt" }, dir), path.join(dir, "sample.txt"));
+
+    const viewPayload = JSON.stringify({
+      conversationId: "conv-cwd",
+      cwd: dir,
+      toolCall: { name: "view_file", args: { AbsolutePath: "sample.txt", StartLine: 1, EndLine: 5 } },
+    });
+    assert.deepEqual(processReadGuard(viewPayload, { env, now: 1_000 }), {});
+    assert.equal(processReadGuard(viewPayload, { env, now: 2_000 }).decision, "deny");
+
+    const postReplace = JSON.stringify({
+      conversationId: "conv-cwd",
+      workingDirectory: dir,
+      toolCall: { name: "replace_file_content", args: { TargetFile: "sample.txt" } },
+    });
+    assert.deepEqual(processReadGuard(postReplace, { env, now: 3_000, isPost: true }), {});
+    assert.deepEqual(processReadGuard(viewPayload, { env, now: 4_000 }), {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("read-dedup-guard: Windows path case differences dedup and unlock consistently", { skip: process.platform !== "win32" }, () => {
+  const dir = makeTmpDir();
+  try {
+    const file = path.join(dir, "SampleCase.txt");
+    fs.writeFileSync(file, "case-test\n", "utf8");
+    const env = { STITUO_DATA_DIR: dir };
+    const upperPath = file.replace(/^[a-z]:/i, (m) => m.toUpperCase());
+    const lowerPath = file.toLowerCase();
+
+    assert.deepEqual(processReadGuard(payload(upperPath), { env, cwd: dir, now: 1_000 }), {});
+    assert.equal(processReadGuard(payload(lowerPath), { env, cwd: dir, now: 2_000 }).decision, "deny");
+
+    const postEdit = JSON.stringify({
+      conversationId: "conv-1",
+      toolCall: { name: "write_to_file", args: { TargetFile: upperPath.toUpperCase() } },
+    });
+    assert.deepEqual(processReadGuard(postEdit, { env, cwd: dir, now: 3_000, isPost: true }), {});
+    assert.deepEqual(processReadGuard(payload(lowerPath), { env, cwd: dir, now: 4_000 }), {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("read-dedup-guard: saveReadState cleans up tmp file on failure", () => {
+  const dir = makeTmpDir();
+  try {
+    const blockingDir = path.join(dir, "state-dir");
+    fs.mkdirSync(blockingDir, { recursive: true });
+    saveReadState(blockingDir, { sessions: {} });
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("read-dedup-guard: CLI subprocess dedups and unlocks via stdin/stdout", () => {
+  const dir = makeTmpDir();
+  try {
+    fs.writeFileSync(path.join(dir, "cli.txt"), "abc\n", "utf8");
+    const env = { ...process.env, STITUO_DATA_DIR: dir };
+    const hook = "vendor/external-orchestrator/hooks/read-dedup-guard.mjs";
+    const readInput = JSON.stringify({
+      conversationId: "conv-cli",
+      cwd: dir,
+      toolCall: { name: "view_file", args: { AbsolutePath: "cli.txt" } },
+    });
+
+    const r1 = spawnSync(process.execPath, [hook], { input: readInput, env, encoding: "utf8", timeout: 5000 });
+    assert.equal(r1.status, 0);
+    assert.deepEqual(JSON.parse(r1.stdout), {});
+
+    const r2 = spawnSync(process.execPath, [hook], { input: readInput, env, encoding: "utf8", timeout: 5000 });
+    assert.equal(r2.status, 0);
+    assert.equal(JSON.parse(r2.stdout).decision, "deny");
+
+    const postInput = JSON.stringify({
+      conversationId: "conv-cli",
+      cwd: dir,
+      toolCall: { name: "replace_file_content", args: { TargetFile: "cli.txt" } },
+    });
+    const rPost = spawnSync(process.execPath, [hook, "--post"], { input: postInput, env, encoding: "utf8", timeout: 5000 });
+    assert.equal(rPost.status, 0);
+    assert.deepEqual(JSON.parse(rPost.stdout), {});
+
+    const r3 = spawnSync(process.execPath, [hook], { input: readInput, env, encoding: "utf8", timeout: 5000 });
+    assert.equal(r3.status, 0);
+    assert.deepEqual(JSON.parse(r3.stdout), {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

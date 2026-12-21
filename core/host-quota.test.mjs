@@ -107,6 +107,26 @@ test("parseUsageJson：真实形状解析出 groups/buckets、5h 标志、缺省
   assert.equal(parseUsageJson("not json").code, "QUOTA_PARSE_FAILED");
   assert.equal(parseUsageJson("{}").code, "QUOTA_PARSE_FAILED");
   assert.equal(parseUsageJson(JSON.stringify({ command: { data: { groups: [{ name: "G", buckets: [] }] } } })).code, "QUOTA_PARSE_FAILED");
+
+  // clampFraction 拒绝布尔、数组/对象和纯空白字符串，仅接受 number 或非空数字字符串
+  const oddFracs = parseUsageJson(JSON.stringify({
+    groups: [{
+      name: "G",
+      buckets: [
+        { id: "bool-false", window: "5h", remaining_fraction: false },
+        { id: "bool-true", window: "5h", remaining_fraction: true },
+        { id: "arr", window: "5h", remaining_fraction: [0.5] },
+        { id: "blank", window: "5h", remaining_fraction: "   " },
+        { id: "num-str", window: "5h", remaining_fraction: "0.42" },
+      ],
+    }],
+  }));
+  assert.equal(oddFracs.ok, true);
+  assert.equal(oddFracs.groups[0].buckets[0].remainingFraction, null);
+  assert.equal(oddFracs.groups[0].buckets[1].remainingFraction, null);
+  assert.equal(oddFracs.groups[0].buckets[2].remainingFraction, null);
+  assert.equal(oddFracs.groups[0].buckets[3].remainingFraction, null);
+  assert.equal(oddFracs.groups[0].buckets[4].remainingFraction, 0.42);
 });
 
 test("快照缓存：缺文件 exists:false；原子写入后可读；超龄 stale；损坏缓存返回 OK:false 不抛异常", () => {
@@ -138,6 +158,25 @@ test("快照缓存：缺文件 exists:false；原子写入后可读；超龄 sta
     assert.equal(corrupt.ok, false);
     assert.equal(corrupt.code, "QUOTA_CACHE_CORRUPT");
     assert.equal(corrupt.snapshot, null);
+
+    // fetchedAtMs 为 null / "" / false / 0 时必须判定为损坏快照，不能被 Number(...) 强转为 0 通过
+    for (const badFetchedAtMs of [null, "", false, 0]) {
+      fs.writeFileSync(file, JSON.stringify({
+        schema: HOST_QUOTA_SCHEMA,
+        fetchedAtMs: badFetchedAtMs,
+        groups: [],
+      }), "utf8");
+      const badShape = readQuotaSnapshot({ dataDir: dir, now: 1_000_000 });
+      assert.equal(badShape.ok, false);
+      assert.equal(badShape.code, "QUOTA_CACHE_CORRUPT");
+      assert.equal(badShape.snapshot, null);
+    }
+
+    // writeQuotaSnapshot 在 rename 失败时应清理临时文件并抛出
+    const failDir = path.join(dir, "rename-fail");
+    fs.mkdirSync(quotaSnapshotPath(failDir), { recursive: true });
+    assert.throws(() => writeQuotaSnapshot(failDir, snap));
+    assert.deepEqual(fs.readdirSync(failDir), ["host-quota.json"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -201,6 +240,17 @@ test("service.refresh 失败分类并保留旧快照：非零退出/超时/缺 C
     assert.equal(f1.stale, true);
     assert.equal(f1.ageSec, 90);
     assert.equal(fs.readFileSync(quotaSnapshotPath(dir), "utf8"), fileBefore);
+
+    // err.message 含 "timed out"（模拟 execFile 拼接 stderr）但 killed=false 且非 ETIMEDOUT，应归类为 QUOTA_REFRESH_FAILED 而非 TIMEOUT
+    const msgTimedOutExec = fakeExecFile(() => ({
+      error: Object.assign(new Error("Command failed: agy usage --json\nupstream request timed out"), { killed: false, code: 1 }),
+      stderr: "",
+    }));
+    const svcMsgTimedOut = createHostQuotaService({ dataDir: dir, agyBin: "agy", execFileImpl: msgTimedOutExec, now: () => nowMs, timeoutMs: 3000 });
+    const fMsgTimedOut = await svcMsgTimedOut.refresh();
+    assert.equal(fMsgTimedOut.ok, false);
+    assert.equal(fMsgTimedOut.code, "QUOTA_REFRESH_FAILED");
+    assert.equal(fMsgTimedOut.snapshot.fetchedAtMs, 1_000_000);
 
     const timeoutExec = fakeExecFile(() => ({ error: Object.assign(new Error("spawn timeout"), { killed: true, signal: "SIGTERM" }) }));
     const svcTimeout = createHostQuotaService({ dataDir: dir, agyBin: "agy", execFileImpl: timeoutExec, now: () => nowMs, timeoutMs: 3000 });

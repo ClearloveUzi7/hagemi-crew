@@ -415,7 +415,7 @@ const API = {
   skillPoolUnmount: (payload) => API.j('/api/skills/pool/unmount', { method: 'POST', body: JSON.stringify(payload || {}) }),
   skillPoolRemove: (payload) => API.j('/api/skills/pool/remove', { method: 'POST', body: JSON.stringify(payload || {}) }),
   hostQuota: () => API.j('/api/host-quota'),
-  hostQuotaRefresh: () => API.j('/api/host-quota/refresh', { method: 'POST', body: '{}', timeoutMs: 25000 }),
+  hostQuotaRefresh: () => API.j('/api/host-quota/refresh', { method: 'POST', body: '{}', timeoutMs: 35000 }),
   projectsList: () => API.j('/api/projects', { timeoutMs: 25000 }),
   translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }), timeoutMs: 60000 }),
   promptOptimize: (payload) => API.j('/api/prompt/optimize', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),

@@ -31,13 +31,34 @@ export function loadIdleState(stateFile) {
   }
 }
 
+const IDLE_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const IDLE_STATE_MAX_CONVS = 200;
+
 export function saveIdleState(stateFile, state) {
+  let tmp = "";
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    const tmp = `${stateFile}.${process.pid}.${Date.now()}.tmp`;
+    tmp = `${stateFile}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
     fs.renameSync(tmp, stateFile);
-  } catch { /* 状态写入失败不阻断宿主 */ }
+  } catch {
+    if (tmp) {
+      try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    }
+  }
+}
+
+function pruneIdleState(state, now = Date.now()) {
+  for (const [id, entry] of Object.entries(state)) {
+    if (!entry || typeof entry !== "object" || now - Number(entry.lastBlockedAt || 0) > IDLE_STATE_TTL_MS) {
+      delete state[id];
+    }
+  }
+  const ids = Object.keys(state);
+  if (ids.length > IDLE_STATE_MAX_CONVS) {
+    ids.sort((a, b) => Number(state[a]?.lastBlockedAt || 0) - Number(state[b]?.lastBlockedAt || 0));
+    for (const id of ids.slice(0, ids.length - IDLE_STATE_MAX_CONVS)) delete state[id];
+  }
 }
 
 export function evaluateIdleWakeup(payload, { now = Date.now(), config = resolveIdleConfig() } = {}) {
@@ -47,11 +68,13 @@ export function evaluateIdleWakeup(payload, { now = Date.now(), config = resolve
   if (!IDLE_NOTICE_RE.test(promptText) || hasUndelivered) return { output: {}, recorded: false };
 
   const state = loadIdleState(config.stateFile);
+  pruneIdleState(state, now);
   const prev = state[convId] || {};
   const lastAt = Number(prev.lastBlockedAt || 0);
   if (now - lastAt < config.cooldownMs) return { output: {}, recorded: false };
 
   state[convId] = { lastBlockedAt: now, count: Number(prev.count || 0) + 1 };
+  pruneIdleState(state, now);
   saveIdleState(config.stateFile, state);
 
   if (config.blockEnabled) {
@@ -75,14 +98,33 @@ export function handleIdleWakeupRaw(raw, { env = process.env, now = Date.now(), 
 
 function readStdin(timeoutMs = 4000) {
   return new Promise((resolve) => {
+    if (process.stdin.isTTY) return resolve("");
     let data = "";
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(data); } };
-    const timer = setTimeout(finish, timeoutMs);
+    const onData = (chunk) => { data += chunk; };
+    const onEnd = () => finish(false);
+    const onError = () => finish(false);
+    const finish = (timedOut) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      process.stdin.off("data", onData);
+      process.stdin.off("end", onEnd);
+      process.stdin.off("error", onError);
+      try { process.stdin.pause(); } catch { /* ignore */ }
+      try { process.stdin.unref?.(); } catch { /* ignore */ }
+      if (timedOut) {
+        process.stdin.once("error", () => {});
+        try { process.stdin.destroy(); } catch { /* ignore */ }
+      }
+      resolve(data);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => { data += chunk; });
-    process.stdin.on("end", () => { clearTimeout(timer); finish(); });
-    process.stdin.on("error", () => { clearTimeout(timer); finish(); });
+    process.stdin.on("data", onData);
+    process.stdin.on("end", onEnd);
+    process.stdin.on("error", onError);
   });
 }
 

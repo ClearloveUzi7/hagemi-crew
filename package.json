@@ -3,6 +3,12 @@
   "version": "2.4.0",
   "private": true,
   "description": "HaGemi Crew (哈基米工程队) — Antigravity All-in-One Studio",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "bin": {
+    "hagemi-crew": "mcp-server.mjs"
+  },
   "scripts": {
     "check": "node scripts/syntax-check.mjs",
     "check:prefix": "node scripts/check-prefix-budget.mjs",

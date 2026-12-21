@@ -6,15 +6,5 @@
     "url": "https://github.com/ClearloveUzi7/hagemi-crew",
     "source": "github"
   },
-  "version": "2.4.0",
-  "packages": [
-    {
-      "registryType": "npm",
-      "identifier": "hagemi-crew",
-      "version": "2.4.0",
-      "transport": {
-        "type": "stdio"
-      }
-    }
-  ]
+  "version": "2.4.0"
 }

@@ -40,7 +40,7 @@
 - **Skills Market → Project Skill Pool**: preview and convert Cursor `.mdc`, rule directories, Claude `SKILL.md`, Codex `AGENTS.md`, and Antigravity skill directories into unified skills, import them into the pool, then mount / unmount / remove per target project (into `.agy/skills`).
 - **Dispatch-layer upgrades**: `so_worker_execute` accepts `useWorktree` (runs in an isolated Git worktree created from HEAD, then applies the patch back) and `dependsOn` (blocked dispatch returns `blockedBy`); run cards gain dependency and evidence rows; command executions keep sanitized evidence logs verified by sha256 / size / path boundaries.
 - **Automatic compact return**: large JSON array / JSONL tool results are crushed under 8,800 B with anomalies preserved first, and metadata includes `fullLogPath` pointing to the complete persisted log.
-- **Hardened background hooks**: `cache-guard` now rewrites `NotificationTimeoutSeconds` by default (long steps capped at 210s, `>=1800s` auto-sets `IsDaemon:true`); `read-dedup-guard` matches `read_file|view_file`; `idle-wakeup-guard` blocks idle wakeups.
+- **Hardened background hooks**: `cache-guard` now rewrites `NotificationTimeoutSeconds` by default (long steps capped at 210s, `>=1800s` auto-sets `IsDaemon:true`); `read-dedup-guard` matches `read_file|view_file`; `idle-wakeup-guard` detects and logs idle wakeups with zero injection (`{}`) by default (only emits `block` when `HAGEMI_IDLE_BLOCK_VERIFIED=1`).
 - **Offline quota audit**: `node scripts/audit-quota.mjs [transcript.jsonl]` reports cache hit rate and long-gap counts read-only.
 
 ---
@@ -97,7 +97,7 @@
 
 ## 📦 Installation & One-Click Updates
 
-- **Requirements**: Google Antigravity Desktop / IDE + Node.js `>= 18`
+- **Requirements**: Google Antigravity Desktop / IDE + Node.js `>= 22.5` (Node.js 24+ recommended; built-in `node:sqlite` for long-term memory index, zero external npm runtime dependencies)
 - **Install**: Download `hagemi-crew.tar.gz` from [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases) and extract into `%USERPROFILE%\.gemini\config\plugins\stitu-o-workbench` (Windows) or `~/.gemini/config/plugins/stitu-o-workbench` (macOS/Linux), then restart Antigravity.
 - **Updates**: Open **⚙ Settings** or **Guide** to auto-check versions and run **⬇ Update Now**.
 

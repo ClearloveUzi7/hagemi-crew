@@ -2,9 +2,9 @@
 
 > **版本**：v2.1（2026-12-21 复核微修；基于 v1 草稿 936 行）。
 > **v2.1 微修（2026-12-21 复核）**：修复 5 处边界（P2-2 异常值判定、P1-1 Windows 入口判断与 MCP 握手顺序、P1-2 `prev` 空值保护、P0-5 `spawn` 异步 `error` 监听和 Windows 11 勿扰提示）；品牌名按用户裁决统一为“哈基米工程队”（本地 `AGENTS.md` 已同步）。
-> **基线**：仓库 `E:\AGY-Office\AGY-Tools`，HEAD `e38f9ee`，`hagemi-crew@2.3.8`（`private: true`），本机 Node `v24.21.0`。
+> **基线**：仓库 `<repo>`，HEAD `e38f9ee`，`hagemi-crew@2.3.8`（`private: true`），本机 Node `v24.21.0`。
 > **v1 备份**：`hagemi_crew_fusion_roadmap.md.bak-20261221-1258`（SHA256 `735468A11490AD160F3574E8F4769B56900C329DEBFCB37640679026373ABD42`，被 `.gitignore` 的 `*.bak*` 忽略）。
-> **状态声明**：本文档仍是**规划稿**；除标注 **Observed** 的仓库事实外，所有预写代码**均未运行、未接入测试、未经宿主实测**。标 **Assumed** 的宿主字段/机制必须先实测；所有新增测试必须同时登记到 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的硬编码清单（当前各 38 个文件），否则 `verify:release` 不会执行它们。
+> **状态声明**：本文档仍是**规划稿**；除标注 **Observed** 的仓库事实外，所有预写代码**均未运行、未接入测试、未经宿主实测**。标 **Assumed** 的宿主字段/机制必须先实测；所有新增测试必须同时登记到 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的硬编码清单（当前各 39 个文件），否则 `verify:release` 不会执行它们。
 
 ---
 
@@ -64,7 +64,7 @@
 4. **Hook 协同顺序**：现有 `SessionStart`(1) → `PreInvocation`(2 个) → `PreToolUse`(1 组) → `PostInvocation`(1) → `Stop`(1)。新增 hook 必须写明挂载位置、timeout 与相互顺序；不得新增第二个 `Stop` hook 去竞争输出（通知改为 `stop.mjs` 内部旁路调用）。
 5. **Windows 安全边界（本机 PowerShell 5.1）**：规则/脚本不使用 `&&`、`||`、`grep`、`2>/dev/null` 等 POSIX 写法；不在 `PreToolUse` 中做复杂 shell 字符串拼接或改写 `cd`/`Set-Location`；外部命令值用环境变量/参数传递，避免 PowerShell 字符串注入。
 6. **测试与门禁**：任何新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单；每次改动后必须跑 `node core/assemble.mjs` → `node scripts/check-plugin-sync.mjs` → `npm run verify:release`（Observed：`check-plugin-sync` 要求 root 与 `plugin/` 逐字节一致）。
-7. **路径与 C 盘偏好**：临时目录/worktree 默认放到仓库同级 `scratch/`（如 `E:\AGY-Office\scratch\worktrees`），不要默认 `os.tmpdir()`；数据目录支持 `STITUO_DATA_DIR` / `EXTERNAL_ORCHESTRATOR_DATA_DIR` 覆盖（默认 `~/.gemini/...` 在 C 盘）。
+7. **路径与 C 盘偏好**：临时目录/worktree 默认放到仓库同级 `scratch/`（如 `<repo-parent>/scratch/worktrees`），不要默认 `os.tmpdir()`；数据目录支持 `STITUO_DATA_DIR` / `EXTERNAL_ORCHESTRATOR_DATA_DIR` 覆盖（默认 `~/.gemini/...` 在 C 盘）。
 8. **品牌名已裁决（2026-12-21 用户决定）**：统一使用“哈基米工程队”（英文 HaGemi Crew）。仓库 tracked 文件与 README 已是“哈基米工程队”（Observed：`git grep` 无“哈基米工作队”）；本地 gitignored `AGENTS.md` §1 原写“哈基米工作队”，已同步改正并备份。
 
 ---
@@ -673,7 +673,7 @@ export function inspectReadGate({ args, prev, sess, tokens, absPath }) {
 
 - **目标文件**：新增 `vendor/external-orchestrator/lib/worktree-sandbox.mjs`；**原全仓无 `useWorktree` 实现（Observed），2026-12-21 已落地库层并接入 `executor.mjs` / MCP schema（默认 `false`）**。
 - **v2 修正**：
-  1. **根目录移到 E 盘/仓库同级**：`const DEFAULT_ROOT = process.env.HAGEMI_WORKTREE_ROOT || path.join(path.dirname(root), "scratch", "worktrees");`（对 `E:\AGY-Office\AGY-Tools` 即 `E:\AGY-Office\scratch\worktrees`；不要默认 `os.tmpdir()`）；
+  1. **根目录移到 E 盘/仓库同级**：`const DEFAULT_ROOT = process.env.HAGEMI_WORKTREE_ROOT || path.join(path.dirname(root), "scratch", "worktrees");`（即 `<repo-parent>/scratch/worktrees`；不要默认 `os.tmpdir()`）；
   2. **依赖与 gitignored 文件**：新 worktree 没有 `node_modules/`、`plugin/`、`AGENTS.md`、`docs/`；运行测试前需 `npm ci` 或用 Windows junction 链接主仓 `node_modules`（`New-Item -ItemType Junction -Path <wt>\node_modules -Target <root>\node_modules`；junction 对 git 来说在 gitignored 目录内，不污染 status）；
   3. **合并回主树**：`git diff` 不包含未跟踪新文件，需先 `git -C <wt> add -N -- .`（或 `git add -A` 后 `git diff --cached`）再输出 patch；主仓用 `git apply --3way` 或人工审阅合并；冲突/失败要保留 worktree 供排查；
   4. **清理与并发**：`removeWorkerWorktree` 检查 dirty（非 `--force` 不删）、失败时 `git worktree prune`；增加并发上限（如默认 2）与超时清理；`safeId` 限制长度（<= 48）并做字符过滤；
@@ -758,7 +758,7 @@ export function removeWorkerWorktree(root, wtPath, branch, { force = false, dele
   - **REST `core/routes/host-quota.mjs`**（挂载在 `core/spa-proxy.mjs` 的 pipeline 之后）：`GET /api/host-quota` 只读缓存（200，`available/snapshot/ageSec/stale`，损坏缓存给 `QUOTA_CACHE_CORRUPT`，仍不 spawn）；`POST /api/host-quota/refresh` 仅此处触发实时查询，成功 200 带新快照，失败映射 504（TIMEOUT）/503（CLI_NOT_FOUND）/502（PARSE_FAILED、REFRESH_FAILED）/500（CACHE_WRITE_FAILED），响应体仍带旧快照与 `ageSec/stale`；其它路径不接管，错误方法 405。
   - **控制台 UI `assets/modules/host-quota.js`**：`#host-quota-card` 面板，打开仅 `GET /api/host-quota` 渲染（`data-quota-state = loading|empty|ok|stale|unavailable`），桶以 `[data-quota-bucket][data-quota-window]` 标签展示；只有点击 `#btn-host-quota-refresh`「↻ 刷新宿主额度」才 `POST /api/host-quota/refresh`（`timeoutMs: 25000`），刷新中按钮禁用，失败显示「暂不可用（保留旧快照）」并保留旧快照渲染；**全程无任何后台定时器/轮询**。
   - **测试**：`core/host-quota.test.mjs` 6 条（真实形状解析/BOM、快照原子写/stale/损坏、refresh 成功参数与 `read()` 零 spawn、失败分类保留旧快照、并发共享 in-flight、REST 路由与错误映射），已双处注册（`package.json` + `scripts/verify-all.mjs`）；`core/spa-proxy.smoke.test.mjs` 补 `/assets/modules/host-quota.js`、`/api/host-quota` 200 与字段断言；E2E `scripts/e2e-console-smoke.mjs` 断言 10（打开卡片只读 97.2% 且 `hits=0` → 点击刷新后 87.5% 且 `hits=1`），原断言 10 顺延为 11。
-  - **未跑/边界**：真实浏览器手工点按钮未跑（E2E 为 mock 后端 + 单测注入假 `execFileImpl`）；但真机 sidecar + 真 CLI 的 HTTP 链路已实测（Observed，2026-12-21 23:11，`scratch/host-quota-live-result.json`）：`GET /api/host-quota` 初始 `available:false` → `POST /api/host-quota/refresh` 返回 200 `fetchedAt=2026-12-21T15:11:10.640Z`（`gemini-5h` 85.1%、`3p-5h` 100%、`gemini-weekly` 87.8%、`3p-weekly` 53.4%）→ 再次 GET 同 `fetchedAt` 且 `ageSec=11`，快照文件 `C:\\Users\\111\\.gemini\\stitu-o-studio\\host-quota.json` 已落盘且与响应一致。
+  - **未跑/边界**：真实浏览器手工点按钮未跑（E2E 为 mock 后端 + 单测注入假 `execFileImpl`）；但真机 sidecar + 真 CLI 的 HTTP 链路已实测（Observed，2026-12-21 23:11，`scratch/host-quota-live-result.json`）：`GET /api/host-quota` 初始 `available:false` → `POST /api/host-quota/refresh` 返回 200 `fetchedAt=2026-12-21T15:11:10.640Z`（`gemini-5h` 85.1%、`3p-5h` 100%、`gemini-weekly` 87.8%、`3p-weekly` 53.4%）→ 再次 GET 同 `fetchedAt` 且 `ageSec=11`，快照文件 `$HOME/.gemini/stitu-o-studio/host-quota.json` 已落盘且与响应一致。
 
 ---
 
@@ -900,7 +900,7 @@ export function crushJsonl(text, opts = {}) {
 
 ### 6.1 每阶段通用门禁（Observed）
 
-- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 38 个文件，硬编码）。
+- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 39 个文件，硬编码）。
 - 发布前命令：
 
 ```powershell
@@ -960,7 +960,7 @@ npm run verify:release
 | Windows 通知 | Windows 11 专注助手/勿扰模式会静默抑制托盘气泡 | 实测前确认系统通知开关；必要时控制台日志/声音兜底 |
 
 - **§7 真实宿主探针进度（Observed，2026-12-21）**：
-  - 本机 `agy.exe` 位于 `C:\Users\111\.local\bin\agy.exe`；`agy plugin list` 显示已安装的是旧名 `stitu-o-workbench` v1.9.0（`C:\Users\111\.gemini\config\plugins\stitu-o-workbench\hooks.json` 用绝对路径指向本仓库 `vendor/...` hooks；单个 hook 组件），本仓库 `plugin/`（`hagemi-crew` 2.3.8）未安装。**重要（Observed，2026-12-21 23:11）**：该宿主 `hooks.json` 原版只挂了旧的 5 类事件，缺少 `cache-guard` / `read-dedup-guard` / `idle-wakeup-guard` / `PostToolUse`；已按仓库根 `hooks.json` 全量同步（before SHA `cf04c7b7…47ad`，after `d1858966…97bf4`，备份 `hooks.json.bak-before-full-mounts-202612211511`）。宿主会话启动时加载 hooks、不支持热替换，所以**新挂载需重启/新开会话才生效**；回滚：把备份文件复制回 `hooks.json`。
+  - 本机 `agy.exe` 位于 `$HOME/.local/bin/agy.exe`；`agy plugin list` 显示已安装的是旧名 `stitu-o-workbench` v1.9.0（`$HOME/.gemini/config/plugins/stitu-o-workbench/hooks.json` 用绝对路径指向本仓库 `vendor/...` hooks；单个 hook 组件），本仓库 `plugin/`（`hagemi-crew` 2.3.8）未安装。**重要（Observed，2026-12-21 23:11）**：该宿主 `hooks.json` 原版只挂了旧的 5 类事件，缺少 `cache-guard` / `read-dedup-guard` / `idle-wakeup-guard` / `PostToolUse`；已按仓库根 `hooks.json` 全量同步（before SHA `cf04c7b7…47ad`，after `d1858966…97bf4`，备份 `hooks.json.bak-before-full-mounts-202612211511`）。宿主会话启动时加载 hooks、不支持热替换，所以**新挂载需重启/新开会话才生效**；回滚：把备份文件复制回 `hooks.json`。
   - **真实宿主探针（Observed，2026-12-21 晚，agy CLI 1.6.1；`agy -p ... --dangerously-skip-permissions --print-timeout Ns --output-format stream-json`；日志 `scratch/p7-probe-notes.md`、`scratch/agy-host-probe-payloads.jsonl`、`scratch/agy-probe-run-{1..9}*.stream.jsonl`、`scratch/p7b-probe-summary.json`）**：
     - **PreToolUse 改写 ✅**（Run 2/7/8）：`CommandLine` 改写生效；`NotificationTimeoutSeconds`（原 600 → 210）输出 `Changed: NotificationTimeoutSeconds.`；`IsDaemon`（原 false → true，原 timeout 1800）输出 `Changed: IsDaemon.` 且响应变为 `Waiting for background task completion.`。
     - **read matcher ✅**（Run 9）：探针 matcher 写 `read_file|view_file`，读文件命中 `PreToolUse:read`，payload `toolCall.name="read_file"`、args `{Path}`；`view_file` 未作为 toolCall.name 出现（保留双别名覆盖）。
@@ -975,4 +975,4 @@ npm run verify:release
 
 ---
 
-*本 v2.1 文档由 2026-12-21 审阅结论修订并复核微修；原 v1 保留在 `hagemi_crew_fusion_roadmap.md.bak-20261221-1258`。审阅明细见 `docs/fusion-roadmap-review-2026-12-21.md`（`docs/` 被 `.gitignore` 忽略）。*
+*本 v2.1 文档由 2026-12-21 审阅结论修订并复核微修；原 v1 保留在 `hagemi_crew_fusion_roadmap.md.bak-20261221-1258`。审阅明细见本地评审稿（未提交，`docs/` 被 `.gitignore` 忽略）。*

@@ -503,6 +503,20 @@ test("现有路由兼容：/api/skills/installed 列出 junction 挂载项，uni
     assert.equal(ins.body.code, "SKILL_IS_POOL_MOUNT");
     assert.equal(pool.verify(entry.id).sha256, beforeHash);
 
+    const impCustom = await callRoute(handle, {
+      method: "POST", url: "/api/skills/import-custom",
+      body: {
+        slug: "alpha-skill",
+        scope: "project",
+        cwd: project,
+        content: "---\nname: alpha-skill\ndescription: overwrite attempt\n---\n\n# Overwritten\n",
+      },
+    });
+    assert.equal(impCustom.status, 409);
+    assert.equal(impCustom.body.ok, false);
+    assert.equal(impCustom.body.code, "SKILL_IS_POOL_MOUNT");
+    assert.equal(pool.verify(entry.id).sha256, beforeHash);
+
     // 普通（非 junction）项目 Skill 仍可走原 uninstall
     const realSkill = path.join(project, ".agy", "skills", "real-skill");
     fs.mkdirSync(realSkill, { recursive: true });
@@ -607,3 +621,170 @@ function canonicalPath(p) {
   try { real = fs.realpathSync(real); } catch { /* 保持原值 */ }
   return normalizeLinkTarget(real);
 }
+
+test("去重不再对损坏池条目静默放行：未 replace 报 POOL_TARGET_CORRUPT，replace:true 可修复", () => {
+  const tmp = mkTmp();
+  try {
+    const pool = newPool(tmp);
+    const file = writeRule(path.join(tmp, "src"), "repair-skill", "修复测试", "# Repair\n\n原始正文。");
+    const r1 = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    assert.equal(r1.ok, true);
+    const poolSkillFile = path.join(tmp, "data", "skill-pool", "skills", "repair-skill", "SKILL.md");
+
+    // 1) 池内 SKILL.md 被篡改
+    fs.appendFileSync(poolSkillFile, "\ntampered\n", "utf8");
+    const badNoReplace = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    assert.equal(badNoReplace.ok, false);
+    assert.equal(badNoReplace.code, "POOL_TARGET_CORRUPT");
+    assert.equal(badNoReplace.existingId, r1.entry.id);
+    assert.equal(badNoReplace.verifyCode, "POOL_HASH_MISMATCH");
+
+    const repaired1 = pool.importFromLocal({ inputPath: file, ecosystem: "cursor", replace: true });
+    assert.equal(repaired1.ok, true);
+    assert.equal(repaired1.replaced, true);
+    assert.equal(pool.verify(repaired1.entry.id).ok, true);
+
+    // 2) 池内 SKILL.md 被删除
+    fs.rmSync(poolSkillFile, { force: true });
+    const missingNoReplace = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    assert.equal(missingNoReplace.ok, false);
+    assert.equal(missingNoReplace.code, "POOL_TARGET_CORRUPT");
+    assert.equal(missingNoReplace.verifyCode, "POOL_FILE_MISSING");
+
+    const repaired2 = pool.importFromLocal({ inputPath: file, ecosystem: "cursor", replace: true });
+    assert.equal(repaired2.ok, true);
+    assert.equal(repaired2.replaced, true);
+    assert.equal(pool.verify(repaired2.entry.id).ok, true);
+  } finally {
+    safeRm(tmp);
+  }
+});
+
+test("池内防 symlink/junction 与 slug 越界：拒写、拒 replace 穿透、拒删且不误删外部文件", () => {
+  const tmp = mkTmp();
+  try {
+    const pool = newPool(tmp);
+    const outsideDir = path.join(tmp, "outside");
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(path.join(outsideDir, "keep.txt"), "precious\n", "utf8");
+
+    const skillsRoot = path.join(tmp, "data", "skill-pool", "skills");
+    fs.mkdirSync(skillsRoot, { recursive: true });
+    const evilLink = path.join(skillsRoot, "evil-slug");
+    makeDirLink(outsideDir, evilLink);
+
+    const srcFile = writeRule(path.join(tmp, "src"), "evil-slug", "恶意", "# Evil\n\nbody");
+    const imp1 = pool.importFromLocal({ inputPath: srcFile, ecosystem: "cursor" });
+    assert.equal(imp1.ok, false);
+    assert.equal(imp1.code, "POOL_DIR_SYMLINK");
+    assert.equal(fs.readFileSync(path.join(outsideDir, "keep.txt"), "utf8"), "precious\n");
+
+    const imp2 = pool.importFromLocal({ inputPath: srcFile, ecosystem: "cursor", replace: true });
+    assert.equal(imp2.ok, false);
+    assert.equal(imp2.code, "POOL_DIR_SYMLINK");
+    assert.equal(fs.readFileSync(path.join(outsideDir, "keep.txt"), "utf8"), "precious\n");
+
+    // 若 index.json 中注入指向 evil-slug 或越界 slug，remove 必须拒绝且保护外部文件
+    const indexFile = path.join(tmp, "data", "skill-pool", "index.json");
+    fs.writeFileSync(indexFile, JSON.stringify({
+      schema: SKILL_POOL_SCHEMA,
+      updatedAt: NOW,
+      entries: [
+        { id: "sk_0000000000000001", slug: "evil-slug", name: "evil-slug", description: "x", source: {} },
+        { id: "sk_0000000000000002", slug: "../outside", name: "escape", description: "x", source: {} },
+      ],
+    }, null, 2), "utf8");
+
+    const rem1 = pool.remove("sk_0000000000000001");
+    assert.equal(rem1.ok, false);
+    assert.equal(rem1.code, "POOL_DIR_SYMLINK");
+    assert.equal(fs.lstatSync(evilLink).isSymbolicLink(), true);
+    assert.equal(fs.readFileSync(path.join(outsideDir, "keep.txt"), "utf8"), "precious\n");
+
+    const rem2 = pool.remove("sk_0000000000000002");
+    assert.equal(rem2.ok, false);
+    assert.equal(rem2.code, "SKILL_NAME_INVALID");
+    assert.equal(fs.readFileSync(path.join(outsideDir, "keep.txt"), "utf8"), "precious\n");
+  } finally {
+    safeRm(tmp);
+  }
+});
+
+test("多项目挂载回滚隔离：projB 挂载失败回滚不误删同一 skill 在 projA 的挂载记录", () => {
+  const tmp = mkTmp();
+  try {
+    const pool = newPool(tmp);
+    const file = writeRule(path.join(tmp, "src"), "shared-skill", "共享技能", "# Shared\n\n正文。");
+    const { entry } = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    const projA = newGitProject(path.join(tmp, "projA"));
+    const projB = newGitProject(path.join(tmp, "projB"));
+
+    assert.equal(pool.mount(entry.id, { projectRoot: projA }).ok, true);
+    const excludeB = path.join(projB, ".git", "info", "exclude");
+    if (fs.existsSync(excludeB)) fs.rmSync(excludeB, { force: true });
+    fs.mkdirSync(excludeB, { recursive: true });
+
+    const failB = pool.mount(entry.id, { projectRoot: projB });
+    assert.equal(failB.ok, false);
+    assert.equal(failB.code, "EXCLUDE_WRITE_FAILED");
+    assert.equal(failB.rolledBack, true);
+
+    assert.equal(pool.listMounts({ projectRoot: projA }).mounts.length, 1);
+    assert.equal(pool.listMounts({ projectRoot: projB }).mounts.length, 0);
+    assert.equal(pool.listMounts().mounts.length, 1);
+  } finally {
+    safeRm(tmp);
+  }
+});
+
+test("unmount：junction 已删但 removeExcludeLine 失败时同步清理 mounts.json 并返回 removedLink:true", () => {
+  const tmp = mkTmp();
+  const project = newGitProject(path.join(tmp, "proj"));
+  const excludeFile = path.join(project, ".git", "info", "exclude");
+  try {
+    const pool = newPool(tmp);
+    const file = writeRule(path.join(tmp, "src"), "ro-exclude", "只读排他测试", "# RO\n\n正文。");
+    const { entry } = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    assert.equal(pool.mount(entry.id, { projectRoot: project }).ok, true);
+
+    fs.chmodSync(excludeFile, 0o444);
+    const u = pool.unmount(entry.id, { projectRoot: project });
+    assert.equal(u.ok, false);
+    assert.equal(u.code, "EXCLUDE_REMOVE_FAILED");
+    assert.equal(u.removedLink, true);
+    assert.equal(lstatOrNull(path.join(project, ".agy", "skills", "ro-exclude")), null);
+    assert.equal(pool.listMounts().mounts.length, 0);
+    assert.equal(pool.remove(entry.id).ok, true);
+  } finally {
+    try { fs.chmodSync(excludeFile, 0o666); } catch { /* ignore */ }
+    safeRm(tmp);
+  }
+});
+
+test("mount：挂载链接外部被删后重新 mount 不产生重复记录，unmount 仍可正常清理（不 MOUNT_AMBIGUOUS）", () => {
+  const tmp = mkTmp();
+  try {
+    const pool = newPool(tmp);
+    const file = writeRule(path.join(tmp, "src"), "remount-skill", "重挂测试", "# Remount\n\n正文。");
+    const { entry } = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    const project = newGitProject(path.join(tmp, "proj"));
+    const linkPath = path.join(project, ".agy", "skills", "remount-skill");
+    assert.equal(pool.mount(entry.id, { projectRoot: project }).ok, true);
+    assert.equal(pool.listMounts().mounts.length, 1);
+
+    // 外部删掉链接，模拟 alreadyGone 场景后直接重新 mount
+    fs.unlinkSync(linkPath);
+    const again = pool.mount(entry.id, { projectRoot: project });
+    assert.equal(again.ok, true);
+    assert.equal(again.alreadyMounted, false);
+    assert.equal(pool.listMounts().mounts.length, 1);
+    assert.equal(pool.listMounts().mounts.filter((m) => m.slug === "remount-skill").length, 1);
+
+    const u = pool.unmount(entry.id, { projectRoot: project });
+    assert.equal(u.ok, true);
+    assert.equal(u.removedLink, true);
+    assert.equal(pool.listMounts().mounts.length, 0);
+  } finally {
+    safeRm(tmp);
+  }
+});

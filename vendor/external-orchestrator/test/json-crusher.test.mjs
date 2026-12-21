@@ -141,4 +141,121 @@ test("json-crusher: expandFromRaw restores parsed raw only when sha256 matches",
 
   const small = crushJsonArray([{ id: 1 }]);
   assert.deepEqual(expandFromRaw("[{\"id\":1}]", small), [{ id: 1 }]);
+
+  const indented = JSON.stringify(items, null, 2);
+  assert.deepEqual(expandFromRaw(indented, crushed), items);
+  assert.throws(
+    () => expandFromRaw(indented.replace('"id": 0', '"id": 99'), crushed),
+    (err) => err && err.code === "RAW_HASH_MISMATCH"
+  );
+});
+
+test("json-crusher: key-aware anomaly detection handles positive/negative/status keys accurately", () => {
+  // 负向键正例
+  assert.equal(hasAnomaly({ failed: true }), true);
+  assert.equal(hasAnomaly({ timeout: true }), true);
+  assert.equal(hasAnomaly({ failed: 3 }), true);
+  assert.equal(hasAnomaly({ error: "Connection refused" }), true);
+  assert.equal(hasAnomaly({ failure: "disk full" }), true);
+  assert.equal(hasAnomaly({ exception: { message: "boom" } }), true);
+
+  // 负向键反例
+  assert.equal(hasAnomaly({ failed: false }), false);
+  assert.equal(hasAnomaly({ timeout: false }), false);
+  assert.equal(hasAnomaly({ failed: 0 }), false);
+  assert.equal(hasAnomaly({ error: "" }), false);
+  assert.equal(hasAnomaly({ error: "0" }), false);
+  assert.equal(hasAnomaly({ error: "none" }), false);
+  assert.equal(hasAnomaly({ error: "false" }), false);
+  assert.equal(hasAnomaly({ errors: [] }), false);
+  assert.equal(hasAnomaly({ error: {} }), false);
+
+  // 正向键正反例
+  assert.equal(hasAnomaly({ ok: false }), true);
+  assert.equal(hasAnomaly({ ok: "false" }), true);
+  assert.equal(hasAnomaly({ success: false }), true);
+  assert.equal(hasAnomaly({ success: "false" }), true);
+  assert.equal(hasAnomaly({ passed: false }), true);
+  assert.equal(hasAnomaly({ passed: "false" }), true);
+  assert.equal(hasAnomaly({ ok: true, success: true, passed: true }), false);
+
+  // status / code 键（含数字边界，避免无边界 4xx 误判）
+  assert.equal(hasAnomaly({ status: 500 }), true);
+  assert.equal(hasAnomaly({ code: 404 }), true);
+  assert.equal(hasAnomaly({ status: "404" }), true);
+  assert.equal(hasAnomaly({ code: "503" }), true);
+  assert.equal(hasAnomaly({ status: "timeout" }), true);
+  assert.equal(hasAnomaly({ status: 200, code: "200" }), false);
+  assert.equal(hasAnomaly({ status: "400ms" }), false);
+  assert.equal(hasAnomaly({ status: "404 items" }), false);
+  assert.equal(hasAnomaly({ status: "ok" }), false);
+});
+
+test("json-crusher: returns null when maxBytes cannot fit skeleton and compresses oversized small arrays", () => {
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: i, status: "ok" }));
+  assert.equal(crushJsonArray(many, { maxBytes: 1 }), null);
+
+  const bigSmall = [
+    { id: 1, detail: "a".repeat(500) },
+    { id: 2, detail: "b".repeat(500) },
+  ];
+  const compressed = crushJsonArray(bigSmall, { maxBytes: 300, maxItemBytes: 80 });
+  assert.equal(compressed.crushed, true);
+  assert.ok(bytes(JSON.stringify(compressed)) <= 300);
+  assert.equal(crushJsonArray(bigSmall, { maxBytes: 1 }), null);
+});
+
+test("json-crusher: crushJsonl ignores non-object JSON lines and counts them in badLines", () => {
+  const objs = Array.from({ length: 10 }, (_, i) => ({ id: i, status: i === 5 ? "failed" : "ok" }));
+  const input = [
+    ...objs.map((o) => JSON.stringify(o)),
+    "123",
+    "null",
+    "true",
+    "[1,2,3]",
+    '"just-a-string"',
+    "{broken",
+  ].join("\n");
+  const res = crushJsonl(input, { head: 2, tail: 1, maxBytes: 4000 });
+  assert.equal(res.crushed, true);
+  assert.equal(res.totalItems, 10);
+  assert.equal(res.badLines, 6);
+  assert.equal(crushJsonl(input, { maxBytes: 1 }), null);
+});
+
+test("json-crusher: circular references and BigInt never throw in crushJsonArray or findAnomaly", () => {
+  const cyc = { name: "loop" };
+  cyc.self = cyc;
+  assert.equal(findAnomaly(cyc), null);
+
+  const smallCyc = crushJsonArray([cyc]);
+  assert.equal(smallCyc, null);
+  assert.doesNotThrow(() => JSON.stringify(smallCyc));
+
+  const largeWithCyc = Array.from({ length: 15 }, (_, i) => (i === 7 ? cyc : { id: i }));
+  const largeRes = crushJsonArray(largeWithCyc);
+  assert.equal(largeRes, null);
+  assert.doesNotThrow(() => JSON.stringify(largeRes));
+
+  const bigIntRes = crushJsonArray([{ id: 1n }]);
+  assert.equal(bigIntRes, null);
+  assert.doesNotThrow(() => JSON.stringify(bigIntRes));
+});
+
+test("json-crusher: crushJsonl keeps badLines suffix inside maxBytes and small arrays include wrapper bytes", () => {
+  const objs = Array.from({ length: 12 }, (_, i) => ({ id: i, status: i === 4 ? "failed" : "ok" }));
+  const input = [...objs.map((o) => JSON.stringify(o)), "{bad"].join("\n");
+  for (const maxBytes of [150, 180, 185, 192, 200, 220, 260, 400]) {
+    const res = crushJsonl(input, { maxBytes });
+    if (res) {
+      assert.ok(bytes(JSON.stringify(res)) <= maxBytes, `crushJsonl over maxBytes=${maxBytes}`);
+    }
+  }
+  assert.equal(crushJsonl(input, { maxBytes: 1 }), null);
+
+  const tiny = [{ id: 1 }];
+  assert.equal(crushJsonArray(tiny, { maxBytes: 20 }), null);
+  const small = crushJsonArray(tiny, { maxBytes: 60 });
+  assert.equal(small.crushed, false);
+  assert.ok(bytes(JSON.stringify(small)) <= 60);
 });

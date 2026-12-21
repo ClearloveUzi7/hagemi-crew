@@ -60,8 +60,8 @@ export function normalizeDependsOn(input) {
     if (!id) {
       return invalid(`dependsOn[${i}] 不能为空字符串`);
     }
-    if (id.includes("/") || id.includes("\\")) {
-      return invalid(`dependsOn[${i}] 含非法路径字符：${id}`);
+    if (id === "." || id === ".." || !/^[a-zA-Z0-9._-]+$/.test(id)) {
+      return invalid(`dependsOn[${i}] 含非法字符：${id}`);
     }
     if (seen.has(id)) {
       return invalid(`dependsOn 含重复 runId：${id}`);
@@ -74,15 +74,23 @@ export function normalizeDependsOn(input) {
 
 function computeVerifyOk(dep) {
   const vr = dep?.verifyResult;
-  const ev = Array.isArray(dep?.evidence) ? dep.evidence : [];
   const hasVerifyResult = vr && typeof vr === "object";
-  const evidenceHasFailure = ev.some((item) => item && item.ok === false);
-  // 严格口径：verifyResult.ok === false 或任一证据 ok === false 均视为未通过
-  if ((hasVerifyResult && vr.ok === false) || evidenceHasFailure) return false;
-  if (hasVerifyResult && vr.ok === true) return true;
-  if (ev.length > 0) {
-    return ev.every((item) => item && item.ok === true) ? true : null;
+  if (hasVerifyResult) {
+    if (vr.ok === false) return false;
+    if (vr.ok === true) return true;
   }
+  const ev = Array.isArray(dep?.evidence)
+    ? dep.evidence.filter((item) => item && typeof item === "object")
+    : [];
+  if (ev.length === 0) return null;
+  let maxRound = -Infinity;
+  for (const item of ev) {
+    const r = Number.isFinite(Number(item.round)) ? Number(item.round) : 0;
+    if (r > maxRound) maxRound = r;
+  }
+  const latestRound = ev.filter((item) => (Number.isFinite(Number(item.round)) ? Number(item.round) : 0) === maxRound);
+  if (latestRound.some((item) => item.ok === false)) return false;
+  if (latestRound.every((item) => item.ok === true)) return true;
   return null;
 }
 

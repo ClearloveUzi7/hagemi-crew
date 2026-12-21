@@ -225,6 +225,7 @@ test("applyCompactReturn crushes large JSON array, keeps anomalies, and retains 
 
     const logged = JSON.parse(fs.readFileSync(out.fullLogPath, "utf8"));
     assert.equal(logged.summary, raw);
+    assert.equal(expandFromRaw(logged.summary, crushed).length, 120);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -338,6 +339,55 @@ test("applyCompactReturn preserves evidence, evidenceSummary, and dependency fie
     assert.deepEqual(out.dependsOn, ["run_prev_1"]);
     assert.deepEqual(out.blockedBy, []);
     assert.ok(Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("applyCompactReturn falls back cleanly without jsonCrushed when wrapper leaves no room for crushed JSON", () => {
+  const dir = makeTmpDir();
+  try {
+    const items = Array.from({ length: 80 }, (_, i) => ({
+      id: i,
+      status: i === 10 ? "failed" : "ok",
+      detail: `item-${i}-` + "z".repeat(40),
+    }));
+    const raw = JSON.stringify(items);
+
+    // 场景 A：超大 extra 包装导致剩余预算不足以放下 json-crusher 骨架，必须清除 jsonCrushed 并走普通折叠
+    const resHugeExtra = {
+      runId: "run-crush-fallback-1",
+      status: "ok",
+      summary: raw,
+      extra: "x".repeat(8200),
+    };
+    const outA = applyCompactReturn(resHugeExtra, collabStore(dir));
+    assert.equal(outA.jsonCrushed, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(outA), "utf8") <= MAX_INLINE_UTF8_BYTES);
+    assertCleanUtf8(outA.summary, "outA.summary");
+
+    // 场景 B：大 evidence 包装 + 大量引号/反斜杠转义膨胀导致重试后仍超帽（或无法容纳），必须清除 jsonCrushed 并回退第 4 步
+    const quotePayload = '"\\'.repeat(110);
+    const heavyItems = Array.from({ length: 60 }, (_, i) => ({
+      id: i,
+      status: i === 5 ? "error" : "ok",
+      msg: quotePayload,
+    }));
+    const evidence = [
+      {
+        id: "ev_big_1",
+        command: "node test",
+        detail: "e".repeat(7950),
+      },
+    ];
+    const outB = applyCompactReturn(
+      { runId: "run-crush-fallback-2", status: "ok", summary: JSON.stringify(heavyItems), evidence },
+      collabStore(dir)
+    );
+    assert.ok(Buffer.byteLength(JSON.stringify(outB), "utf8") <= MAX_INLINE_UTF8_BYTES);
+    assert.equal(outB.jsonCrushed, undefined);
+    assert.ok(outB.summary.includes("已按 collab 档硬压缩"));
+    assertCleanUtf8(outB.summary, "outB.summary");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

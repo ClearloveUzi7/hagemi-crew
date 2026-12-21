@@ -343,3 +343,74 @@ test("错误码到 HTTP 的映射：SLUG_CONFLICT 409、NOT_FOUND 404、MOUNT_TA
     safeRm(tmp);
   }
 });
+
+test("非字符串 slug/ecosystem 显式 400、CONVERT_FAILED 映射 500、unmount 失败透传 removedLink", async () => {
+  const tmp = mkTmp();
+  const project = newGitProject(path.join(tmp, "proj"));
+  const excludeFile = path.join(project, ".git", "info", "exclude");
+  try {
+    const dataDir = path.join(tmp, "data");
+    const handle = newRoutes(dataDir);
+    const file = writeRule(path.join(tmp, "src"), "type-check", "类型校验", "# Type\n\n正文。");
+
+    for (const url of ["/api/skills/pool/convert-preview", "/api/skills/pool/import"]) {
+      const badSlug = await callRoute(handle, { method: "POST", url, body: { inputPath: file, slug: 123 } });
+      assert.equal(badSlug.status, 400);
+      assert.equal(badSlug.body.ok, false);
+      assert.equal(badSlug.body.code, "SKILL_NAME_INVALID");
+
+      const badEco = await callRoute(handle, { method: "POST", url, body: { inputPath: file, ecosystem: ["cursor"] } });
+      assert.equal(badEco.status, 400);
+      assert.equal(badEco.body.ok, false);
+      assert.equal(badEco.body.code, "ECOSYSTEM_UNKNOWN");
+    }
+
+    const imp = await callRoute(handle, {
+      method: "POST",
+      url: "/api/skills/pool/import",
+      body: { inputPath: file, ecosystem: "cursor" },
+    });
+    assert.equal(imp.status, 200);
+    const id = imp.body.entry.id;
+    const m = await callRoute(handle, {
+      method: "POST",
+      url: "/api/skills/pool/mount",
+      body: { id, projectRoot: project },
+    });
+    assert.equal(m.status, 200);
+
+    fs.chmodSync(excludeFile, 0o444);
+    const unm = await callRoute(handle, {
+      method: "POST",
+      url: "/api/skills/pool/unmount",
+      body: { id, projectRoot: project },
+    });
+    assert.equal(unm.status, 500);
+    assert.equal(unm.body.ok, false);
+    assert.equal(unm.body.code, "EXCLUDE_REMOVE_FAILED");
+    assert.equal(unm.body.removedLink, true);
+
+    // CONVERT_FAILED 映射 500
+    const mockHandle = createSkillPoolRoutes({
+      pool: {
+        list: () => ({ schema: SKILL_POOL_SCHEMA, entries: [] }),
+        listMounts: () => ({ schema: SKILL_MOUNTS_SCHEMA, mounts: [] }),
+        verify: () => ({ ok: true }),
+        importFromLocal: () => ({ ok: false, code: "CONVERT_FAILED", error: "unexpected convert error" }),
+        mount: () => ({ ok: false, code: "MOUNT_FAILED", error: "no" }),
+        unmount: () => ({ ok: false, code: "UNMOUNT_FAILED", error: "no" }),
+        remove: () => ({ ok: false, code: "REMOVE_FAILED", error: "no" }),
+      },
+    });
+    const convFail = await callRoute(mockHandle, {
+      method: "POST",
+      url: "/api/skills/pool/import",
+      body: { inputPath: file },
+    });
+    assert.equal(convFail.status, 500);
+    assert.equal(convFail.body.code, "CONVERT_FAILED");
+  } finally {
+    try { fs.chmodSync(excludeFile, 0o666); } catch { /* ignore */ }
+    safeRm(tmp);
+  }
+});

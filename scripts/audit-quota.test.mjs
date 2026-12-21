@@ -12,9 +12,12 @@ import os from "node:os";
 import { spawnSync } from "node:child_process";
 import {
   auditTranscriptLines,
+  auditTranscriptText,
   auditTranscriptFile,
   findLatestTranscript,
   defaultTranscriptRoot,
+  parseTimestamp,
+  extractUsage,
   THINKING_BURN_MIN_TOK,
   THINKING_BURN_MIN_SHARE,
   GAP_WARN_MS,
@@ -205,5 +208,81 @@ test("自动发现最新 transcript（--root）与缺失文件退出码 1", () =
     assert.match(missing.stderr, /无法读取 transcript 文件/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("parseTimestamp 超大/异常时间戳不抛 RangeError，输出 null 且报告正常", () => {
+  assert.equal(parseTimestamp(1e20), null);
+  assert.equal(parseTimestamp(9e15), null);
+  assert.equal(parseTimestamp(1.7e18), null); // 微秒级超大数
+  assert.equal(parseTimestamp("1e20"), null);
+  assert.equal(parseTimestamp("9999999999999999"), null);
+  assert.equal(parseTimestamp(-100), null);
+  assert.equal(parseTimestamp(0), null);
+
+  const lines = [
+    JSON.stringify({ type: "PLANNER_RESPONSE", timestamp: 1e20, input_tokens: 10, output_tokens: 2 }),
+    JSON.stringify({ type: "PLANNER_RESPONSE", timestamp: 9e15, input_tokens: 20, output_tokens: 3 }),
+    JSON.stringify({ type: "PLANNER_RESPONSE", timestamp: 1.7e18, input_tokens: 30, output_tokens: 4 }),
+  ];
+  const r = auditTranscriptLines(lines, { file: "bad-ts.jsonl" });
+  assert.equal(r.tokenRows, 3);
+  assert.equal(r.promptTok, 60);
+  assert.equal(r.firstAt, null);
+  assert.equal(r.lastAt, null);
+  assert.equal(r.sampleRows[0].at, null);
+  assert.equal(r.sampleRows[1].at, null);
+  assert.equal(r.sampleRows[2].at, null);
+  assert.ok(r.warnings.includes("THINKING_FIELD_ABSENT"));
+});
+
+test("extractUsage 区分 usage.input_tokens 与 usage.promptTokens 并钳制 cacheHitRatePct <= 100", () => {
+  const claudeUsage = extractUsage({ usage: { input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 20 } });
+  assert.deepEqual(claudeUsage, {
+    promptTok: 1000,
+    cachedTok: 900,
+    uncachedTok: 100,
+    thinkingTok: 0,
+    outputTok: 20,
+    shape: "usage",
+    promptIncludesCached: false,
+  });
+
+  const claudeReport = auditTranscriptLines([
+    JSON.stringify({ type: "PLANNER_RESPONSE", created_at: "2026-12-12T00:00:00Z", usage: { input_tokens: 100, cache_read_input_tokens: 900 } }),
+  ]);
+  assert.equal(claudeReport.promptTok, 1000);
+  assert.equal(claudeReport.uncachedTok, 100);
+  assert.equal(claudeReport.cachedTok, 900);
+  assert.equal(claudeReport.cacheHitRatePct, 90);
+  assert.ok(!claudeReport.warnings.includes("CACHE_EXCEEDS_PROMPT"));
+
+  const promptReport = auditTranscriptLines([
+    JSON.stringify({ type: "PLANNER_RESPONSE", created_at: "2026-12-12T00:00:00Z", usage: { promptTokens: 1000, cachedTokens: 800 } }),
+  ]);
+  assert.equal(promptReport.promptTok, 1000);
+  assert.equal(promptReport.uncachedTok, 200);
+  assert.equal(promptReport.cachedTok, 800);
+  assert.equal(promptReport.cacheHitRatePct, 80);
+  assert.ok(!promptReport.warnings.includes("CACHE_EXCEEDS_PROMPT"));
+
+  const overCache = auditTranscriptLines([
+    JSON.stringify({ type: "PLANNER_RESPONSE", usage: { promptTokens: 100, cachedTokens: 900 } }),
+  ]);
+  assert.equal(overCache.cacheHitRatePct, 100);
+  assert.ok(overCache.warnings.includes("CACHE_EXCEEDS_PROMPT"));
+});
+
+test("UTF-8 BOM 剥离与 --root 缺参/非法参数退出码 1", () => {
+  const bomText = "\uFEFF" + JSON.stringify({ type: "PLANNER_RESPONSE", input_tokens: 42, output_tokens: 8 }) + "\n";
+  const r = auditTranscriptText(bomText, { file: "bom.jsonl" });
+  assert.equal(r.malformedRows, 0);
+  assert.equal(r.tokenRows, 1);
+  assert.equal(r.promptTok, 42);
+
+  for (const args of [["--root"], ["--root", "--json"], ["--root="]]) {
+    const res = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    assert.equal(res.status, 1, `args=${JSON.stringify(args)} should fail`);
+    assert.match(res.stderr, /--root/);
   }
 });

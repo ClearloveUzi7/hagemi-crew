@@ -57,7 +57,7 @@ function escapeRegExp(text) {
 /**
  * 把主仓绝对路径引用改写为 worktree 路径；仅替换完整路径边界，避免误伤同前缀兄弟目录。
  */
-function rewriteRepoPathRefs(value, repoRoot, wtPath) {
+export function rewriteRepoPathRefs(value, repoRoot, wtPath) {
   const src = String(value ?? "");
   if (!src || !repoRoot || !wtPath) return src;
   const rootAbs = path.resolve(repoRoot);
@@ -70,7 +70,7 @@ function rewriteRepoPathRefs(value, repoRoot, wtPath) {
   for (const [from, to] of variants) {
     if (!from || from === to) continue;
     const re = new RegExp(
-      escapeRegExp(from) + "(?=[\\\\/\\s\"'`]|$)",
+      "(?<![a-zA-Z0-9_./\\\\-])" + escapeRegExp(from) + "(?=[\\\\/\\s\"'`]|$)",
       process.platform === "win32" ? "gi" : "g"
     );
     out = out.replace(re, () => to);
@@ -91,13 +91,15 @@ function mapContextFilesForWorktree(files, repoRoot, wtPath) {
   });
 }
 
-function mapAllowedPathsForWorktree(paths, workerCwd, repoRoot, wtPath) {
+export function mapAllowedPathsForWorktree(paths, workerCwd, repoRoot, wtPath) {
   return normalizeAllowedPaths(paths).map((pattern) => {
     if (!path.isAbsolute(pattern) || !isInsideRepo(repoRoot, pattern)) return pattern;
     try {
       const mapped = mapPathToWorktree(repoRoot, wtPath, pattern);
       const rel = path.relative(workerCwd, mapped).replace(/\\/g, "/");
-      return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : pattern;
+      if (rel === "") return ".";
+      if (!rel.startsWith("..") && !path.isAbsolute(rel)) return rel;
+      return mapped.replace(/\\/g, "/");
     } catch {
       return pattern;
     }
@@ -494,6 +496,12 @@ export function prepareWorkerTask(store, opts = {}) {
 
   // 1. 轻量续聊（resumeRunId）：继承原会话上下文、权限、写域，并执行防提权与文件漂移检测
   const resumeRunId = String(opts.resumeRunId || "").trim();
+  const useWorktree = opts.useWorktree === true;
+  if (useWorktree && resumeRunId) {
+    const e = new Error("useWorktree 暂不支持与 resumeRunId 混用；请新开一次派单（不传 resumeRunId）或省略 useWorktree。");
+    e.code = "WORKTREE_RESUME_UNSUPPORTED";
+    throw e;
+  }
   let resumedSession = null;
   let driftedFiles = [];
   if (resumeRunId) {
@@ -601,7 +609,6 @@ export function prepareWorkerTask(store, opts = {}) {
     }
   }
 
-  const useWorktree = opts.useWorktree === true;
   let workerCwd = cwd;
   let worktree = null;
   let effectiveTask = task;
@@ -956,7 +963,7 @@ export async function executeWorkerTask(store, opts = {}) {
   const worktreePatchDir = worktree ? path.join(store.dataDir, "worktree-patches") : "";
   let worktreeSummary = null;
   let worktreeFinalized = false;
-  const finalizeWorktree = ({ apply = true, keepReason = "" } = {}) => {
+  const finalizeWorktree = async ({ apply = true, keepReason = "" } = {}) => {
     if (!worktree) return null;
     if (worktreeFinalized) return worktreeSummary;
     worktreeFinalized = true;
@@ -976,24 +983,26 @@ export async function executeWorkerTask(store, opts = {}) {
     };
     try {
       const collected = collectWorktreePatch(worktree.wtPath);
+      const patchData = collected.patchBuffer || collected.patch;
       summary.hasChanges = Boolean(collected.hasChanges);
       summary.changedEntries = collected.status
         ? collected.status.split(/\r?\n/).filter(Boolean).length
         : 0;
-      if (collected.hasChanges && collected.patch) {
-        summary.patchBytes = Buffer.byteLength(collected.patch, "utf8");
+      if (collected.hasChanges && patchData && (Buffer.isBuffer(patchData) ? patchData.length > 0 : Boolean(patchData))) {
+        summary.patchBytes = Buffer.isBuffer(patchData) ? patchData.length : Buffer.byteLength(patchData, "utf8");
         try {
           fs.mkdirSync(worktreePatchDir, { recursive: true });
           const patchPath = path.join(worktreePatchDir, `${run.id}.patch`);
-          fs.writeFileSync(patchPath, collected.patch, "utf8");
+          fs.writeFileSync(patchPath, patchData);
           summary.patchPath = patchPath;
         } catch (patchErr) {
           summary.patchPathError = patchErr?.message || String(patchErr);
         }
       }
       if (collected.hasChanges && apply) {
+        const releaseApplyLock = await globalWriteLocks.acquire(worktree.root, `${run.id}:worktree-apply`, []);
         try {
-          const applied = applyWorktreePatch(worktree.root, collected.patch);
+          const applied = applyWorktreePatch(worktree.root, patchData);
           summary.applied = Boolean(applied?.applied);
           if (applied && applied.threeWay !== undefined) summary.threeWay = Boolean(applied.threeWay);
         } catch (applyErr) {
@@ -1001,6 +1010,8 @@ export async function executeWorkerTask(store, opts = {}) {
           summary.applyError = applyErr?.message || String(applyErr);
           if (applyErr?.code) summary.applyErrorCode = String(applyErr.code);
           summary.kept = true;
+        } finally {
+          releaseApplyLock();
         }
       } else if (collected.hasChanges) {
         summary.keepReason = keepReason || "not-applied";
@@ -1042,7 +1053,7 @@ export async function executeWorkerTask(store, opts = {}) {
     if (guard && guard.open) {
       const finishedAt = Date.now();
       const errMsg = String(guard.reason || "budget circuit open");
-      const wtInfo = finalizeWorktree({ apply: false, keepReason: "budget_circuit_open" });
+      const wtInfo = await finalizeWorktree({ apply: false, keepReason: "budget_circuit_open" });
       store.updateRun(run.id, {
         status: "failed",
         error: errMsg,
@@ -1177,9 +1188,9 @@ export async function executeWorkerTask(store, opts = {}) {
   };
 
   const isAborted = err => runAborted(store, run, opts.signal, err);
-  const finishAborted = () => {
+  const finishAborted = async () => {
     const finishedAt = Date.now();
-    const wtInfo = finalizeWorktree({ apply: false, keepReason: "aborted" });
+    const wtInfo = await finalizeWorktree({ apply: false, keepReason: "aborted" });
     const result = {
       ...lastMeta,
       status: "aborted",
@@ -1204,9 +1215,9 @@ export async function executeWorkerTask(store, opts = {}) {
     return { runId: run.id, aborted: true, resumableTtlSec: resumeTtlSec, ...result };
   };
 
-  const finishBudgetExhausted = (reason, turns) => {
+  const finishBudgetExhausted = async (reason, turns) => {
     const finishedAt = Date.now();
-    const wtInfo = finalizeWorktree({ apply: true });
+    const wtInfo = await finalizeWorktree({ apply: true });
     const budgetInfo = {
       exhausted: true,
       reason,
@@ -1296,7 +1307,7 @@ export async function executeWorkerTask(store, opts = {}) {
   };
 
   try {
-    if (isAborted()) return finishAborted();
+    if (isAborted()) return await finishAborted();
     // 并发写域锁：同工作区写域重叠的 edit/full 派单串行排队，finally 中保证释放
     if (mode === "edit" || mode === "full") {
       releaseWriteLock = await globalWriteLocks.acquire(workerCwd, run.id, allowedPaths, {
@@ -1309,7 +1320,7 @@ export async function executeWorkerTask(store, opts = {}) {
 
     for (let step = 1; step <= maxSteps; step++) {
       // 手动终止信号检查（防止控制台点终止后下一步把状态覆盖回 running）
-      if (isAborted()) return finishAborted();
+      if (isAborted()) return await finishAborted();
       // 预算熔断检查（仅在用户配置了上限时生效）
       if (maxTokensPerRun > 0 && totalUsage.totalTokens >= maxTokensPerRun) {
         stopKind = "budget";
@@ -1356,13 +1367,13 @@ export async function executeWorkerTask(store, opts = {}) {
       } else if (enforceMaxTurnsBudget && step >= effectiveMaxTurns && Array.isArray(res.toolCalls) && res.toolCalls.length > 0) {
         budgetHitReason = "maxTurns";
       }
-      if (budgetHitReason) return finishBudgetExhausted(budgetHitReason, step);
+      if (budgetHitReason) return await finishBudgetExhausted(budgetHitReason, step);
       if (res.reasoningContent) {
         lastReasoning = res.reasoningContent;
       }
 
       // 模型请求返回后再次检查手动终止信号（已先累计本轮真实消耗，不蒸发账本）
-      if (isAborted()) return finishAborted();
+      if (isAborted()) return await finishAborted();
 
       // 单次 Run 粘性降权：同一候选连续触发软异常 ≥ 2 次时移到队尾，避免后续步数重复踩坑
       for (const att of res.attempts || []) {
@@ -1513,7 +1524,7 @@ export async function executeWorkerTask(store, opts = {}) {
             ...(ev ? { evidenceId: ev.id, logPath: ev.logPath, outputSha256: ev.outputSha256 } : {}),
             ...(evError ? { evidenceError: evError } : {})
           };
-          if (isAborted()) return finishAborted();
+          if (isAborted()) return await finishAborted();
           progress.pushStep({
             step,
             action: vOk ? "执行后自检通过" : `执行后自检失败 (exit=${vRes.exitCode})`,
@@ -1553,7 +1564,7 @@ export async function executeWorkerTask(store, opts = {}) {
         const finalSummary = String(res.content || "").trim() || "（执行完成，模型未返回文本摘要）";
         const completedReviewVerdict = reviewMode ? parseReviewVerdict(finalSummary) : null;
         const snapshotAvailable = finalizeAndPersistSession();
-        const wtInfo = finalizeWorktree({ apply: true });
+        const wtInfo = await finalizeWorktree({ apply: true });
         let overDelegatedHint = detectOverDelegatedHint({
           mode,
           step,
@@ -1652,7 +1663,7 @@ export async function executeWorkerTask(store, opts = {}) {
       let repeatedLoopTriggered = false;
       let oscillation = null;
       for (const tc of res.toolCalls) {
-        if (isAborted()) return finishAborted();
+        if (isAborted()) return await finishAborted();
         const fnName = tc.function?.name || "";
         const rawArgsForLog = tc.function?.arguments;
         const parsed = safeParseToolArgs(rawArgsForLog);
@@ -1688,7 +1699,7 @@ export async function executeWorkerTask(store, opts = {}) {
           }
         }
 
-        if (isAborted()) return finishAborted();
+        if (isAborted()) return await finishAborted();
         const sig = computeToolSignature(fnName, parsed.ok ? parsed.value : tc.function?.arguments);
         const prevCount = sigRepeatCounts.get(sig) || 0;
         const nextCount = ok ? (fnName === "read_file" ? prevCount + 1 : 0) : prevCount + 1;
@@ -1809,7 +1820,7 @@ export async function executeWorkerTask(store, opts = {}) {
       });
     }
 
-    if (isAborted()) return finishAborted();
+    if (isAborted()) return await finishAborted();
     // Reached maxSteps or triggered early stop (loop / budget): request a concise wrap-up without tools (skip extra call on budget stop)
     let wrapSummary = "";
     if (stopKind !== "budget") {
@@ -1840,10 +1851,10 @@ export async function executeWorkerTask(store, opts = {}) {
         totalUsage.cachedTokens += wrapRes.usage?.cachedTokens || 0;
         wrapSummary = String(wrapRes.content || "").trim();
       } catch (err) {
-        if (isAborted(err)) return finishAborted();
+        if (isAborted(err)) return await finishAborted();
       }
     }
-    if (isAborted()) return finishAborted();
+    if (isAborted()) return await finishAborted();
 
     const finishedAt = Date.now();
     const endStatus = stopKind === "budget"
@@ -1853,7 +1864,7 @@ export async function executeWorkerTask(store, opts = {}) {
       ? `${stopReason}，请主规划手核查当前改动。`
       : `已达到最大步数上限 (${maxSteps})，请主规划手核查当前改动。`);
     const snapshotAvailable = finalizeAndPersistSession();
-    const wtInfo = finalizeWorktree({ apply: true });
+    const wtInfo = await finalizeWorktree({ apply: true });
     const stepsExecuted = trace.length || maxSteps;
 
     store.updateRun(run.id, {
@@ -1940,10 +1951,10 @@ export async function executeWorkerTask(store, opts = {}) {
       trace
     };
   } catch (err) {
-    if (isAborted(err)) return finishAborted();
+    if (isAborted(err)) return await finishAborted();
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
-    const wtInfo = finalizeWorktree({ apply: false, keepReason: "error" });
+    const wtInfo = await finalizeWorktree({ apply: false, keepReason: "error" });
     const snapshotAvailable = snapshotManager.finalize();
     store.updateRun(run.id, { matchedConstraint: __eoMatched,
       status: "failed",

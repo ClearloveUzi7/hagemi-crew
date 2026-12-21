@@ -338,7 +338,9 @@ export function applyCompactReturn(result, store) {
   if (Array.isArray(result.trace)) out.traceOmitted = result.trace.length;
 
   // 3. 结构化压缩（P2-2）：仅在完整原文已落盘之后、且主字段本身超预算时尝试。
-  //    JSONL 的 rawSha256 基于 JSON.stringify(rows) 计算，恢复时勿直接传原始 JSONL 文本给 expandFromRaw。
+  //    rawTextPath 指向 fullLogPath（完整 run-log JSON，原文位于其中的对应主字段，如 summary）；
+  //    rawSha256 基于 rawSha256Basis（JSON.stringify(items) 或 JSON.stringify(rows)）计算，
+  //    JSONL 恢复时勿直接传原始 JSONL 文本给 expandFromRaw，须先逐行解析为 rows 对象数组再 stringify。
   const primaryOverBudget = rawText.length > budget.maxChars
     || lines.length > budget.maxLines
     || Buffer.byteLength(rawText, "utf8") > MAX_INLINE_UTF8_BYTES;
@@ -383,8 +385,12 @@ export function applyCompactReturn(result, store) {
             text = JSON.stringify(payload);
           }
         }
-        // 主字段保持纯 JSON（可 JSON.parse）；最终仍经 fitPrimaryTextToJsonBudget 兜底 <= 8,800 B
-        return fitPrimaryTextToJsonBudget(out, primaryField, text, "");
+        // 主字段保持纯 JSON（可 JSON.parse）；若整包仍超帽，清除 jsonCrushed 并回退到第 4 步普通折叠
+        out[primaryField] = text;
+        if (Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES) {
+          return out;
+        }
+        out[primaryField] = "";
       }
       delete out.jsonCrushed;
     }

@@ -39,47 +39,70 @@ export function evidenceDir(dataDir, runId) {
   return path.join(path.resolve(String(dataDir || ".")), "run-logs", "evidence", sanitizeRunId(runId));
 }
 
+function hasSymlinkBetween(rootDir, targetPath) {
+  const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+  const parts = rel.split(path.sep).filter(Boolean);
+  let cur = path.resolve(rootDir);
+  for (const part of parts) {
+    cur = path.join(cur, part);
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
  * 解析并校验证据日志路径：必须位于 <dataDir>/run-logs/evidence/<runId>/ 内，
- * 且目录与文件都不能是 symlink/junction（realpath 后仍需原位）。
+ * 且内部目录与文件都不能是 symlink/junction（兼容 Windows 短路径/映射盘）。
  */
 export function resolveEvidenceLogPath(dataDir, runId, file) {
   if (!dataDir || typeof file !== "string" || !file.trim()) {
     return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
   }
+  const dataRoot = path.resolve(String(dataDir || "."));
   const dir = evidenceDir(dataDir, runId);
   const candidate = path.isAbsolute(file) ? path.resolve(file) : path.resolve(dir, file);
-  if (!isStrictlyInside(dir, candidate)) {
-    return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
-  }
+  const lexicallyInside = isStrictlyInside(dir, candidate);
   let st;
   try {
     st = fs.lstatSync(candidate);
   } catch {
-    return { ok: false, code: "EVIDENCE_LOG_MISSING" };
+    return { ok: false, code: lexicallyInside ? "EVIDENCE_LOG_MISSING" : "EVIDENCE_PATH_OUTSIDE" };
   }
   if (st.isSymbolicLink() || !st.isFile()) {
     return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
   }
+  if (hasSymlinkBetween(dataRoot, candidate)) {
+    return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
+  }
+  let realDataDir;
   let realDir;
   let realFile;
   try {
+    realDataDir = fs.realpathSync(dataRoot);
     realDir = fs.realpathSync(dir);
     realFile = fs.realpathSync(candidate);
   } catch {
     return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
   }
-  if (comparablePath(realDir) !== comparablePath(dir)) {
+  if (!isStrictlyInside(realDataDir, realDir) || !isStrictlyInside(realDir, realFile)) {
     return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
   }
-  if (comparablePath(realFile) !== comparablePath(candidate)) {
-    return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
+  if (!lexicallyInside) {
+    const expectedRealDir = path.join(realDataDir, "run-logs", "evidence", sanitizeRunId(runId));
+    if (comparablePath(realDir) !== comparablePath(expectedRealDir)) {
+      return { ok: false, code: "EVIDENCE_PATH_OUTSIDE" };
+    }
   }
   return { ok: true, logPath: candidate, size: st.size };
 }
 
 /**
- * 防伪造校验：路径边界 → 存在性 → 大小 → sha256 → ok 重算。
+ * 防伪造校验：路径边界 → 存在性 → 大小 → sha256 → 首行 header 归属 → ok 重算。
  * 返回的 ok 表示“证据条目可信且自洽”，recomputedOk 才是自检本身的通过结果。
  */
 export function verifyEvidenceEntry(dataDir, runId, ev) {
@@ -90,20 +113,56 @@ export function verifyEvidenceEntry(dataDir, runId, ev) {
   if (!resolved.ok) {
     return { ok: false, code: resolved.code };
   }
-  const recomputedOk = Number(ev.exitCode) === 0 && !ev.timedOut;
+  const recomputedOk = Number.isInteger(ev.exitCode) && ev.exitCode === 0 && !ev.timedOut;
   const declaredBytes = Number(ev.logBytes);
   if (!Number.isFinite(declaredBytes) || declaredBytes !== resolved.size) {
     return { ok: false, code: "EVIDENCE_SIZE_MISMATCH", recomputedOk };
   }
+  let rawBuf;
   let actualHash = "";
   try {
-    actualHash = crypto.createHash("sha256").update(fs.readFileSync(resolved.logPath)).digest("hex");
+    rawBuf = fs.readFileSync(resolved.logPath);
+    actualHash = crypto.createHash("sha256").update(rawBuf).digest("hex");
   } catch {
     return { ok: false, code: "EVIDENCE_LOG_MISSING", recomputedOk };
   }
   const declaredHash = String(ev.outputSha256 || "").toLowerCase();
   if (!declaredHash || actualHash !== declaredHash) {
     return { ok: false, code: "EVIDENCE_HASH_MISMATCH", recomputedOk };
+  }
+  const nlIdx = rawBuf.indexOf(0x0a);
+  const firstLine = (nlIdx >= 0 ? rawBuf.subarray(0, nlIdx) : rawBuf).toString("utf8").trim();
+  let header = null;
+  try {
+    header = firstLine ? JSON.parse(firstLine) : null;
+  } catch {
+    header = null;
+  }
+  if (!header || typeof header !== "object" || Array.isArray(header)) {
+    return { ok: false, code: "EVIDENCE_HEADER_INVALID", recomputedOk };
+  }
+  if (header.schema !== EVIDENCE_LOG_SCHEMA) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  const expectedRunId = String(runId ?? "").trim();
+  const headerRunId = typeof header.runId === "string" ? header.runId.trim() : "";
+  if (!headerRunId || (headerRunId !== expectedRunId && sanitizeRunId(headerRunId) !== sanitizeRunId(expectedRunId))) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  if (header.kind !== undefined && header.kind !== null && typeof ev.kind === "string" && ev.kind && String(header.kind) !== ev.kind) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  if (header.round !== undefined && header.round !== null && ev.round !== undefined && ev.round !== null && Number(header.round) !== Number(ev.round)) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  if (typeof header.command === "string" && typeof ev.command === "string" && ev.command && header.command !== ev.command) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  if (header.id !== undefined && header.id !== null && typeof ev.id === "string" && ev.id && String(header.id) !== ev.id) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
+  }
+  if (header.sha256 !== undefined && header.sha256 !== null && String(header.sha256).toLowerCase() !== actualHash) {
+    return { ok: false, code: "EVIDENCE_HEADER_MISMATCH", recomputedOk };
   }
   if (ev.ok !== recomputedOk) {
     return { ok: false, code: "EVIDENCE_OK_TAMPERED", recomputedOk };
@@ -127,7 +186,7 @@ export function summarizeEvidence(evidence, opts = {}) {
       const check = verifyEvidenceEntry(opts.dataDir, opts.runId, ev);
       entryOk = check.ok ? Boolean(check.recomputedOk) : false;
     } else {
-      entryOk = ev.ok === true && Number(ev.exitCode) === 0 && !ev.timedOut;
+      entryOk = ev.ok === true && Number.isInteger(ev.exitCode) && ev.exitCode === 0 && !ev.timedOut;
     }
     if (entryOk) passed += 1;
     else failed += 1;
@@ -264,7 +323,7 @@ export function createEvidenceLogWriter({ filePath, header = null, maxBytes = EV
     writePart(b);
   };
 
-  const consumeLines = (pending, chunk, sink) => {
+  const consumeLines = (pending, chunk, sink, flushLimit = 0) => {
     const merged = pending && pending.length ? Buffer.concat([pending, chunk]) : chunk;
     let start = 0;
     let idx;
@@ -274,16 +333,32 @@ export function createEvidenceLogWriter({ filePath, header = null, maxBytes = EV
       if (truncated) return Buffer.alloc(0);
       start = idx + 1;
     }
-    return merged.subarray(start);
+    let rest = merged.subarray(start);
+    while (flushLimit > 0 && rest.length > flushLimit && !truncated) {
+      const sliceLen = Math.min(rest.length, flushLimit + 512);
+      const safe = trimUtf8Tail(rest.subarray(0, sliceLen));
+      if (safe.length === 0) break;
+      sink(Buffer.from(redactSecrets(safe.toString("utf8")), "utf8"));
+      if (truncated) return Buffer.alloc(0);
+      rest = rest.subarray(safe.length);
+    }
+    return rest;
   };
 
-  if (header !== null && header !== undefined) {
-    const headerText = typeof header === "string"
-      ? (header.endsWith("\n") ? header : `${header}\n`)
-      : `${JSON.stringify(header)}\n`;
-    writeRaw(redactSecrets(headerText));
+  try {
+    if (header !== null && header !== undefined) {
+      const headerText = typeof header === "string"
+        ? (header.endsWith("\n") ? header : `${header}\n`)
+        : `${JSON.stringify(header)}\n`;
+      const redactedHeader = redactSecrets(headerText);
+      const finalHeader = redactedHeader.endsWith("\n") ? redactedHeader : `${redactedHeader}\n`;
+      writePart(Buffer.from(finalHeader, "utf8"));
+    }
+    writeRaw("=== stdout ===\n");
+  } catch (err) {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    throw err;
   }
-  writeRaw("=== stdout ===\n");
 
   let stdoutPending = Buffer.alloc(0);
   const stderrChunks = [];
@@ -297,18 +372,21 @@ export function createEvidenceLogWriter({ filePath, header = null, maxBytes = EV
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ""), "utf8");
       if (buf.length === 0) return;
       if (stream === "stderr") {
+        if (stderrOverflow) return;
         const room = Math.max(0, limit - stderrBytes);
         if (room <= 0) {
           stderrOverflow = true;
           return;
         }
-        const take = buf.subarray(0, room);
-        stderrChunks.push(take);
-        stderrBytes += take.length;
-        if (take.length < buf.length) stderrOverflow = true;
+        const take = buf.length > room ? trimUtf8Tail(buf.subarray(0, room)) : buf;
+        if (take.length > 0) {
+          stderrChunks.push(take);
+          stderrBytes += take.length;
+        }
+        if (buf.length > room) stderrOverflow = true;
         return;
       }
-      stdoutPending = consumeLines(stdoutPending, buf, writeRaw);
+      stdoutPending = consumeLines(stdoutPending, buf, writeRaw, Math.max(64, limit - bytes));
     },
     finish() {
       if (finished && result) return result;

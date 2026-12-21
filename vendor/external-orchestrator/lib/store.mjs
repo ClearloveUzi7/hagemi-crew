@@ -532,6 +532,10 @@ export function normalizeActiveRun(input) {
   const kind = input.kind === "generate" ? "generate" : "execute";
   const rawPid = Number(input.ownerPid);
   const ownerPid = Number.isInteger(rawPid) && rawPid > 0 ? rawPid : null;
+  const dependsOnCount = Number.isFinite(Number(input.dependsOnCount))
+    ? Math.max(0, Math.floor(Number(input.dependsOnCount)))
+    : (Array.isArray(input.dependsOn) ? input.dependsOn.length : 0);
+  const blockedBy = normalizeStringArray(input.blockedBy);
   return {
     runId,
     kind,
@@ -556,6 +560,9 @@ export function normalizeActiveRun(input) {
     summary: String(input.summary || "").slice(0, 4000),
     modifiedFiles: normalizeStringArray(input.modifiedFiles),
     createdFiles: normalizeStringArray(input.createdFiles),
+    dependsOnCount,
+    blockedBy,
+    ...(Array.isArray(input.dependsOn) ? { dependsOn: normalizeStringArray(input.dependsOn) } : {}),
     error: String(input.error || "").slice(0, 1000)
   };
 }
@@ -1308,6 +1315,10 @@ export class OrchestratorStore {
           stepsLog: Array.isArray(run.stepsLog) ? patch.stepsLog : prev.stepsLog,
           modifiedFiles: Array.isArray(run.modifiedFiles) ? patch.modifiedFiles : prev.modifiedFiles,
           createdFiles: Array.isArray(run.createdFiles) ? patch.createdFiles : prev.createdFiles,
+          dependsOnCount: run.dependsOnCount !== undefined || Array.isArray(run.dependsOn)
+            ? patch.dependsOnCount
+            : prev.dependsOnCount,
+          blockedBy: Array.isArray(run.blockedBy) ? patch.blockedBy : prev.blockedBy,
           summary: run.summary !== undefined ? patch.summary : prev.summary,
           error: run.error !== undefined ? patch.error : prev.error,
           finishedAt: run.finishedAt !== undefined ? patch.finishedAt : prev.finishedAt,

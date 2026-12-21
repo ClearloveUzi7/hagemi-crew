@@ -33,6 +33,8 @@ const STATUS_BY_CODE = Object.freeze({
   POOL_DIR_SYMLINK: 409,
   POOL_FILE_SYMLINK: 409,
   POOL_OUTSIDE: 409,
+  POOL_TARGET_CORRUPT: 409,
+  CONVERT_FAILED: 500,
   POOL_INDEX_CORRUPT: 500,
   MOUNTS_CORRUPT: 500,
   IMPORT_FAILED: 500,
@@ -51,6 +53,13 @@ function statusForCode(code) {
 
 function nonEmptyString(v) {
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : "";
+}
+
+function checkOptionalString(val, code, field) {
+  if (val !== undefined && val !== null && typeof val !== "string") {
+    return { ok: false, code, error: `${field} must be a string` };
+  }
+  return { ok: true, value: nonEmptyString(val) || undefined };
 }
 
 function cleanBody(raw) {
@@ -117,10 +126,14 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
         const body = parsed.body;
         const inputPath = nonEmptyString(body.inputPath);
         if (!inputPath) return fail(400, "MISSING_INPUT_PATH", "inputPath is required");
+        const ecoArg = checkOptionalString(body.ecosystem, "ECOSYSTEM_UNKNOWN", "ecosystem");
+        if (!ecoArg.ok) return fail(400, ecoArg.code, ecoArg.error);
+        const slugArg = checkOptionalString(body.slug, "SKILL_NAME_INVALID", "slug");
+        if (!slugArg.ok) return fail(400, slugArg.code, slugArg.error);
         const conv = convertSkillSource({
           inputPath,
-          ecosystem: nonEmptyString(body.ecosystem) || undefined,
-          slug: nonEmptyString(body.slug) || undefined,
+          ecosystem: ecoArg.value,
+          slug: slugArg.value,
         });
         if (!conv.ok) return fail(statusForCode(conv.code), conv.code || "CONVERT_FAILED", conv.error);
         send(200, {
@@ -143,10 +156,14 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
         const body = parsed.body;
         const inputPath = nonEmptyString(body.inputPath);
         if (!inputPath) return fail(400, "MISSING_INPUT_PATH", "inputPath is required");
+        const ecoArg = checkOptionalString(body.ecosystem, "ECOSYSTEM_UNKNOWN", "ecosystem");
+        if (!ecoArg.ok) return fail(400, ecoArg.code, ecoArg.error);
+        const slugArg = checkOptionalString(body.slug, "SKILL_NAME_INVALID", "slug");
+        if (!slugArg.ok) return fail(400, slugArg.code, slugArg.error);
         const r = poolInstance.importFromLocal({
           inputPath,
-          ecosystem: nonEmptyString(body.ecosystem) || undefined,
-          slug: nonEmptyString(body.slug) || undefined,
+          ecosystem: ecoArg.value,
+          slug: slugArg.value,
           sourceUrl: nonEmptyString(body.sourceUrl) || null,
           commit: nonEmptyString(body.commit) || null,
           replace: body.replace === true,
@@ -160,9 +177,13 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
         const parsed = await readJsonBody();
         if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.error);
         const body = parsed.body;
-        const key = nonEmptyString(body.id) || nonEmptyString(body.slug);
+        const slugArg = checkOptionalString(body.slug, "SKILL_NAME_INVALID", "slug");
+        if (!slugArg.ok) return fail(400, slugArg.code, slugArg.error);
+        const key = nonEmptyString(body.id) || slugArg.value || "";
         if (!key) return fail(400, "MISSING_ID", "id or slug is required");
-        const projectRoot = nonEmptyString(body.projectRoot);
+        const projectRootArg = checkOptionalString(body.projectRoot, "PROJECT_ROOT_INVALID", "projectRoot");
+        if (!projectRootArg.ok) return fail(400, projectRootArg.code, projectRootArg.error);
+        const projectRoot = projectRootArg.value;
         if (!projectRoot) return fail(400, "MISSING_PROJECT_ROOT", "projectRoot is required");
         const r = poolInstance.mount(key, { projectRoot });
         if (!r.ok) return fail(statusForCode(r.code), r.code || "MOUNT_FAILED", r.error, r.rolledBack !== undefined ? { rolledBack: r.rolledBack } : {});
@@ -174,11 +195,15 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
         const parsed = await readJsonBody();
         if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.error);
         const body = parsed.body;
-        const key = nonEmptyString(body.id) || nonEmptyString(body.slug);
+        const slugArg = checkOptionalString(body.slug, "SKILL_NAME_INVALID", "slug");
+        if (!slugArg.ok) return fail(400, slugArg.code, slugArg.error);
+        const key = nonEmptyString(body.id) || slugArg.value || "";
         if (!key) return fail(400, "MISSING_ID", "id or slug is required");
-        const projectRoot = nonEmptyString(body.projectRoot);
+        const projectRootArg = checkOptionalString(body.projectRoot, "PROJECT_ROOT_INVALID", "projectRoot");
+        if (!projectRootArg.ok) return fail(400, projectRootArg.code, projectRootArg.error);
+        const projectRoot = projectRootArg.value;
         const r = poolInstance.unmount(key, projectRoot ? { projectRoot } : {});
-        if (!r.ok) return fail(statusForCode(r.code), r.code || "UNMOUNT_FAILED", r.error);
+        if (!r.ok) return fail(statusForCode(r.code), r.code || "UNMOUNT_FAILED", r.error, r.removedLink !== undefined ? { removedLink: r.removedLink } : {});
         send(200, r);
         return true;
       },
@@ -187,7 +212,9 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
         const parsed = await readJsonBody();
         if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.error);
         const body = parsed.body;
-        const key = nonEmptyString(body.id) || nonEmptyString(body.slug);
+        const slugArg = checkOptionalString(body.slug, "SKILL_NAME_INVALID", "slug");
+        if (!slugArg.ok) return fail(400, slugArg.code, slugArg.error);
+        const key = nonEmptyString(body.id) || slugArg.value || "";
         if (!key) return fail(400, "MISSING_ID", "id or slug is required");
         const r = poolInstance.remove(key);
         if (!r.ok) return fail(statusForCode(r.code), r.code || "REMOVE_FAILED", r.error);

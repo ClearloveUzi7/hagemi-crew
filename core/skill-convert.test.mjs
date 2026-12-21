@@ -354,3 +354,65 @@ test("确定性：同输入重复转换与 CRLF/LF 差异输出一致，frontmat
     safeRm(tmp);
   }
 });
+
+test("slug 校验：禁止尾点与 Windows 设备保留名（含带后缀）；合法近似名通过", () => {
+  const tmp = mkTmp();
+  try {
+    for (const bad of ["foo.", "a.", "con", "prn", "aux", "nul", "com1", "com9", "lpt1", "lpt9", "nul.x", "con.tar.gz", "com3.md"]) {
+      assert.equal(isValidSkillSlug(bad), false, `expected invalid slug: ${bad}`);
+    }
+    for (const ok of ["con-skill", "com0", "com10", "lpt0", "my.nul", "foo.bar"]) {
+      assert.equal(isValidSkillSlug(ok), true, `expected valid slug: ${ok}`);
+    }
+    const good = path.join(tmp, "good.mdc");
+    fs.writeFileSync(good, "---\ndescription: ok\n---\n\n正文\n", "utf8");
+    assert.equal(convertSkillSource({ inputPath: good, slug: "foo." }).code, "SKILL_NAME_INVALID");
+    assert.equal(convertSkillSource({ inputPath: good, slug: "nul.x" }).code, "SKILL_NAME_INVALID");
+    const conFile = path.join(tmp, "con.mdc");
+    fs.writeFileSync(conFile, "---\ndescription: ok\n---\n\n正文\n", "utf8");
+    assert.equal(convertSkillSource({ inputPath: conFile }).code, "SKILL_NAME_INVALID");
+  } finally {
+    safeRm(tmp);
+  }
+});
+
+test("pickCandidate 大小写不敏感匹配且 deriveDescriptionFromBody 跳过完整围栏代码块", () => {
+  const tmp = mkTmp();
+  try {
+    const rulesDir = path.join(tmp, "cursor-proj", ".cursor", "rules");
+    fs.mkdirSync(rulesDir, { recursive: true });
+    fs.writeFileSync(path.join(rulesDir, "MyRule.mdc"), [
+      "# 规则标题",
+      "",
+      "```bash",
+      "# 代码内注释不应作为描述",
+      "npm run test",
+      "```",
+      "",
+      "这是围栏之后的真实说明第一行。",
+      "第二行。",
+      "",
+    ].join("\n"), "utf8");
+    fs.writeFileSync(path.join(rulesDir, "Other.mdc"), "---\ndescription: other\n---\n\nbody\n", "utf8");
+
+    const r = convertSkillSource({ inputPath: path.join(tmp, "cursor-proj"), ecosystem: "cursor", slug: "myrule" });
+    assert.equal(r.ok, true);
+    assert.equal(r.slug, "myrule");
+    assert.equal(r.description, "这是围栏之后的真实说明第一行。 第二行。");
+    assert.ok(r.warnings.includes("DESCRIPTION_DERIVED"));
+
+    const inlineFile = path.join(tmp, "inline-code.mdc");
+    fs.writeFileSync(inlineFile, "# 标题\n\n```cmd``` 用于执行检查。\n", "utf8");
+    const rInline = convertSkillSource({ inputPath: inlineFile, ecosystem: "cursor" });
+    assert.equal(rInline.ok, true);
+    assert.equal(rInline.description, "```cmd``` 用于执行检查。");
+
+    const codeOnly = path.join(tmp, "code-only.mdc");
+    fs.writeFileSync(codeOnly, "```js\n# fake heading\nconst x = 1;\n```\n\n## 真实标题\n", "utf8");
+    const rCodeOnly = convertSkillSource({ inputPath: codeOnly, ecosystem: "cursor" });
+    assert.equal(rCodeOnly.ok, true);
+    assert.equal(rCodeOnly.description, "真实标题");
+  } finally {
+    safeRm(tmp);
+  }
+});

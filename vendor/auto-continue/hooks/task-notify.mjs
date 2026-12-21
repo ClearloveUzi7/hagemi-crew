@@ -27,9 +27,22 @@ export function isNotifyMuted(convId, env = process.env) {
   }
 }
 
+export function isCanceledStopPayload(payload) {
+  if (!payload || typeof payload !== "object") return false;
+  if (payload.cancelled === true || payload.canceled === true || payload.aborted === true) return true;
+  const reason = String(payload.terminationReason || "");
+  const stopReason = String(payload.stopReason || payload.stop_reason || "");
+  const respReason = String(payload.response?.terminationReason || payload.response?.stopReason || "");
+  return /cancel|abort|interrupt|USER_CANCELED|TERMINAL_CUSTOM_HOOK|TERMINAL_STEP_TYPE|INJECTED_RESPONSE|MAX_FORCED_INVOCATIONS/i.test(
+    `${reason} ${stopReason} ${respReason}`
+  );
+}
+
 export function evaluateStopNotify(payload, env = process.env) {
   const cfg = resolveNotifyConfig(env);
   if (cfg.off) return { notify: false, reason: "off" };
+
+  if (isCanceledStopPayload(payload)) return { notify: false, reason: "canceled" };
 
   const convId = String(payload?.conversationId || "");
   if (isNotifyMuted(convId, env)) return { notify: false, reason: "muted" };

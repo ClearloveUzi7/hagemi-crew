@@ -10,8 +10,12 @@ import {
   executeWorkerTask,
   dispatchWorkerTaskBackground,
   dispatchGenerateBackground,
-  generateOnce
+  generateOnce,
+  rewriteRepoPathRefs,
+  mapAllowedPathsForWorktree
 } from "../lib/executor.mjs";
+import { globalWriteLocks, normalizeAllowedPaths, matchesAllowedPaths } from "../lib/guard-snapshot.mjs";
+import { runWorkerTool } from "../lib/worker-tools.mjs";
 import { git, listWorktrees } from "../lib/worktree-sandbox.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -542,6 +546,189 @@ test("worktree integration E: guards reject unsupported modes/non-git/generate, 
     assert.equal(fs.existsSync(wtBase), false);
     assert.equal(listWorktrees(repo).length, 1);
     assert.equal(branchList(repo).includes("hagemi-wt/"), false);
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("worktree integration F: finalizeWorktree acquires main repo write lock before applying patch", async () => {
+  resetState();
+  const { tmpRoot, repo } = makeTempRepo();
+  const dataDir = path.join(tmpRoot, "data");
+  const wtBase = path.join(tmpRoot, "worktrees");
+  try {
+    const store = makeStore(dataDir);
+    const releaseBlocker = await globalWriteLocks.acquire(repo, "main-blocker", []);
+    let sawBlocker = false;
+    const p = executeWorkerTask(store, {
+      task: directive({
+        tag: "lock-apply",
+        tool: "write_file",
+        raw: JSON.stringify({ path: "src/locked.txt", content: "from-wt\n" })
+      }),
+      cwd: repo,
+      mode: "edit",
+      useWorktree: true,
+      allowedPaths: ["src/**"],
+      worktreeBaseDir: wtBase,
+      ignoreMasterSwitch: true
+    });
+    // 等待足够时间让 worktree LLM 执行完并卡在主仓 apply 锁上，主仓文件仍未落地
+    await sleep(250);
+    sawBlocker = !fs.existsSync(path.join(repo, "src", "locked.txt"));
+    assert.equal(sawBlocker, true, "finalizeWorktree should wait on globalWriteLocks for main repo");
+    releaseBlocker();
+    const res = await p;
+    assert.equal(res.status, "completed");
+    assert.equal(res.worktree?.applied, true);
+    assert.equal(fs.readFileSync(path.join(repo, "src", "locked.txt"), "utf8"), "from-wt\n");
+    assert.equal(globalWriteLocks.getBlockers(repo, []).length, 0);
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("worktree integration G: mapAllowedPathsForWorktree handles subdir cwd, repoRoot, sibling dirs, and rewriteRepoPathRefs checks left boundary", async () => {
+  const { tmpRoot, repo } = makeTempRepo();
+  const wtBase = path.join(tmpRoot, "worktrees");
+  try {
+    const pkgApp = path.join(repo, "packages", "app");
+    const pkgShared = path.join(repo, "packages", "shared");
+    const wtRoot = path.join(wtBase, "wt-sub");
+    const wtApp = path.join(wtRoot, "packages", "app");
+    const wtShared = path.join(wtRoot, "packages", "shared");
+    fs.mkdirSync(wtApp, { recursive: true });
+    fs.mkdirSync(wtShared, { recursive: true });
+
+    const mappedSelf = mapAllowedPathsForWorktree([pkgApp], wtApp, repo, wtRoot);
+    assert.deepEqual(mappedSelf, ["."]);
+
+    const mappedRoot = mapAllowedPathsForWorktree([repo], wtApp, repo, wtRoot);
+    assert.deepEqual(mappedRoot, [wtRoot.replace(/\\/g, "/")]);
+
+    const mappedSibling = mapAllowedPathsForWorktree([path.join(pkgShared, "**")], wtApp, repo, wtRoot);
+    assert.deepEqual(mappedSibling, [path.join(wtShared, "**").replace(/\\/g, "/")]);
+
+    // 真实工具写域验证："." 允许写 workerCwd 内文件，拒绝兄弟目录；mappedRoot 允许两者
+    const tracker = { createdFiles: [], modifiedFiles: [], blockedWrites: [] };
+    const okSelf = await runWorkerTool({
+      name: "write_file",
+      args: { path: "local.txt", content: "ok\n" },
+      cwd: wtApp,
+      mode: "edit",
+      workerConfig: { allowOutsideWorkspace: true },
+      tracker,
+      allowedPaths: mappedSelf
+    });
+    assert.equal(okSelf.ok, true);
+
+    const blockedSib = await runWorkerTool({
+      name: "write_file",
+      args: { path: "../shared/blocked.txt", content: "no\n" },
+      cwd: wtApp,
+      mode: "edit",
+      workerConfig: { allowOutsideWorkspace: true },
+      tracker,
+      allowedPaths: mappedSelf
+    });
+    assert.equal(blockedSib.blocked, true);
+
+    const okSibViaRoot = await runWorkerTool({
+      name: "write_file",
+      args: { path: "../shared/allowed.txt", content: "yes\n" },
+      cwd: wtApp,
+      mode: "edit",
+      workerConfig: { allowOutsideWorkspace: true },
+      tracker,
+      allowedPaths: mappedRoot
+    });
+    assert.equal(okSibViaRoot.ok, true);
+
+    // rewriteRepoPathRefs 左边界断言：避免子串误替换，保留合法边界替换
+    const rewritten = rewriteRepoPathRefs(
+      `prefix${repo}/a.js X/${repo}/a2.js "${repo}/b.js" --cwd=${repo}`,
+      repo,
+      wtRoot
+    );
+    assert.equal(rewritten.includes(`prefix${repo}`), true, "substring with identifier prefix must not be rewritten");
+    assert.equal(rewritten.includes(`X/${repo}/a2.js`), true, "substring after path separator must not be rewritten");
+    assert.equal(rewritten.includes(`"${wtRoot}/b.js"`) || rewritten.includes(`"${wtRoot.replace(/\\/g, "/")}/b.js"`), true);
+    assert.equal(rewritten.includes(`--cwd=${wtRoot}`) || rewritten.includes(`--cwd=${wtRoot.replace(/\\/g, "/")}`), true);
+
+    if (process.platform !== "win32") {
+      const posixRewritten = rewriteRepoPathRefs("/other/repo/x.js /repo/y.js", "/repo", "/wt/r1");
+      assert.equal(posixRewritten.startsWith("/other/repo/x.js "), true);
+      assert.equal(posixRewritten.includes("/wt/r1/y.js"), true);
+    }
+
+    // 绝对路径写域与边界模式：保留 POSIX 前导 /，"./" 不得被归一为空而变成全放行，"/" 不得丢失
+    assert.deepEqual(
+      normalizeAllowedPaths(["/repo/src/**", "./", "/", "src/**"]),
+      ["/repo/src/**", ".", "/", "src/**"]
+    );
+    assert.equal(matchesAllowedPaths("/repo/src/a.js", ["/repo/src/**"]), true);
+    assert.equal(matchesAllowedPaths("repo/src/a.js", ["/repo/src/**"]), false);
+    assert.equal(matchesAllowedPaths("a.txt", ["./"]), true);
+    assert.equal(matchesAllowedPaths("/abs/a.txt", ["./"]), false);
+    assert.equal(matchesAllowedPaths("/abs/a.txt", ["/"]), true);
+    assert.equal(matchesAllowedPaths("a.txt", ["/"]), false);
+    if (process.platform !== "win32") {
+      const mappedPosix = mapAllowedPathsForWorktree(["/repo/src/**"], "/wt/r1/packages/app", "/repo", "/wt/r1");
+      assert.deepEqual(mappedPosix, ["/wt/r1/src/**"]);
+      assert.equal(matchesAllowedPaths("/wt/r1/src/a.js", mappedPosix), true);
+    }
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
+test("worktree integration H: rejects combining useWorktree and resumeRunId without creating worktree or run", async () => {
+  resetState();
+  const { tmpRoot, repo } = makeTempRepo();
+  const dataDir = path.join(tmpRoot, "data");
+  const wtBase = path.join(tmpRoot, "worktrees");
+  try {
+    const store = makeStore(dataDir);
+    const first = await executeWorkerTask(store, {
+      task: directive({ tag: "seed", tool: "list_dir", raw: "{}" }),
+      cwd: repo,
+      mode: "readonly",
+      ignoreMasterSwitch: true
+    });
+    const runsBefore = store.listRuns(20).length;
+
+    await assert.rejects(
+      () =>
+        executeWorkerTask(store, {
+          task: "follow up",
+          cwd: repo,
+          mode: "edit",
+          useWorktree: true,
+          resumeRunId: first.runId,
+          worktreeBaseDir: wtBase,
+          ignoreMasterSwitch: true
+        }),
+      (err) => err?.code === "WORKTREE_RESUME_UNSUPPORTED"
+    );
+
+    const bg = new BackgroundRunManager({ maxConcurrent: 4 });
+    assert.throws(
+      () =>
+        dispatchWorkerTaskBackground(store, bg, {
+          task: "follow up",
+          cwd: repo,
+          mode: "edit",
+          useWorktree: true,
+          resumeRunId: first.runId,
+          worktreeBaseDir: wtBase,
+          ignoreMasterSwitch: true
+        }),
+      (err) => err?.code === "WORKTREE_RESUME_UNSUPPORTED"
+    );
+
+    assert.equal(store.listRuns(20).length, runsBefore);
+    assert.equal(fs.existsSync(wtBase), false);
+    assert.equal(listWorktrees(repo).length, 1);
   } finally {
     cleanupTmp(tmpRoot);
   }

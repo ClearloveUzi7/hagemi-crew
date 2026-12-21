@@ -21,6 +21,7 @@ export const SKILL_LIMITS = Object.freeze({
 });
 
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const WIN_RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const ECOSYSTEMS = new Set(["cursor", "claude", "codex", "antigravity"]);
 
 function sha256(value) {
@@ -36,7 +37,11 @@ function normalizeSlash(p) {
 }
 
 export function isValidSkillSlug(slug) {
-  return typeof slug === "string" && SLUG_RE.test(slug) && !slug.includes("..");
+  return typeof slug === "string"
+    && SLUG_RE.test(slug)
+    && !slug.includes("..")
+    && !slug.endsWith(".")
+    && !WIN_RESERVED_RE.test(slug);
 }
 
 function toSlug(raw) {
@@ -163,19 +168,43 @@ function deriveDescriptionFromBody(body) {
   const lines = normalizeNewlines(body).split("\n");
   const collect = (skipHeadings) => {
     const out = [];
+    let fenceLen = 0;
     for (const line of lines) {
       const t = line.trim();
+      if (fenceLen > 0) {
+        const closeMatch = t.match(/^(`{3,})\s*$/);
+        if (closeMatch && closeMatch[1].length >= fenceLen) fenceLen = 0;
+        continue;
+      }
+      const openMatch = t.match(/^(`{3,})([^`]*)$/);
+      if (openMatch) {
+        if (out.length) break;
+        fenceLen = openMatch[1].length;
+        continue;
+      }
       if (!t) { if (out.length) break; continue; }
       if (skipHeadings && t.startsWith("#")) { if (out.length) break; continue; }
-      if (t.startsWith("```")) { if (out.length) break; continue; }
       out.push(t);
     }
     return out.join(" ").replace(/\s+/g, " ").trim();
   };
   let text = collect(true);
   if (!text) {
-    const heading = lines.find((l) => /^#{1,6}\s+\S/.test(l.trim()));
-    if (heading) text = heading.trim().replace(/^#{1,6}\s+/, "").trim();
+    let fenceLen = 0;
+    for (const line of lines) {
+      const t = line.trim();
+      if (fenceLen > 0) {
+        const closeMatch = t.match(/^(`{3,})\s*$/);
+        if (closeMatch && closeMatch[1].length >= fenceLen) fenceLen = 0;
+        continue;
+      }
+      const openMatch = t.match(/^(`{3,})([^`]*)$/);
+      if (openMatch) { fenceLen = openMatch[1].length; continue; }
+      if (/^#{1,6}\s+\S/.test(t)) {
+        text = t.replace(/^#{1,6}\s+/, "").trim();
+        break;
+      }
+    }
   }
   return text;
 }
@@ -242,7 +271,8 @@ function scanDirTree(dirPath) {
 function pickCandidate(candidates, slug, label) {
   if (!candidates.length) return null;
   if (slug) {
-    const hit = candidates.find((f) => basename(f.abs, extname(f.abs)) === slug);
+    const target = slug.toLowerCase();
+    const hit = candidates.find((f) => basename(f.abs, extname(f.abs)).toLowerCase() === target);
     if (hit) return hit;
   }
   if (candidates.length === 1) return candidates[0];
