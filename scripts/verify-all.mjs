@@ -34,6 +34,8 @@ const steps = [
       "core/chatroom-expansion.test.mjs",
       "core/provider-health.test.mjs",
       "core/skills-session-inject.test.mjs",
+      "core/skill-convert.test.mjs",
+      "core/skill-pool.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

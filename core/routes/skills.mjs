@@ -1,5 +1,5 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.2): /api/skills/* and /api/projects
-import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, lstatSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -1160,6 +1160,23 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
 
         // 落盘安装 SKILL.md 或 .agent/workflows/<slug>.md
+        // 防护：项目内 .agy/skills/<slug> 若已是插件池 junction 挂载点，拒绝把内容写穿到池目录
+        if (!isWorkflow) {
+          let targetStat = null;
+          try { targetStat = lstatSync(baseSkillDir); } catch (e) {
+            if (e && e.code !== 'ENOENT') { send(500, { ok: false, error: '无法检查安装目标：' + (e.message || String(e)) }); return true; }
+          }
+          if (targetStat && targetStat.isSymbolicLink()) {
+            send(409, {
+              ok: false,
+              code: 'SKILL_IS_POOL_MOUNT',
+              error: '该 Skill 是插件池挂载点（junction），请在插件池更新或先 unmount，避免写穿池目录',
+              slug,
+              path: baseSkillDir.replace(/\\/g, '/'),
+            });
+            return true;
+          }
+        }
         mkdirSync(baseSkillDir, { recursive: true });
         const targetFile = isWorkflow ? join(baseSkillDir, `${slug}.md`) : join(baseSkillDir, 'SKILL.md');
         const finalContent = skillMd || `---\nname: ${slug}\ndescription: Installed from ${sourceLabel} via HaGemi Crew\n---\n\n# ${slug}\n\nInstalled via \`${cliCommand}\`.\n`;
@@ -1262,7 +1279,12 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           try {
             if (!existsSync(dirPath)) return out;
             for (const ent of readdirSync(dirPath, { withFileTypes: true })) {
-              if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+              if (!ent.isDirectory() && !ent.isSymbolicLink()) {
+                // 某些 Windows 运行时下 junction 的 Dirent 可能既非 directory 也非 symlink，退回复合 lstat 判定
+                let lst = null;
+                try { lst = lstatSync(join(dirPath, ent.name)); } catch { lst = null; }
+                if (!lst || !(lst.isDirectory() || lst.isSymbolicLink())) continue;
+              }
               const slug = ent.name;
               const skillFile = join(dirPath, slug, 'SKILL.md');
               let name = slug, description = '', content = '';
@@ -1312,7 +1334,21 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         if (typeof isWithinDir === 'function' && !isWithinDir(targetDir, baseDir)) {
           send(403, { ok: false, error: '非法 Skill 路径（越出 skills 基目录）' }); return true;
         }
-        if (!existsSync(targetDir)) { send(404, { ok: false, error: '未找到已安装的 Skill 目录: ' + targetDir }); return true; }
+        let dirStat = null;
+        try { dirStat = lstatSync(targetDir); } catch { dirStat = null; }
+        if (!dirStat) { send(404, { ok: false, error: '未找到已安装的 Skill 目录: ' + targetDir }); return true; }
+        // 插件池以 junction 挂载到 .agy/skills/<slug>；rmSync(recursive) 若跟随链接会误删池内容，必须拒绝并提示走池 unmount
+        if (dirStat.isSymbolicLink()) {
+          send(409, {
+            ok: false,
+            code: 'SKILL_IS_POOL_MOUNT',
+            error: '该 Skill 是插件池挂载点（junction），请使用插件池卸载（unmount），不会递归删除池内容',
+            slug,
+            scope,
+            path: targetDir.replace(/\\/g, '/'),
+          });
+          return true;
+        }
         rmSync(targetDir, { recursive: true, force: true });
         { send(200, { ok: true, slug, scope, removedPath: targetDir.replace(/\\/g, '/') }); return true; }
       }
