@@ -64,6 +64,7 @@ test("spa-proxy smoke: core static assets and read-only APIs return 200", async 
       "/api/pipelines",
       "/api/projects",
       "/api/skills/installed",
+      "/api/skills/pool",
       "/api/system/context-hud"
     ]) {
       const r = await fetch(`${base}${p}`);

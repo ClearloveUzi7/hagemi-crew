@@ -1070,7 +1070,7 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
 /* ===== Skills 市场子标签、项目下拉、详情弹窗与自定义导入交互绑定 ===== */
 (function initSkillsExtensions() {
   saveFavSkills();
-  loadSkillsProjects().then(() => scanInstalledSkills());
+  loadSkillsProjects().then(() => { scanInstalledSkills(); loadSkillPool(); });
   renderCustomAndFavSkills();
   loadSkillDomains();
   updateSkillSourceSummary(null);
@@ -1081,12 +1081,15 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
     if ($('#ssub-market')) $('#ssub-market').style.display = sub === 'market' ? 'block' : 'none';
     if ($('#ssub-installed')) $('#ssub-installed').style.display = sub === 'installed' ? 'block' : 'none';
     if ($('#ssub-custom')) $('#ssub-custom').style.display = sub === 'custom' ? 'block' : 'none';
+    if ($('#ssub-pool')) $('#ssub-pool').style.display = sub === 'pool' ? 'block' : 'none';
     if (sub === 'installed') scanInstalledSkills();
     if (sub === 'custom') renderCustomAndFavSkills();
+    if (sub === 'pool') loadSkillPool();
   }));
 
   $('#skill-target-cwd')?.addEventListener('change', () => {
     scanInstalledSkills().then(() => { if (LAST_SKILLS_LIST.length) renderSkillCards(); });
+    if ($('#ssub-pool') && $('#ssub-pool').style.display !== 'none') loadSkillPool();
   });
   $('#btn-scan-installed-skills')?.addEventListener('click', scanInstalledSkills);
   $('#btn-skill-add-project')?.addEventListener('click', () => {
@@ -1347,3 +1350,204 @@ $$('[data-skill-cat]').forEach(b => b.addEventListener('click', () => {
   $('#btn-import-skill-glob')?.addEventListener('click', () => doImportCustom('global'));
 })();
 
+
+/* ===== P2-3 项目插件池（本地转换预览 / 导入 / 挂载 / 卸载 / 移除） ===== */
+let POOL_ENTRIES = [];
+let POOL_MOUNTS = [];
+const POOL_ECO_LABELS = { cursor: 'Cursor', claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+
+function poolCwd() {
+  return $('#skill-target-cwd')?.value?.trim() || 'E:/AGY-Office/AGY-Tools';
+}
+
+function poolShortSha(v) {
+  const s = String(v || '');
+  return s.length > 12 ? s.slice(0, 12) + '…' : s;
+}
+
+function renderSkillPool() {
+  const box = $('#pool-list');
+  const statusEl = $('#pool-status');
+  const badge = $('#skill-pool-badge');
+  if (badge) badge.textContent = String(POOL_ENTRIES.length);
+  if (!box) return;
+  const cwd = poolCwd();
+  if (!POOL_ENTRIES.length) {
+    box.innerHTML = '<div class="muted" style="grid-column:1/-1;padding:12px">插件池为空：在上方填写本地规则 / Skill 路径，先「预览转换」确认后「导入插件池」。</div>';
+    if (statusEl) statusEl.textContent = `当前目标项目：${cwd}`;
+    return;
+  }
+  const mountsBySkill = new Map();
+  for (const m of POOL_MOUNTS) {
+    if (!m) continue;
+    const k = m.id || m.slug;
+    if (!mountsBySkill.has(k)) mountsBySkill.set(k, []);
+    mountsBySkill.get(k).push(m);
+  }
+  if (statusEl) statusEl.textContent = `当前目标项目：${cwd}（挂载/卸载作用于该项目；共 ${POOL_MOUNTS.length} 处挂载）`;
+  box.innerHTML = POOL_ENTRIES.map((e) => {
+    const id = String(e.id || '');
+    const slug = String(e.slug || '');
+    const eco = String(e.source?.ecosystem || '');
+    const desc = String(e.description || '');
+    const verifyOk = !e.verify || e.verify.ok === true;
+    const verifyCode = e.verify && e.verify.ok === false ? String(e.verify.code || 'POOL_VERIFY_FAILED') : '';
+    const mounts = mountsBySkill.get(id) || [];
+    const mountLines = mounts.map((m) => `<div class="pool-mount-line" title="${esc(m.linkPath || '')}" style="font-family:var(--mono);font-size:10.5px;color:var(--sub)">🔗 ${esc(m.projectRoot || '')}</div>`).join('');
+    const warnList = Array.isArray(e.warnings) ? e.warnings : [];
+    return `
+      <div class="skill-card pool-card" data-pool-id="${esc(id)}">
+        <div class="skill-card-head">
+          <div class="skill-card-title">${esc(e.name || slug)}</div>
+          <span class="tag ${verifyOk ? 'ok' : 'err'}" title="${verifyOk ? 'SKILL.md SHA256 校验通过' : esc('校验未通过：' + verifyCode)}">${verifyOk ? '校验通过' : '校验异常'}</span>
+        </div>
+        <div class="skill-card-meta">
+          <span class="tag ice">${esc(POOL_ECO_LABELS[eco] || eco || 'unknown')}</span>
+          ${mounts.length ? `<span class="tag warn">已挂载 · 当前项目</span>` : '<span class="tag">未挂载</span>'}
+          ${warnList.length ? `<span class="tag warn" title="${esc(warnList.join('\n'))}">告警 ${warnList.length}</span>` : ''}
+        </div>
+        <div class="skill-card-repo" title="${esc(id)}">${esc(id)} · sha ${esc(poolShortSha(e.source?.outputSha256 || ''))}</div>
+        <div class="muted skill-desc">${esc(desc)}</div>
+        ${mounts.length ? `<div style="display:flex;flex-direction:column;gap:2px">${mountLines}</div>` : ''}
+        <div class="skill-actions">
+          <button class="btn primary" data-pool-act="mount" data-pool-id="${esc(id)}" style="padding:4px 9px;font-size:11.5px" title="挂载到当前目标项目的 .agy/skills/${esc(slug)}">挂载到当前项目</button>
+          ${mounts.length ? `<button class="btn ghost" data-pool-act="unmount" data-pool-id="${esc(id)}" style="padding:4px 9px;font-size:11.5px" title="只卸载当前目标项目中的池挂载点，池内原文保留">卸载当前项目</button>` : ''}
+          <button class="btn ghost" data-pool-act="remove" data-pool-id="${esc(id)}" style="padding:4px 9px;font-size:11.5px;color:var(--err,#f87171)" title="从池中移除技能（仍挂载时会被拒绝，需先卸载）">移除</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function loadSkillPool(showToast = false) {
+  try {
+    const r = await API.skillPoolList(poolCwd());
+    POOL_ENTRIES = Array.isArray(r.entries) ? r.entries : [];
+    POOL_MOUNTS = Array.isArray(r.mounts) ? r.mounts : [];
+    renderSkillPool();
+    if (showToast) toast(`插件池已刷新：${POOL_ENTRIES.length} 个 Skill，当前项目 ${POOL_MOUNTS.length} 处挂载`);
+  } catch (e) {
+    POOL_ENTRIES = [];
+    POOL_MOUNTS = [];
+    renderSkillPool();
+    const statusEl = $('#pool-status');
+    if (statusEl) statusEl.textContent = '插件池接口暂不可用：' + (e.message || e);
+    if (showToast) toast('刷新插件池失败：' + (e.message || e), 'err');
+  }
+}
+
+function renderPoolPreview(r) {
+  const box = $('#pool-preview-box');
+  const meta = $('#pool-preview-meta');
+  const warn = $('#pool-preview-warnings');
+  const pre = $('#pool-preview-md');
+  if (!box || !meta || !warn || !pre) return;
+  box.style.display = 'block';
+  meta.textContent = `slug: ${r.slug} · 生态: ${r.source?.ecosystem || '-'} · ${r.skillMdBytes} B · output sha256: ${poolShortSha(r.source?.outputSha256 || '')}`;
+  const ws = Array.isArray(r.warnings) ? r.warnings : [];
+  warn.innerHTML = ws.length
+    ? ws.map((w) => `<span class="tag warn" style="margin:0 4px 4px 0">${esc(String(w))}</span>`).join('')
+    : '<span class="tag ok">无转换告警</span>';
+  pre.textContent = String(r.skillMd || '');
+}
+
+(function initSkillPoolUi() {
+  const poolForm = () => ({
+    inputPath: $('#pool-input-path')?.value?.trim() || '',
+    ecosystem: $('#pool-ecosystem')?.value || '',
+    slug: $('#pool-slug')?.value?.trim() || '',
+    replace: !!$('#pool-replace')?.checked,
+  });
+
+  $('#btn-pool-preview')?.addEventListener('click', async () => {
+    const f = poolForm();
+    if (!f.inputPath) { toast('请先填写本地规则 / Skill 路径', 'err'); return; }
+    const btn = $('#btn-pool-preview');
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '转换中…'; }
+    try {
+      const payload = { inputPath: f.inputPath };
+      if (f.ecosystem) payload.ecosystem = f.ecosystem;
+      if (f.slug) payload.slug = f.slug;
+      const r = await API.skillPoolPreview(payload);
+      renderPoolPreview(r);
+      toast(`转换预览完成：${r.slug}`);
+    } catch (e) {
+      const box = $('#pool-preview-box');
+      const meta = $('#pool-preview-meta');
+      const warn = $('#pool-preview-warnings');
+      const pre = $('#pool-preview-md');
+      if (box && meta && warn && pre) {
+        box.style.display = 'block';
+        meta.textContent = '转换失败';
+        warn.innerHTML = `<span class="tag err">${esc(e.message || String(e))}</span>`;
+        pre.textContent = '';
+      }
+      toast('转换预览失败：' + (e.message || e), 'err');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+    }
+  });
+
+  $('#btn-pool-import')?.addEventListener('click', async () => {
+    const f = poolForm();
+    if (!f.inputPath) { toast('请先填写本地规则 / Skill 路径', 'err'); return; }
+    const btn = $('#btn-pool-import');
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '导入中…'; }
+    try {
+      const payload = { inputPath: f.inputPath, replace: f.replace };
+      if (f.ecosystem) payload.ecosystem = f.ecosystem;
+      if (f.slug) payload.slug = f.slug;
+      const r = await API.skillPoolImport(payload);
+      const slug = r.entry?.slug || f.slug || '';
+      if (r.deduped) toast(`池中已存在相同内容 [${slug}]（未重复写入）`);
+      else if (r.replaced) toast(`已备份旧版本并替换 [${slug}]${r.backupDir ? '，备份：' + r.backupDir : ''}`);
+      else toast(`已导入插件池 [${slug}]`);
+      await loadSkillPool();
+    } catch (e) {
+      toast('导入插件池失败：' + (e.message || e), 'err');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+    }
+  });
+
+  $('#btn-pool-refresh')?.addEventListener('click', () => loadSkillPool(true));
+
+  $('#pool-list')?.addEventListener('click', async (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-pool-act]') : null;
+    if (!btn) return;
+    const act = btn.dataset.poolAct || '';
+    const id = btn.dataset.poolId || '';
+    if (!id || !act) return;
+    const entry = POOL_ENTRIES.find((e) => e && e.id === id);
+    const slug = entry?.slug || id;
+    if (act === 'remove' && btn.dataset.poolConfirm !== '1') {
+      btn.dataset.poolConfirm = '1';
+      btn.textContent = '再点确认移除';
+      return;
+    }
+    const cwd = poolCwd();
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '处理中…';
+    try {
+      if (act === 'mount') {
+        const r = await API.skillPoolMount({ id, projectRoot: cwd });
+        toast(r.alreadyMounted ? `[${slug}] 已挂载在当前项目` : `已挂载 [${slug}] 到 ${r.linkPath}`);
+      } else if (act === 'unmount') {
+        const r = await API.skillPoolUnmount({ id, projectRoot: cwd });
+        toast(r.alreadyGone ? `[${slug}] 挂载点已不存在，已清理记录` : `已卸载 [${slug}]（池内原文保留）`);
+      } else if (act === 'remove') {
+        await API.skillPoolRemove({ id });
+        toast(`已从插件池移除 [${slug}]`);
+      }
+      await loadSkillPool();
+    } catch (e) {
+      const verb = act === 'mount' ? '挂载' : (act === 'unmount' ? '卸载' : '移除');
+      toast(`${verb}失败：` + (e.message || e), 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  });
+})();

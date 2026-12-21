@@ -855,3 +855,7 @@
 .hg-swimlane-box { width: 100%; overflow-x: auto; }
 .hg-swimlane-box g.sel rect { stroke: var(--txt); stroke-width: 2; opacity: 1; }
 .hg-swimlane-box svg { display: block; }
+
+/* ===== P2-3 项目插件池卡片样式 ===== */
+.pool-card .skill-desc { flex: 0 1 auto; min-height: 0; font-size: 12px; line-height: 1.55; word-break: break-word; }
+.pool-card .pool-mount-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

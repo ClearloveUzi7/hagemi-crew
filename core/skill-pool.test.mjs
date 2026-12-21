@@ -563,3 +563,47 @@ test("git worktree（.git 文件指向 worktrees/<name> + commondir）：exclude
     safeRm(tmp);
   }
 });
+
+test("映射盘/symlink 项目根：经 junction 别名 mount/listMounts/unmount 仍能匹配真实路径记录", () => {
+  const tmp = mkTmp();
+  try {
+    const pool = newPool(tmp);
+    const file = writeRule(path.join(tmp, "src"), "alpha-skill", "甲说明", "# Alpha\n\n正文。");
+    const { entry } = pool.importFromLocal({ inputPath: file, ecosystem: "cursor" });
+    const project = newGitProject(path.join(tmp, "proj"));
+    const alias = path.join(tmp, "proj-alias");
+    makeDirLink(project, alias);
+
+    // 经别名挂载：记录应指向真实项目根
+    const m = pool.mount(entry.id, { projectRoot: alias });
+    assert.equal(m.ok, true);
+    const mountsJson = JSON.parse(fs.readFileSync(path.join(tmp, "data", "skill-pool", "mounts.json"), "utf8"));
+    assert.equal(canonicalPath(mountsJson.mounts[0].projectRoot), canonicalPath(project));
+    assert.equal(mountsJson.mounts[0].linkPath, slash(path.join(project, ".agy", "skills", "alpha-skill")));
+
+    // 经别名列挂载、幂等挂载与卸载均命中同一条记录
+    assert.equal(pool.listMounts({ projectRoot: alias }).mounts.length, 1);
+    assert.equal(pool.listMounts({ projectRoot: project }).mounts.length, 1);
+    assert.equal(pool.listMounts({ projectRoot: slash(alias) }).mounts.length, 1);
+    const again = pool.mount(entry.id, { projectRoot: alias });
+    assert.equal(again.ok, true);
+    assert.equal(again.alreadyMounted, true);
+    assert.equal(pool.listMounts().mounts.length, 1);
+
+    const u = pool.unmount(entry.id, { projectRoot: slash(alias) });
+    assert.equal(u.ok, true);
+    assert.equal(u.removedLink, true);
+    assert.equal(u.excludeRemoved, true);
+    assert.equal(pool.listMounts().mounts.length, 0);
+    assert.equal(lstatOrNull(path.join(project, ".agy", "skills", "alpha-skill")), null);
+    assert.equal(pool.verify(entry.id).ok, true);
+  } finally {
+    safeRm(tmp);
+  }
+});
+
+function canonicalPath(p) {
+  let real = String(p || "");
+  try { real = fs.realpathSync(real); } catch { /* 保持原值 */ }
+  return normalizeLinkTarget(real);
+}

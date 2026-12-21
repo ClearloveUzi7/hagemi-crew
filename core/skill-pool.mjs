@@ -135,6 +135,12 @@ function realProjectRoot(projectRoot) {
   return realpathSync(abs);
 }
 
+/** 归一化项目根键：优先 realpath（映射盘/symlink 项目与 mount 记录一致），不存在时退回 resolve。 */
+function canonicalProjectKey(projectRoot) {
+  if (!projectRoot || typeof projectRoot !== "string") return null;
+  return normalizeLinkTarget(realProjectRoot(projectRoot) || resolve(projectRoot));
+}
+
 function isInsideReal(childReal, rootReal) {
   const norm = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
   const c = norm(childReal);
@@ -449,7 +455,7 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
 
       excludeFile = resolveGitExcludeFile(projectReal);
       excludeLine = `/.agy/skills/${entry.slug}/`;
-      const projectKey = normalizeLinkTarget(projectReal);
+      const projectKey = canonicalProjectKey(projectRoot);
       const targetKey = normalizeLinkTarget(targetPath);
 
       let lst = null;
@@ -460,7 +466,7 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
           try { current = readlinkSync(linkPath); } catch { current = null; }
           if (current != null && normalizeLinkTarget(current) === targetKey) {
             const mounts = loadMounts();
-            let rec = mounts.mounts.find((m) => m && m.slug === entry.slug && normalizeLinkTarget(resolve(m.projectRoot)) === projectKey);
+            let rec = mounts.mounts.find((m) => m && m.slug === entry.slug && canonicalProjectKey(m.projectRoot) === projectKey);
             if (!rec) {
               rec = {
                 id: entry.id,
@@ -562,7 +568,7 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
         if (pendingSaved && pendingRecord) {
           try {
             const fresh = loadMounts();
-            fresh.mounts = fresh.mounts.filter((m) => !(m && m.id === pendingRecord.id && m.slug === pendingRecord.slug && normalizeLinkTarget(resolve(m.projectRoot)) === normalizeLinkTarget(resolve(pendingRecord.projectRoot))));
+            fresh.mounts = fresh.mounts.filter((m) => !(m && m.id === pendingRecord.id && m.slug === pendingRecord.slug && canonicalProjectKey(m.projectRoot) === canonicalProjectKey(pendingRecord.projectRoot)));
             saveMounts(fresh);
             pendingSaved = false;
           } catch { ok = false; }
@@ -593,9 +599,9 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
       const slug = entry ? entry.slug : key;
       const mounts = loadMounts();
       const matches = mounts.mounts.filter((m) => m && (m.id === key || m.slug === slug || m.slug === key));
-      const projectFilter = projectRoot ? normalizeLinkTarget(resolve(projectRoot)) : null;
+      const projectFilter = projectRoot ? canonicalProjectKey(projectRoot) : null;
       const filtered = projectFilter
-        ? matches.filter((m) => normalizeLinkTarget(resolve(m.projectRoot)) === projectFilter)
+        ? matches.filter((m) => canonicalProjectKey(m.projectRoot) === projectFilter)
         : matches;
       if (!filtered.length) {
         return fail("MOUNT_NOT_FOUND", `no mount record for ${String(id)}${projectRoot ? ` in ${String(projectRoot)}` : ""}`);
@@ -666,8 +672,8 @@ export function createSkillPool({ dataDir = resolveStudioDataDir(), now = Date.n
       const mounts = loadMounts();
       let out = mounts.mounts;
       if (projectRoot) {
-        const projectFilter = normalizeLinkTarget(resolve(projectRoot));
-        out = out.filter((m) => m && normalizeLinkTarget(resolve(m.projectRoot)) === projectFilter);
+        const projectFilter = canonicalProjectKey(projectRoot);
+        out = out.filter((m) => m && canonicalProjectKey(m.projectRoot) === projectFilter);
       }
       return { schema: SKILL_MOUNTS_SCHEMA, mounts: out };
     } catch (e) {

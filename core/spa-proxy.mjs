@@ -27,6 +27,7 @@ import { createOrbitRoutes } from './routes/orbit.mjs';
 import { createCoreApiRoutes } from './routes/core-api.mjs';
 import { createAgencyRoutes } from './routes/agency.mjs';
 import { createSkillsRoutes } from './routes/skills.mjs';
+import { createSkillPoolRoutes } from './routes/skill-pool.mjs';
 import { createRoiRoutes } from './routes/roi.mjs';
 import { createPipelineRoutes } from './routes/pipeline.mjs';
 
@@ -90,6 +91,7 @@ export function createSpaProxy(options = {}) {
 
   const handleCoreApiRoutes = createCoreApiRoutes({ spaDir, bus, router, adapter, acBase: AC_BASE });
   const handleSkillsRoutes = createSkillsRoutes({ spaDir, bus, router, isWithinDir });
+  const handleSkillPoolRoutes = createSkillPoolRoutes();
   const handlePromptRoutes = createPromptRoutes({ bus, router, spaDir, getChatroomBundle });
   const handleSystemRoutes = createSystemRoutes({ spaDir });
   const handleOrchRoutes = createOrchRoutes({ spaDir, orchBase: ORCH_BASE, router });
@@ -173,6 +175,7 @@ async function handleApi(req, res, url) {
       const path = url.split('?')[0];
       // POST /api/prompt/optimize — 提示词工坊核心引擎（以 prompt-optimizer 多轮迭代+Diff+模板为主，融合 DSPy 结构化签名/Few-shot/指标编译 + Promptfoo 断言评分与红队边界测试，专为 Gemini & Antigravity 优化）
       if (await handlePromptRoutes({ req, res, path, send, readBody })) return;
+      if (await handleSkillPoolRoutes({ req, res, path, url, send, readBody })) return;
       if (await handleSkillsRoutes({ req, res, path, url, send, readBody })) return;
       // GET /api/health — bus.healthbar()
       if (await handleCoreApiRoutes({ req, path, url, send, readBody })) return;

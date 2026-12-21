@@ -890,6 +890,7 @@
               <button class="view-tab active" data-ssub="market">全网市场</button>
               <button class="view-tab" data-ssub="installed">已装与本地扫描 <span class="tag ice" id="skill-installed-badge" style="margin-left:4px;font-size:10px">0</span></button>
               <button class="view-tab" data-ssub="custom">我的收藏 &amp; 自定义导入 <span class="tag warn" id="skill-fav-badge" style="margin-left:4px;font-size:10px">0</span></button>
+              <button class="view-tab" data-ssub="pool" title="本地规则 / Skill 转换器 + 项目级插件池（挂载到 .agy/skills）">项目插件池 <span class="tag ok" id="skill-pool-badge" style="margin-left:4px;font-size:10px">0</span></button>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
@@ -998,6 +999,45 @@
             <textarea class="inp" id="custom-skill-md" style="min-height:64px;font-size:12px" placeholder="可选：直接粘贴 SKILL.md 原文内容（若上方填写了 GitHub 仓库且留空此栏，将自动抓取仓库内的 SKILL.md）"></textarea>
           </div>
           <div class="grid-3" id="custom-fav-skills-grid"></div>
+        </div>
+
+        <!-- 子视图 4：项目插件池（本地规则/Skill 转换预览 · 导入池 · 挂载/卸载到当前项目） -->
+        <div id="ssub-pool" style="display:none">
+          <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:12px">
+            <div style="font-weight:700;font-size:13px;margin-bottom:8px">📦 本地规则 / Skill 转换并导入插件池 <span class="tag violet">Antigravity Skill</span></div>
+            <div class="grid-2" style="gap:8px;margin-bottom:8px">
+              <input type="text" id="pool-input-path" placeholder="本地路径：cursor .mdc / 规则目录 / claude SKILL.md / codex AGENTS.md / antigravity 技能目录" />
+              <input type="text" id="pool-slug" placeholder="可选：输出 Slug（留空自动推导；仅 a-z0-9._-，≤64 字符）" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+              <select class="inp" id="pool-ecosystem" style="width:210px;padding:4px 8px;font-size:12px" title="来源生态（不确定时手动指定）">
+                <option value="">自动识别来源生态</option>
+                <option value="cursor">Cursor（.mdc / 规则目录）</option>
+                <option value="claude">Claude（SKILL.md）</option>
+                <option value="codex">Codex（AGENTS.md / .codex/rules）</option>
+                <option value="antigravity">Antigravity（.agy/skills/&lt;slug&gt;）</option>
+              </select>
+              <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--sub);cursor:pointer" title="同 slug 已有不同内容时先备份再覆盖；已挂载需先卸载">
+                <input type="checkbox" id="pool-replace" /> 冲突时备份并覆盖
+              </label>
+              <span style="flex:1"></span>
+              <button class="btn ghost" id="btn-pool-preview" style="padding:4px 10px;font-size:12px">预览转换（不落盘）</button>
+              <button class="btn primary" id="btn-pool-import" style="padding:4px 10px;font-size:12px">导入插件池</button>
+            </div>
+            <div id="pool-preview-box" style="display:none;margin-top:8px">
+              <div class="muted" id="pool-preview-meta" style="font-size:12px;margin-bottom:4px"></div>
+              <div id="pool-preview-warnings" style="font-size:11.5px;margin-bottom:6px"></div>
+              <pre class="term" id="pool-preview-md" style="max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
+            </div>
+          </div>
+          <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+              <div class="muted" style="font-size:12px">池内保留规范化后的 <code>SKILL.md</code>；「挂载到当前项目」会以 Windows junction 挂到上方所选目标项目的 <code>.agy/skills/&lt;slug&gt;</code>，并写入 <code>.git/info/exclude</code>。</div>
+              <button class="btn ghost" id="btn-pool-refresh" style="padding:4px 10px;font-size:12px">↻ 刷新插件池</button>
+            </div>
+            <div id="pool-status" class="dim" style="font-size:11.5px;margin-bottom:6px"></div>
+            <div class="grid-3" id="pool-list"></div>
+          </div>
         </div>
       </div>
     </div>

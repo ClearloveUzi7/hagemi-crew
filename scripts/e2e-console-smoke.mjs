@@ -209,6 +209,8 @@ async function run() {
   let trashSeq = 0;
   // Skills 安装 mock 控制：延迟 / 失败（用于断言 UI 不被阻塞、按钮不卡死）
   const skillsInstallCfg = { delayMs: 0, fail: false, hits: 0 };
+  // P2-3 项目插件池 mock 状态（供断言 9：预览 → 导入 → 挂载 → 卸载 → 移除）
+  const skillPoolState = { entries: [], mounts: [] };
 
   let browser;
   const pageErrors = [];
@@ -479,6 +481,63 @@ async function run() {
       }
       if (p === "/api/skills/installed") {
         return json(route, 200, { ok: true, global: [], project: [] });
+      }
+      // --- P2-3 项目插件池 mock（预览/导入/挂载/卸载/移除本地状态机）---
+      if (p === "/api/skills/pool" && method === "GET") {
+        const pr = u.searchParams.get("projectRoot") || "";
+        const entries = skillPoolState.entries.map((e) => (u.searchParams.get("verify") === "1" ? { ...e, verify: { ok: true } } : e));
+        const mounts = pr
+          ? skillPoolState.mounts.filter((m) => String(m.projectRoot || "").toLowerCase() === pr.toLowerCase())
+          : skillPoolState.mounts;
+        return json(route, 200, { ok: true, schema: "hagemi.skill-pool/v1", mountsSchema: "hagemi.skill-mounts/v1", entries, mounts });
+      }
+      if (p === "/api/skills/pool/convert-preview" && method === "POST") {
+        const slug = body?.slug || "e2e-pool-skill";
+        return json(route, 200, {
+          ok: true,
+          slug,
+          name: slug,
+          description: "E2E 插件池预览说明",
+          skillMd: `---\nname: ${slug}\ndescription: "E2E 插件池预览说明"\n---\n\n# E2E Pool\n\n正文。\n`,
+          skillMdBytes: 72,
+          warnings: ["DROPPED_FRONTMATTER_KEYS:globs"],
+          source: { ecosystem: body?.ecosystem || "cursor", outputSha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" },
+        });
+      }
+      if (p === "/api/skills/pool/import" && method === "POST") {
+        const slug = body?.slug || "e2e-pool-skill";
+        const entry = {
+          id: "sk_e2e0123456789ab",
+          slug,
+          name: slug,
+          description: "E2E 插件池预览说明",
+          source: { ecosystem: body?.ecosystem || "cursor", outputSha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" },
+          warnings: [],
+        };
+        const deduped = skillPoolState.entries.some((e) => e.id === entry.id);
+        if (!deduped) skillPoolState.entries.push(entry);
+        return json(route, 200, { ok: true, entry, deduped, replaced: false });
+      }
+      if (p === "/api/skills/pool/mount" && method === "POST") {
+        const id = body?.id || "sk_e2e0123456789ab";
+        const entry = skillPoolState.entries.find((e) => e.id === id);
+        const slug = entry?.slug || "e2e-pool-skill";
+        const projectRoot = body?.projectRoot || "";
+        const alreadyMounted = skillPoolState.mounts.some((m) => m.id === id);
+        const linkPath = `${projectRoot}/.agy/skills/${slug}`;
+        if (!alreadyMounted) skillPoolState.mounts.push({ id, slug, projectRoot, linkPath });
+        return json(route, 200, { ok: true, id, slug, alreadyMounted, linkPath, excludeAdded: !alreadyMounted });
+      }
+      if (p === "/api/skills/pool/unmount" && method === "POST") {
+        const id = body?.id || "sk_e2e0123456789ab";
+        const before = skillPoolState.mounts.length;
+        skillPoolState.mounts = skillPoolState.mounts.filter((m) => m.id !== id);
+        return json(route, 200, { ok: true, id, removedLink: skillPoolState.mounts.length < before, excludeRemoved: true, alreadyGone: false });
+      }
+      if (p === "/api/skills/pool/remove" && method === "POST") {
+        const id = body?.id || "sk_e2e0123456789ab";
+        skillPoolState.entries = skillPoolState.entries.filter((e) => e.id !== id);
+        return json(route, 200, { ok: true, removed: id });
       }
       if (p === "/api/system/context-hud") {
         return json(route, 200, { ok: true, available: false, conversationId: null, usedTokens: 0, maxTokens: 512000, percent: 0, level: "safe", cachedRate: 0, updatedAt: null });
@@ -754,10 +813,52 @@ async function run() {
     skillsInstallCfg.fail = false;
     console.log(`  [PASS] 8. Skills 控制台切换 ${cockpitMs}ms(<500ms) + 注入失败按钮恢复可点击`);
 
-    // === 断言 9：全程零 JS 崩溃与零 5xx ===
+    // === 断言 9：Skills 项目插件池面板（预览 → 导入 → 挂载 → 卸载 → 移除） ===
+    await page.locator('button.view-tab[data-perspective="skills"]').click();
+    await page.locator('#skill-subtabs .view-tab[data-ssub="pool"]').click();
+    await page.waitForSelector('#ssub-pool', { state: 'visible', timeout: 5000 });
+    const poolCwdVal = await page.evaluate(() => document.querySelector('#skill-target-cwd')?.value || '');
+    assert.ok(poolCwdVal.length > 0, '目标项目选择器应有默认项目');
+    await page.evaluate(() => {
+      document.querySelector('#pool-input-path').value = '/tmp/e2e-pool.mdc';
+      document.querySelector('#pool-slug').value = 'e2e-pool-skill';
+    });
+    const previewResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/convert-preview') && r.request().method() === 'POST');
+    await page.locator('#btn-pool-preview').click();
+    await previewResp;
+    await page.waitForFunction(
+      () => (document.querySelector('#pool-preview-md')?.textContent || '').includes('name: e2e-pool-skill'),
+      { timeout: 5000 },
+    );
+    const previewWarn = (await page.locator('#pool-preview-warnings').textContent()) || '';
+    assert.ok(previewWarn.includes('DROPPED_FRONTMATTER_KEYS'), `预览应显示转换告警，实际: ${previewWarn}`);
+    const importResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/import') && r.request().method() === 'POST');
+    await page.locator('#btn-pool-import').click();
+    await importResp;
+    await page.waitForFunction(() => document.querySelectorAll('#pool-list .pool-card').length === 1, { timeout: 5000 });
+    assert.equal((await page.locator('#skill-pool-badge').textContent())?.trim(), '1', '池徽标应显示 1');
+    const mountResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/mount') && r.request().method() === 'POST');
+    await page.locator('#pool-list [data-pool-act="mount"]').first().click();
+    await mountResp;
+    await page.waitForFunction(() => !!document.querySelector('#pool-list [data-pool-act="unmount"]'), { timeout: 5000 });
+    const unmountResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/unmount') && r.request().method() === 'POST');
+    await page.locator('#pool-list [data-pool-act="unmount"]').first().click();
+    await unmountResp;
+    await page.waitForFunction(() => !document.querySelector('#pool-list [data-pool-act="unmount"]'), { timeout: 5000 });
+    const removeBtn = page.locator('#pool-list [data-pool-act="remove"]').first();
+    await removeBtn.click();
+    assert.ok(((await removeBtn.textContent()) || '').includes('再点确认移除'), '移除按钮首击应进入二次确认');
+    const removeResp = page.waitForResponse((r) => r.url().includes('/api/skills/pool/remove') && r.request().method() === 'POST');
+    await removeBtn.click();
+    await removeResp;
+    await page.waitForFunction(() => document.querySelectorAll('#pool-list .pool-card').length === 0, { timeout: 5000 });
+    assert.equal((await page.locator('#skill-pool-badge').textContent())?.trim(), '0', '移除后池徽标应回到 0');
+    console.log('  [PASS] 9. Skills 项目插件池：预览 → 导入 → 挂载 → 卸载 → 移除闭环');
+
+    // === 断言 10：全程零 JS 崩溃与零 5xx ===
     assert.deepEqual(pageErrors, [], `页面存在未捕获 JS 异常: ${pageErrors.join(" | ")}`);
     assert.deepEqual(server5xx, [], `存在 5xx 接口错误: ${server5xx.join(" | ")}`);
-    console.log("  [PASS] 9. 全程零 pageerror 与零 5xx 响应");
+    console.log("  [PASS] 10. 全程零 pageerror 与零 5xx 响应");
     if (unhandledApiHits.length) {
       console.log("  [INFO] 默认 200 桩兜底的未显式声明接口: " + [...new Set(unhandledApiHits)].join(", "));
     }
