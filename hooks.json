@@ -17,6 +17,11 @@
         "type": "command",
         "command": "node ./vendor/external-orchestrator/hooks/pre-invocation.mjs",
         "timeout": 5
+      },
+      {
+        "type": "command",
+        "command": "node ./vendor/auto-continue/hooks/idle-wakeup-guard.mjs",
+        "timeout": 5
       }
     ],
     "PreToolUse": [
@@ -26,6 +31,26 @@
           {
             "type": "command",
             "command": "node ./vendor/external-orchestrator/hooks/pre-tool-use.mjs",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./vendor/auto-continue/hooks/cache-guard.mjs",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./vendor/external-orchestrator/hooks/read-dedup-guard.mjs",
             "timeout": 5
           }
         ]
@@ -43,6 +68,18 @@
         "type": "command",
         "command": "node ./vendor/auto-continue/hooks/stop.mjs",
         "timeout": 110
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|multi_edit|multi_edit_file|multi_replace_file_content|replace_file_content|create_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./vendor/external-orchestrator/hooks/read-dedup-guard.mjs --post",
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

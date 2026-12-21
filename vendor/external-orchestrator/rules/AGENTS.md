@@ -18,3 +18,13 @@
 - **首次派单自检与静默降级**：
   - 会话首次派单前调用 `worker_list_models` 确认已启用渠道；若当前设备尚未配置任何可用渠道，静默降级由主脑自行完成，不报错、不打断（仅在用户主动询问外部模型配置或要打开面板时才输出 `[思图工作台](sidecar://external-orchestrator/console/)`，避免 Antigravity 2.35.1+ 自动弹开侧栏打扰）。
 - **轻量验收**：`worker_execute` 返回后，主脑根据其 `modifiedFiles` / `createdFiles` 和 `summary` 做最小化抽查验证，确认无误即可汇报，避免重复全文读取浪费 Token。
+
+## 省轮次与验收规则（HaGemi Fast-IO）
+
+1. **定位分工**：单次快速只读定位优先用 `Select-String -Path core\*.mjs,core\routes\*.mjs,assets\modules\*.js,vendor\external-orchestrator\lib\*.mjs,vendor\auto-continue\lib\*.mjs -Pattern 'Pattern'`（或先 `Get-Command rg` 确认存在后用 `rg`）；禁止搜索 `.`、`node_modules`、`plugin/` 镜像；禁止使用 `&&`、`||`、`grep`、`2>/dev/null` 等 POSIX 写法。跨文件/多关键词批处理才调 `so_worker_execute` 或 MCP 批工具。
+2. **切片尺寸**：命中后同轮并行 `read_file`，默认读 `150–200` 行；文件 `<= 300` 行一次读完；相邻切片间距 `< 200` 行直接合并，禁止连续 30 行碎读或重复读未改动文件。
+3. **唯一命中免回读**：当 `Select-String` 命中行已唯一锚定编辑位置时，直接 `edit_file`，不要多花一轮 `read_file`。
+4. **机械批量替换**：`>= 5` 个文件的同模式机械替换，写 1 个临时 Node 脚本执行后立即删除，不连发 N 次 `edit_file`。
+5. **构建与测试合并**：测试/检查命令用 PowerShell 分号串联并检查退出码，例如 `node core/assemble.mjs; if ($LASTEXITCODE -eq 0) { node scripts/check-plugin-sync.mjs }; if ($LASTEXITCODE -eq 0) { npm run verify:release }`；输出用 `Select-Object -Last 20` 控制回显。
+6. **Red→Green 闭环（非微小改动）**：新增功能或修 Bug 时，先补一条能复现问题的失败测试/断言，再改业务代码，最后跑门禁验证。
+7. **结论优先**：普通排错与问答回复控制在 `<= 1,500` 字以内，先给结论再列关键证据，不复述大段代码。

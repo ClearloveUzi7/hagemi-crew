@@ -1,5 +1,5 @@
 // mcp-server.mjs · 思图工作台单插件真入口
-// stdio JSON-RPC MCP Server：initialize / tools/list / tools/call
+// stdio JSON-RPC MCP Server：initialize / tools/list / tools/call（支持 --dump-tools 打印 tools/list 后退出）
 // 把 router + bus + fuse + safety-gate + spa-proxy + adapter 实例化在同一主进程并互注入
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +10,7 @@ import { createBus } from './core/bus.mjs';
 import { createSpaProxy } from './core/spa-proxy.mjs';
 import * as agyAdapter from './core/adapters/adapter-agy-agency-agents.mjs';
 import { ROOM_MCP_TOOLS, isRoomTool, handleRoomTool } from './core/chatroom-mcp.mjs';
+import { sortToolsCanonical } from './core/mcp-tools-canonical.mjs';
 
 const LOG_TAG = '[stitu-o-mcp]';
 const ROOT = resolve(import.meta.dirname);
@@ -56,8 +57,8 @@ bus.registerHook('rule-inject-expert-summon', async (payload) => {
   }
 }, [], 'rule-inject-expert-summon');
 
-// 工具定义缓存（tools/list 返回 20 工具）
-// agy 8 个用 adapter 的真实 inputSchema；其余 12 个在 startAll 握手后从子进程 tools/list 拉取真实 schema
+// 工具定义缓存（tools/list 返回全部实际工具，canonical 排序）
+// agy 工具用 adapter 的真实 inputSchema；其余在各 source 子进程 tools/list 握手后拉取真实 schema
 let toolsCache = null;
 let nonAgySchemas = null; // Map<name, {description, inputSchema}>
 
@@ -106,8 +107,21 @@ async function getTools() {
     });
   }
   tools.push(...ROOM_MCP_TOOLS);
-  toolsCache = tools;
-  return tools;
+  toolsCache = sortToolsCanonical(tools);
+  return toolsCache;
+}
+
+if (process.argv.includes('--dump-tools')) {
+  let failed = false;
+  try {
+    const tools = await getTools();
+    process.stdout.write(JSON.stringify(tools) + '\n');
+  } catch (e) {
+    failed = true;
+    console.error(`${LOG_TAG} dump-tools: ${e.message}`);
+  }
+  try { router.stopAll(); } catch (e) {}
+  process.exit(failed ? 1 : 0);
 }
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
@@ -123,7 +137,9 @@ async function handleRequest(req) {
   if (req.method === 'notifications/initialized') {
     try { await router.startAll(); } catch (e) { console.error(`${LOG_TAG} startAll: ${e.message}`); }
     try { await spa.start(); } catch (e) { console.error(`${LOG_TAG} spa: ${e.message}`); }
-    console.error(`${LOG_TAG} ready: 20 tools, pool started, spa 127.0.0.1`);
+    let readyTools = 0;
+    try { readyTools = (await getTools()).length; } catch (e) { console.error(`${LOG_TAG} tools/list: ${e.message}`); }
+    console.error(`${LOG_TAG} ready: ${readyTools} tools, pool started, spa 127.0.0.1`);
     return;
   }
   if (req.method === 'tools/list') {

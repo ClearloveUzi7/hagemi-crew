@@ -97,6 +97,39 @@ test("MemoryIndex isolates intimate private partitions from normal searches", ()
   idx.close();
 });
 
+test("MemoryIndex search increments hit_count only on real FTS hits and supports touch:false", () => {
+  const idx = new MemoryIndex(":memory:");
+  idx.upsert({ id: "tide_1", layer: "knowledge", importance: 0.8, title: "潮汐记忆", content: "命中一次就涨潮一次" });
+
+  assert.equal(idx.get("tide_1").hitCount, 0);
+  const first = idx.search("涨潮");
+  assert.equal(first.length, 1);
+  assert.equal(idx.get("tide_1").hitCount, 1);
+
+  // touch:false 可用于预览/统计，不应改变权重
+  idx.search("涨潮", { touch: false });
+  assert.equal(idx.get("tide_1").hitCount, 1);
+
+  // 空查询走最近高重要度列表，不算 FTS 命中
+  idx.search("");
+  assert.equal(idx.get("tide_1").hitCount, 1);
+
+  idx.search("涨潮");
+  assert.equal(idx.get("tide_1").hitCount, 2);
+  idx.close();
+});
+
+test("MemoryIndex safely escapes FTS5 syntax characters without throwing", () => {
+  const idx = new MemoryIndex(":memory:");
+  idx.upsert({ id: "safe_1", layer: "knowledge", importance: 0.8, content: "检索查询包含引号与布尔运算符也不能崩" });
+  for (const q of ['"', 'foo OR "bar"', 'NOT -bad * (x)', 'AND OR NOT', "'''", 'a:b^c']) {
+    assert.doesNotThrow(() => idx.search(q));
+  }
+  const hits = idx.search('"检索" OR "布尔"');
+  assert.equal(hits.some((h) => h.id === "safe_1"), true);
+  idx.close();
+});
+
 test("MemoryIndex tidal sweep preserves hard-protected memories and sweeps old transient ones", () => {
   const idx = new MemoryIndex(":memory:");
   const oldTs = Date.now() - 45 * 86400000;

@@ -7,6 +7,160 @@ const HEAVY_FIELDS = ["trace", "reasoningContent", "attempts"];
 const MAX_LOG_BYTES = 8 * 1024 * 1024;
 const MAX_LOG_STRING_CHARS = 500000;
 
+/** 回传 JSON 的 UTF-8 字节硬帽（[Assumed] 宿主 ~10 KB 阈值，待实测校准） */
+export const MAX_INLINE_UTF8_BYTES = 8800;
+const HEAD_BYTES_RATIO = 0.35;
+const FOLD_MARKER = "\n…[中间输出已按字节帽折叠]…\n";
+
+function isContinuationByte(b) {
+  return (b & 0xc0) === 0x80;
+}
+
+/** 返回 <= pos 的最大 UTF-8 字符边界 */
+function floorUtf8Boundary(buf, pos) {
+  let k = Math.max(0, Math.min(pos, buf.length));
+  if (k === 0 || k === buf.length) return k;
+  if (!isContinuationByte(buf[k])) return k;
+  while (k > 0 && isContinuationByte(buf[k])) k--;
+  return k;
+}
+
+/** 返回 >= pos 的最小 UTF-8 字符边界 */
+function ceilUtf8Boundary(buf, pos) {
+  let k = Math.max(0, Math.min(pos, buf.length));
+  if (k === 0 || k === buf.length) return k;
+  if (!isContinuationByte(buf[k])) return k;
+  while (k < buf.length && isContinuationByte(buf[k])) k++;
+  return k;
+}
+
+export function sliceUtf8Safe(buf, start, end) {
+  const s = ceilUtf8Boundary(buf, start);
+  const e = floorUtf8Boundary(buf, end);
+  if (e <= s) return "";
+  return buf.subarray(s, e).toString("utf8");
+}
+
+/**
+ * 保证返回结果的 UTF-8 字节数 <= maxBytes。
+ * 语义：未超限时原样返回（不附 note）；发生折叠时才附 note（note 计入预算）。
+ */
+export function clampUtf8Bytes(text, maxBytes = MAX_INLINE_UTF8_BYTES, note = "") {
+  const src = String(text ?? "");
+  const srcBuf = Buffer.from(src, "utf8");
+  const limit = Math.max(0, Math.floor(Number(maxBytes) || 0));
+  if (srcBuf.length <= limit) return src;
+  if (limit === 0) return "";
+
+  let noteStr = String(note || "");
+  let noteBytes = Buffer.byteLength(noteStr, "utf8");
+  const markerBytes = Buffer.byteLength(FOLD_MARKER, "utf8");
+
+  // 放不下 note 时优先保留正文，丢弃 note
+  if (limit - noteBytes < markerBytes + 2) {
+    noteStr = "";
+    noteBytes = 0;
+  }
+  const usable = limit - noteBytes - markerBytes;
+  if (usable <= 0) {
+    // 连标记都放不下：按字节硬切正文（仍不截断多字节字符）
+    return sliceUtf8Safe(srcBuf, 0, limit) + noteStr;
+  }
+
+  const headTarget = Math.floor(usable * HEAD_BYTES_RATIO);
+  const tailTarget = usable - headTarget;
+
+  const head = sliceUtf8Safe(srcBuf, 0, headTarget);
+  const headBytes = Buffer.byteLength(head, "utf8");
+  const leftover = Math.max(0, headTarget - headBytes); // 头部分界回退省下的字节转给尾部
+
+  const tailBudget = tailTarget + leftover;
+  const tailStart = ceilUtf8Boundary(srcBuf, Math.max(0, srcBuf.length - tailBudget));
+  const tail = srcBuf.subarray(tailStart).toString("utf8");
+
+  return `${head}${FOLD_MARKER}${tail}${noteStr}`;
+}
+
+/**
+ * 按条目分配 maxBytes（保证 sum(maxBytes) <= totalBytes）。
+ * 约定：x.ok === true 为通过项（上限 passCap，按实际 text 字节占用）；其余为失败项，均分剩余。
+ */
+export function allocateDynamicBudget(items, totalBytes = MAX_INLINE_UTF8_BYTES, { passCap = 240 } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return [];
+  const total = Math.max(0, Math.floor(Number(totalBytes) || 0));
+  const passItems = list.filter((x) => x && x.ok === true);
+  const failItems = list.filter((x) => !x || x.ok !== true);
+
+  const passNeed = passItems.map((x) => Math.min(passCap, Buffer.byteLength(String(x.text ?? ""), "utf8")));
+  const passSum = passNeed.reduce((a, b) => a + b, 0);
+
+  if (passSum >= total) {
+    // 通过项已占满预算：按比例压缩，失败项为 0
+    let cursor = 0;
+    return list.map((x) => {
+      if (!x || x.ok !== true) return { ...x, maxBytes: 0 };
+      const need = passNeed[cursor++];
+      const alloc = passSum > 0 ? Math.floor((need / passSum) * total) : 0;
+      return { ...x, maxBytes: alloc };
+    });
+  }
+
+  const remaining = total - passSum;
+  const perFail = failItems.length ? Math.floor(remaining / failItems.length) : 0;
+  let passCursor = 0;
+  return list.map((x) => {
+    if (x && x.ok === true) {
+      const alloc = passNeed[passCursor++];
+      return { ...x, maxBytes: alloc };
+    }
+    return { ...x, maxBytes: perFail };
+  });
+}
+
+/**
+ * 把主文本字段压进“整个返回对象 JSON <= MAX_INLINE_UTF8_BYTES”的预算。
+ * 先测量除主字段外的包装字节（fullLogPath / compactedByTier / originalChars 等），
+ * 若 JSON 转义导致膨胀则二分回退正文预算，确保最终 JSON 不超帽。
+ */
+function fitPrimaryTextToJsonBudget(out, primaryField, clipped, note) {
+  const noteStr = String(note || "");
+  const clippedBytes = Buffer.byteLength(clipped, "utf8");
+  const noteBytes = Buffer.byteLength(noteStr, "utf8");
+  out[primaryField] = "";
+  const wrapperBytes = Buffer.byteLength(JSON.stringify(out), "utf8");
+  const maxTextBytes = Math.max(0, MAX_INLINE_UTF8_BYTES - wrapperBytes);
+
+  const buildText = (budget) => {
+    if (budget <= 0) return "";
+    if (clippedBytes + noteBytes <= budget) return clipped + noteStr;
+    return clampUtf8Bytes(clipped, budget, noteStr);
+  };
+
+  let text = buildText(maxTextBytes);
+  out[primaryField] = text;
+  if (Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_INLINE_UTF8_BYTES) return out;
+
+  // JSON 转义/换行可能让实际字节大于正文预算：二分查找最大可行预算
+  let low = 0;
+  let high = maxTextBytes;
+  let bestText = "";
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = buildText(mid);
+    out[primaryField] = candidate;
+    const bytes = Buffer.byteLength(JSON.stringify(out), "utf8");
+    if (bytes <= MAX_INLINE_UTF8_BYTES) {
+      bestText = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  out[primaryField] = bestText;
+  return out;
+}
+
 /** 截断时不切坏 UTF-16 代理对，避免落盘/回传出现孤立代理字符 */
 function safeSlice(value, maxLen) {
   const s = String(value || "");
@@ -84,6 +238,7 @@ function persistLog(store, result) {
 /**
  * 按当前协作档位对 worker_execute / worker_generate 返回结果做硬压缩：
  * - 回传正文钳制到档位预算（collab ≤25 行 / 1400 字，supreme ≤20 行 / 900 字），含提示后缀也不超限
+ * - 整个返回对象 JSON 额外受 MAX_INLINE_UTF8_BYTES（8,800 B）UTF-8 字节硬帽约束（多字节字符安全折叠）
  * - 始终剥离大体积 trace / reasoningContent / attempts（完整原始结果原子落盘）
  * - 完整原始输出自动落盘至 <dataDir>/run-logs/<runId>.json，主脑可按需定向抽查
  * - 落盘失败时绝不截断原文，避免不可逆数据丢失
@@ -102,7 +257,9 @@ export function applyCompactReturn(result, store) {
   const hasHeavyFields = HEAVY_FIELDS.some((k) => (Array.isArray(result[k]) ? result[k].length > 0 : Boolean(result[k])));
   const overBudget = hasHeavyFields || textFields.some((k) => {
     const s = String(result[k] || "");
-    return s.length > budget.maxChars || s.split(/\r?\n/).length > budget.maxLines;
+    return s.length > budget.maxChars
+      || s.split(/\r?\n/).length > budget.maxLines
+      || Buffer.byteLength(s, "utf8") > MAX_INLINE_UTF8_BYTES;
   });
   if (!overBudget) return result;
 
@@ -117,7 +274,6 @@ export function applyCompactReturn(result, store) {
   const bodyLimit = Math.max(0, budget.maxChars - note.length);
   const maxBodyLines = Math.max(1, budget.maxLines - 1);
   const clipped = safeSlice(lines.slice(0, maxBodyLines).join("\n"), bodyLimit).trimEnd();
-  const compactedText = clipped + note;
 
   const out = { ...result };
   for (const key of HEAVY_FIELDS) delete out[key];
@@ -125,11 +281,12 @@ export function applyCompactReturn(result, store) {
     if (key === primaryField) continue;
     if (String(result[key]).length > 200) delete out[key];
   }
-  out[primaryField] = compactedText;
+  out[primaryField] = "";
   out.fullLogPath = logPath;
   out.compactedByTier = mode;
   out.originalChars = rawText.length;
   out.originalLines = lines.length;
   if (Array.isArray(result.trace)) out.traceOmitted = result.trace.length;
-  return out;
+  // 3. 再把主文本字段压进 UTF-8 字节帽（整个返回 JSON <= MAX_INLINE_UTF8_BYTES）
+  return fitPrimaryTextToJsonBudget(out, primaryField, clipped, note);
 }

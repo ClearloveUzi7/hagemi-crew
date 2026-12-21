@@ -4,6 +4,7 @@
  * 用法：在英文模式下的浏览器 DevTools Console 中粘贴输出的函数并调用 `scanVisibleChineseAcrossViews()`；
  * 或在 CLI 运行 `node scripts/verify-en-locale.mjs` 打印可粘贴片段。
  */
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const VIEWS = ["models", "experts", "skills", "prompt", "cockpit", "guard", "chatroom"];
@@ -56,7 +57,7 @@ export function scanVisibleChineseAcrossViews() {
 
 export const BROWSER_SCAN_SNIPPET = `(${scanVisibleChineseAcrossViews.toString()})();`;
 
-const isCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isCli = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (isCli) {
   console.log("HaGemi Crew · English Locale Visible-Chinese Scanner");
   console.log("1) Switch the console UI to English in the browser.");

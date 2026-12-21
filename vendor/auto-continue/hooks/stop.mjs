@@ -1,5 +1,6 @@
 // auto-continue · Stop 钩子：回合因错误/截断/无输出/自主循环结束时决定是否续跑
 import { readStdin, parsePayload, loadConfig, dataDir, handleStop, log } from "../lib/engine.mjs";
+import { maybeNotifyStop } from "./task-notify.mjs";
 
 async function main() {
   let cfg;
@@ -20,6 +21,10 @@ async function main() {
         }));
         return;
       }
+    }
+    const isContinue = Boolean(res.output && Object.keys(res.output).length > 0);
+    if (!isContinue) {
+      try { maybeNotifyStop(payload); } catch { /* 通知失败不影响 Stop 输出 */ }
     }
     process.stdout.write(JSON.stringify(res.output));
   } catch (err) {
