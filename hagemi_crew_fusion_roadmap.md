@@ -41,7 +41,7 @@
 | 执行手折叠 | `vendor/external-orchestrator/lib/session-cache.mjs` 的 `compactOldToolResults`（L192，`keepRecentToolMsgs=6`）+ `worker-tools.mjs` 的 `truncateHeadTail` | 三维原生 `read_file` 去重（40 步 / 12 轮 / 50k delta tok）+ 失败编辑自动解锁 + 重复读图去重 |
 | 缓存与唤醒 | `resumeAfterCompact` 压缩后续跑 + 上下文圆环 HUD | 长命令 `NotificationTimeoutSeconds: 210` 保鲜、后台空转唤醒拦截、热态 Hook 零前缀污染 |
 | MCP 固定税 | `core/router.mjs` 静态路由 **21** 条 + `core/chatroom-mcp.mjs` `ROOM_MCP_TOOLS` **5** 条 = **26** 个工具（README 徽章已写 26；`mcp-server.mjs` 启动日志仍写 `ready: 20 tools`，待改） | Eager/Lazy 分层（待宿主能力验证）、Canonical 键序 `tools/list`、Turn-0 预算门禁（先按 26 工具全量统计基线） |
-| 并发与质量 | `allowedPaths` 白名单、`verifyCommand`、`fake-green` 守卫、`review` 判词 | `useWorktree: true` 独立 Git worktree 并发隔离（当前全仓无 `useWorktree` 实现）+ 先写失败测试模板 |
+| 并发与质量 | `allowedPaths` 白名单、`verifyCommand`、`fake-green` 守卫、`review` 判词 | `useWorktree: true` 独立 Git worktree 并发隔离（已接入 executor + MCP schema，默认 `false`）+ 并发/合并/清理测试 |
 | 观测与提醒 | 外派账本 `vendor/external-orchestrator/lib/store.mjs` 固定 `0.75` 系数（L332/2127/2245：`Math.round(tTok * 0.75)`） | 离线 `transcript.jsonl` 实测审计（前缀对齐率、`thinking_burn`、`4×` 子代理告警）+ 零上下文提醒 |
 | 记忆与市场 | `core/memory-index.mjs` 已有 CJK 双字切词 + FTS5、五层模型、`importance>=0.7` & anchor 硬保护、双时态 supersede、intimate 分区、潮汐衰减（L6–10、L67、L111、L237、L255–260），并有 `core/memory-index.test.mjs` | **不再新建 `memory-fts.mjs`**；只做现状审计与差异补缺（如确有需求）；其余为 `json-crusher`、零 Token 跨生态导入与项目级插件池 |
 
@@ -671,14 +671,14 @@ export function inspectReadGate({ args, prev, sess, tokens, absPath }) {
 
 ### P1-3：Git Worktree 并发隔离（借 `Antigravity Codex Monitor` / `Ajia Harness`）
 
-- **目标文件**：新增 `vendor/external-orchestrator/lib/worktree-sandbox.mjs`；**当前全仓无 `useWorktree` 实现（Observed）**，属于全新功能，先写库 + 单测，不要直接改默认执行路径。
+- **目标文件**：新增 `vendor/external-orchestrator/lib/worktree-sandbox.mjs`；**原全仓无 `useWorktree` 实现（Observed），2026-12-21 已落地库层并接入 `executor.mjs` / MCP schema（默认 `false`）**。
 - **v2 修正**：
   1. **根目录移到 E 盘/仓库同级**：`const DEFAULT_ROOT = process.env.HAGEMI_WORKTREE_ROOT || path.join(path.dirname(root), "scratch", "worktrees");`（对 `E:\AGY-Office\AGY-Tools` 即 `E:\AGY-Office\scratch\worktrees`；不要默认 `os.tmpdir()`）；
   2. **依赖与 gitignored 文件**：新 worktree 没有 `node_modules/`、`plugin/`、`AGENTS.md`、`docs/`；运行测试前需 `npm ci` 或用 Windows junction 链接主仓 `node_modules`（`New-Item -ItemType Junction -Path <wt>\node_modules -Target <root>\node_modules`；junction 对 git 来说在 gitignored 目录内，不污染 status）；
   3. **合并回主树**：`git diff` 不包含未跟踪新文件，需先 `git -C <wt> add -N -- .`（或 `git add -A` 后 `git diff --cached`）再输出 patch；主仓用 `git apply --3way` 或人工审阅合并；冲突/失败要保留 worktree 供排查；
   4. **清理与并发**：`removeWorkerWorktree` 检查 dirty（非 `--force` 不删）、失败时 `git worktree prune`；增加并发上限（如默认 2）与超时清理；`safeId` 限制长度（<= 48）并做字符过滤；
   5. **路径映射**：worker 的 `cwd` 是 worktree，`allowedPaths`/`verifyCommand` 的路径需要映射到 worktree 内；不得把主仓绝对路径直接传给 worker；
-  6. **集成**：若要接 `executor.mjs`，需在 `worker_execute`/`worker_generate` 的 MCP schema 增加 `useWorktree` 参数并补测试；在此之前只在库层提供 API。
+  6. **集成**：若要接 `executor.mjs`，需在 `worker_execute`/`worker_generate` 的 MCP schema 增加 `useWorktree` 参数并补测试；在此之前只在库层提供 API（2026-12-21 已完成接入，见落地状态）。
 - **预写代码（v2 关键修正）**：
 
 ```js
@@ -720,7 +720,7 @@ export function removeWorkerWorktree(root, wtPath, branch, { force = false, dele
 ```
 
 - **必须补的测试**：在 E 盘临时目录创建一次性 git 仓库（`git init` + 初始 commit），验证：创建/改文件/收集 patch/应用 patch/删除、dirty 不 force 不删除、`safeId` 长度与非法字符、并发两个 worktree 互不干扰。测试放 `vendor/external-orchestrator/test/worktree-sandbox.test.mjs` 并登记两处清单。
-- **落地状态（Observed，2026-12-21）**：已实现 `vendor/external-orchestrator/lib/worktree-sandbox.mjs`（库层，**未接入 `executor.mjs` / MCP schema**）：`createWorkerWorktree`（默认根 `path.dirname(root)/scratch/worktrees` 或 `HAGEMI_WORKTREE_ROOT`、并发上限默认 2、`safeId` ≤48 字符过滤且非 ASCII 折叠追加短哈希防撞名）、`collectWorktreePatch`（`git add -N -- .` + `git diff --binary HEAD`）、`applyWorktreePatch`（`--3way` 失败回退普通 `git apply`，不改主树于失败调用）、`removeWorkerWorktree`（非 force 遇 dirty 抛 `WORKTREE_DIRTY` 保留，删除前仅解除 `node_modules` junction 链接、失败 `git worktree prune` 且不删分支）、`cleanupTimedOutWorktrees`、`linkNodeModules`/`unlinkNodeModules`、`mapPathToWorktree`/`mapPathsToWorktree`（拒绝仓外绝对路径与 `..` 逃逸）。单测 `worktree-sandbox.test.mjs` 7 条全过并已双处注册，覆盖创建/改文件/收集 patch/应用到主树/删除、dirty 保护与 force、`safeId`、两 worktree 并发互不干扰 + 上限、junction 不污染 status 且忽略文件不误判 dirty、路径映射、默认根与超时清理。**NOT RUN**：真实 worker 并发任务与 `useWorktree` 参数集成（待后续改 `executor.mjs` + MCP schema 时补测试）。
+- **落地状态（Observed，2026-12-21）**：库层 `vendor/external-orchestrator/lib/worktree-sandbox.mjs` 已落地（`createWorkerWorktree` 默认根 `path.dirname(root)/scratch/worktrees` 或 `HAGEMI_WORKTREE_ROOT`、并发上限默认 2、`safeId` ≤48 字符过滤且非 ASCII 折叠追加短哈希防撞名；`collectWorktreePatch` 在 `node_modules` 已被 `.gitignore` 忽略时改用 `git add -N -- .`，避开 Git for Windows 对 ignored pathspec 的报错，未忽略时仍带 `:(exclude)node_modules`；`applyWorktreePatch` 优先 `--3way` 再回退普通 `git apply`；`removeWorkerWorktree` 非 force 遇 dirty 抛 `WORKTREE_DIRTY` 保留、删除前仅解除 `node_modules` junction 链接、失败 `git worktree prune` 且不删分支；另有 `cleanupTimedOutWorktrees`、`linkNodeModules`/`unlinkNodeModules`、`mapPathToWorktree(s)`）。**接入层已落地**：`executor.mjs` 的 `prepareWorkerTask`/`executeWorkerTask` 支持 `useWorktree`（默认 `false`，仅 `edit`/`full`，要求 cwd 位于 Git 仓库内；自动创建 worktree、挂主仓 `node_modules` junction、改写 `allowedPaths`/`verifyCommand`/任务文本/`systemHint`/`contextFiles` 中的主仓绝对路径；完成时收集 patch 落 `<dataDir>/worktree-patches/<runId>.patch` 并 apply 到主仓后删除 worktree 与分支；abort/error/apply 失败保留 worktree 供排查；worktree 运行禁用文件快照，run 记录保留主仓 `cwd` 与原始 `verifyCommand`）。MCP schema 已给 `worker_execute`/`worker_generate` 增加 `useWorktree`（`worker_generate` 无 cwd/文件系统，传 `true` 返回 `WORKTREE_UNSUPPORTED`）；`background-runs.mjs` 的 `worker_wait` 投影保留 `worktree` 摘要。测试：`worktree-sandbox.test.mjs` 8 条 + `worktree-integration.test.mjs` 5 条（后台派单 patch 应用与路径改写、双 worktree 并发互不干扰并合并、abort 保留 dirty worktree、apply 冲突不污染主仓、模式/非 Git/`worker_generate` 守卫与默认路径回归）全过并已双处注册。真实宿主探针仍属 §7 NOT RUN。
 
 ---
 
@@ -840,7 +840,7 @@ export function crushJsonl(text, opts = {}) {
 }
 ```
 
-- **落地状态（Observed，2026-12-21）**：已实现 `vendor/external-orchestrator/lib/json-crusher.mjs`（**未接入 `compact-return.mjs` / `executor.mjs` 主流程**）：`isAnomalyValue` 按 v2.1 修正（健康字符串/200/`true`/空数组/空对象不算异常；`false`/≥400/错误词表/非空数组算异常），`hasAnomaly`/`findAnomaly` 深度≤4 按键路径判断，`truncateUtf8` 按 UTF-8 字节安全截断，`crushJsonArray`（head 3 / tail 2 / maxAnomalies 10 / sample ≤500B / 单元素限长 / 总字节预算优先保 anomalies，超限依次砍 tail→head→anomalies，输出 `reversible:false`、`rawBytes`、`rawSha256`），`crushJsonl`（坏行计数），`expandFromRaw`（校验 rawSha256 一致后解析原文）。单测 `json-crusher.test.mjs` 8 条全过并已双处注册。**NOT RUN**：真实大 JSON/JSONL 样本接入验证与调用点接线。
+- **落地状态（Observed，2026-12-21）**：已实现 `vendor/external-orchestrator/lib/json-crusher.mjs`（**未接入 `compact-return.mjs` / `executor.mjs` 主流程**）：`isAnomalyValue` 按 v2.1 修正（健康字符串/200/`true`/空数组/空对象不算异常；`false`/≥400/错误词表/非空数组算异常），`hasAnomaly`/`findAnomaly` 深度≤4 按键路径判断，`truncateUtf8` 按 UTF-8 字节安全截断，`crushJsonArray`（head 3 / tail 2 / maxAnomalies 10 / sample ≤500B / 单元素限长 / 总字节预算优先保 anomalies，超限依次砍 tail→head→anomalies，输出 `reversible:false`、`rawBytes`、`rawSha256`），`crushJsonl`（坏行计数），`expandFromRaw`（校验 rawSha256 一致后解析原文）。单测 `json-crusher.test.mjs` 8 条全过并已双处注册。**接入注意**：`crushJsonl` 的 `rawSha256` 基于 `JSON.stringify(rows)`（解析后的数组）计算，后续接进 `compact-return.mjs` 时 `expandFromRaw` 必须喂该字符串，不能直接传原始 JSONL 换行文本（否则 `RAW_HASH_MISMATCH`）。**NOT RUN**：真实大 JSON/JSONL 样本接入验证与调用点接线。
 
 ---
 
@@ -877,7 +877,7 @@ export function crushJsonl(text, opts = {}) {
 
 ### 6.1 每阶段通用门禁（Observed）
 
-- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 30 个文件，硬编码）。
+- 测试注册：新测试文件必须同时加入 `package.json` 的 `test` 与 `scripts/verify-all.mjs` 的测试清单（两处当前各 31 个文件，硬编码）。
 - 发布前命令：
 
 ```powershell
@@ -897,10 +897,10 @@ npm run verify:release
    - **落地状态（Observed，2026-12-21）**：P0-3 / P0-4 / P0-5 已落地；P0-1 `vendor/auto-continue/hooks/cache-guard.mjs` 与 P0-2 `vendor/auto-continue/hooks/idle-wakeup-guard.mjs` 已落地并挂载 `hooks.json`（PreToolUse `run_command` / PreInvocation），对应单测 `cache-guard.test.mjs`、`idle-wakeup-guard.test.mjs`、`task-notify.test.mjs` 已注册两处；**真实宿主探针仍未做**：args 改写默认关闭（`HAGEMI_HOOK_ARG_OVERWRITE=1` 才开），PreInvocation block 默认关闭（`HAGEMI_IDLE_BLOCK_VERIFIED=1` 才开），Stop payload 字段缺失时只在 `terminationReason === "ERROR"` 时通知；
    - 运行 6.1 的门禁命令。
 2. **落地 P1 后**：
-   - `node scripts/check-prefix-budget.mjs` 输出真实工具数（应为 26）与估算 token（先记录 baseline，超 4,000 时不得假绿）；**Observed 2026-12-21**：`toolCount=26`、`schemaTokens=5333`、`ruleTokens=1299`、`totalTokens=6632`、`canonical=true`，门禁上限取 `max(4000, 6632)=6632`。
+   - `node scripts/check-prefix-budget.mjs` 输出真实工具数（应为 26）与估算 token（先记录 baseline，超 4,000 时不得假绿）；**Observed 2026-12-21**：`toolCount=26`、`schemaTokens=5449`、`ruleTokens=1299`、`totalTokens=6748`、`canonical=true`，门禁上限取 `max(4000, 6748)=6748`（较 6632 增加 116 tokens，来自 `worker_execute`/`worker_generate` 新增的 `useWorktree` schema 字段）。
    - 在真实会话后跑 `node scripts/audit-quota.mjs <transcript.jsonl>`，对比优化前后的 `cacheHitRatePct` 与 `gapsOver60s`（需先提供真实样本）；
    - 用 2 个并发 worktree 任务验证互不踩文件、dirty 保护、patch 可应用、失败可清理（worktree 根在 E 盘）。
-   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,632 baseline）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 + 7 条单测，未接 executor/MCP schema）已落地；P1-4 / P1-5 未做（分别缺真实 transcript 样本与 5h 额度数据源）。
+   - **P1 落地状态（Observed，2026-12-21）**：P1-1（canonical 排序 + `check-prefix-budget` 6,748 baseline，含 `useWorktree` schema +116 tokens）、P1-2（`read-dedup-guard` + 9 条单测 + `hooks.json` 挂载）、P1-3（`worktree-sandbox.mjs` 库 8 条单测 + `executor.mjs`/MCP schema 接入 + `worktree-integration.test.mjs` 5 条测试）已落地；P1-4 / P1-5 未做（分别缺真实 transcript 样本与 5h 额度数据源）。
 3. **落地 P2 后**：
    - P2-1 先跑现有 `node --test core/memory-index.test.mjs` 基线；不新建重复模块；
    - P2-2 用真实大 JSON/JSONL 样本验证压缩后字节上限与异常不丢；确认调用点后再接主流程；

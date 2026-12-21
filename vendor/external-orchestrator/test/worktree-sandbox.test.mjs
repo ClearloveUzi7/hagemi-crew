@@ -230,6 +230,42 @@ test("worktree-sandbox: node_modules junction is excluded even without gitignore
   }
 });
 
+test("worktree-sandbox: ignored node_modules junction never breaks patch collection and real changes still apply", () => {
+  const { tmpRoot, repo } = makeTempRepo();
+  const baseDir = path.join(tmpRoot, "worktrees");
+  try {
+    fs.mkdirSync(path.join(repo, "node_modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "node_modules", "pkg", "index.txt"), "dep\n", "utf8");
+
+    const wt = createWorkerWorktree(repo, "ignored-nm-task", { baseDir });
+    assert.equal(linkNodeModules(wt.wtPath, path.join(repo, "node_modules")).linked, true);
+
+    // 仅挂 junction、无真实改动：不能因 .gitignore 命中 node_modules 而让 git add 报错退出。
+    const clean = collectWorktreePatch(wt.wtPath);
+    assert.equal(clean.hasChanges, false);
+
+    // 有真实改动时只收集真实文件，node_modules junction 不进入 status/patch。
+    fs.writeFileSync(path.join(wt.wtPath, "README.md"), "changed\n", "utf8");
+    fs.writeFileSync(path.join(wt.wtPath, "new.txt"), "new\n", "utf8");
+    const collected = collectWorktreePatch(wt.wtPath);
+    assert.equal(collected.hasChanges, true);
+    assert.match(collected.status, /README\.md/);
+    assert.match(collected.status, /new\.txt/);
+    assert.doesNotMatch(collected.status, /node_modules/);
+    assert.equal(collected.patch.includes("node_modules"), false);
+
+    const applied = applyWorktreePatch(repo, collected.patch);
+    assert.equal(applied.applied, true);
+    assert.equal(fs.readFileSync(path.join(repo, "new.txt"), "utf8"), "new\n");
+
+    const removed = removeWorkerWorktree(wt.root, wt.wtPath, wt.branch, { force: true, baseDir });
+    assert.equal(removed.removed, true);
+    assert.equal(fs.readFileSync(path.join(repo, "node_modules", "pkg", "index.txt"), "utf8"), "dep\n");
+  } finally {
+    cleanupTmp(tmpRoot);
+  }
+});
+
 test("worktree-sandbox: path mapping stays inside worktree and rejects outside/escaping paths", () => {
   const { tmpRoot, repo } = makeTempRepo();
   const baseDir = path.join(tmpRoot, "worktrees");

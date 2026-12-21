@@ -257,12 +257,28 @@ export function unlinkNodeModules(wtPath) {
   return { unlinked: true, dest };
 }
 
+function isIgnoredByGit(cwd, relPath) {
+  try {
+    execFileSync("git", ["check-ignore", "-q", "--", relPath], {
+      cwd,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function collectWorktreePatch(wtPath) {
   const cwd = path.resolve(String(wtPath));
   // 显式排除顶层 node_modules：万一主仓未把 node_modules 写入 .gitignore，
   // 也不能把挂载的 junction 或依赖目录标成新增文件写进 patch/status。
+  // 注意：node_modules 已被 .gitignore 忽略时，git add 不能再带 exclude pathspec，
+  // 否则 git 会把被忽略的路径当成显式 pathspec 报错退出（实测 Git for Windows）。
   const excludeNodeModules = ":(exclude)node_modules";
-  git(cwd, ["add", "-N", "--", ".", excludeNodeModules]);
+  const nodeModulesIgnored = isIgnoredByGit(cwd, "node_modules");
+  git(cwd, nodeModulesIgnored ? ["add", "-N", "--", "."] : ["add", "-N", "--", ".", excludeNodeModules]);
   const status = git(cwd, ["status", "--short", "--", ".", excludeNodeModules]);
   const patch = git(cwd, ["diff", "--binary", "HEAD", "--", ".", excludeNodeModules], { trim: false });
   return { status, patch, hasChanges: Boolean(status) };

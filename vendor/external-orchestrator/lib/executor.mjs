@@ -19,6 +19,79 @@ import { compareProviderReliability } from "./response-guard.mjs";
 import { normalizeReasoningEffort } from "./reasoning-effort.mjs";
 import { matchTaskConstraints, buildConstraintHint } from "./task-matcher.mjs";
 import { buildProgressDigest } from "./progress-digest.mjs";
+import {
+  git as gitWorktree,
+  createWorkerWorktree,
+  linkNodeModules,
+  collectWorktreePatch,
+  applyWorktreePatch,
+  removeWorkerWorktree,
+  mapPathToWorktree
+} from "./worktree-sandbox.mjs";
+
+function comparablePathKey(p) {
+  const resolved = path.resolve(String(p ?? ""));
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isInsideRepo(repoRoot, targetPath) {
+  const rel = path.relative(comparablePathKey(repoRoot), comparablePathKey(targetPath));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * 把主仓绝对路径引用改写为 worktree 路径；仅替换完整路径边界，避免误伤同前缀兄弟目录。
+ */
+function rewriteRepoPathRefs(value, repoRoot, wtPath) {
+  const src = String(value ?? "");
+  if (!src || !repoRoot || !wtPath) return src;
+  const rootAbs = path.resolve(repoRoot);
+  const wtAbs = path.resolve(wtPath);
+  const variants = [
+    [rootAbs, wtAbs],
+    [rootAbs.replace(/\\/g, "/"), wtAbs.replace(/\\/g, "/")]
+  ];
+  let out = src;
+  for (const [from, to] of variants) {
+    if (!from || from === to) continue;
+    const re = new RegExp(
+      escapeRegExp(from) + "(?=[\\\\/\\s\"'`]|$)",
+      process.platform === "win32" ? "gi" : "g"
+    );
+    out = out.replace(re, () => to);
+  }
+  return out;
+}
+
+function mapContextFilesForWorktree(files, repoRoot, wtPath) {
+  if (!Array.isArray(files)) return files;
+  return files.map((item) => {
+    const s = String(item ?? "");
+    if (!s || !path.isAbsolute(s) || !isInsideRepo(repoRoot, s)) return item;
+    try {
+      return mapPathToWorktree(repoRoot, wtPath, s);
+    } catch {
+      return item;
+    }
+  });
+}
+
+function mapAllowedPathsForWorktree(paths, workerCwd, repoRoot, wtPath) {
+  return normalizeAllowedPaths(paths).map((pattern) => {
+    if (!path.isAbsolute(pattern) || !isInsideRepo(repoRoot, pattern)) return pattern;
+    try {
+      const mapped = mapPathToWorktree(repoRoot, wtPath, pattern);
+      const rel = path.relative(workerCwd, mapped).replace(/\\/g, "/");
+      return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : pattern;
+    } catch {
+      return pattern;
+    }
+  });
+}
 
 function parseCandidateSpec(spec) {
   const s = String(spec || "").trim();
@@ -496,25 +569,98 @@ export function prepareWorkerTask(store, opts = {}) {
     }
   }
 
+  const useWorktree = opts.useWorktree === true;
+  let workerCwd = cwd;
+  let worktree = null;
+  let effectiveTask = task;
+  let effectiveSystemHint = opts.systemHint;
+  let effectiveContextFiles = opts.contextFiles;
+  let effectiveAllowedPaths = allowedPaths;
+  let effectiveVerifyCommand = verifyCommand;
+  if (useWorktree) {
+    if (mode !== "edit" && mode !== "full") {
+      const e = new Error("useWorktree 仅支持 edit/full 模式；readonly 任务无需创建隔离 worktree。");
+      e.code = "WORKTREE_MODE_UNSUPPORTED";
+      throw e;
+    }
+    let repoRoot;
+    try {
+      repoRoot = path.resolve(gitWorktree(cwd, ["rev-parse", "--show-toplevel"]));
+    } catch (err) {
+      const e = new Error(`useWorktree 需要 cwd 位于 Git 工作树内且仓库有可用的 HEAD 提交：${cwd}`);
+      e.code = "WORKTREE_NOT_GIT_REPO";
+      e.cause = err;
+      throw e;
+    }
+    const wtRequestId = String(opts.worktreeId || `wt_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`);
+    const wt = createWorkerWorktree(repoRoot, wtRequestId, {
+      baseDir: opts.worktreeBaseDir,
+      maxConcurrent: opts.worktreeMaxConcurrent,
+      timeoutMs: opts.worktreeTimeoutMs
+    });
+    try {
+      const relCwd = path.relative(repoRoot, cwd);
+      const mappedCwd = relCwd ? path.join(wt.wtPath, relCwd) : wt.wtPath;
+      if (!fs.existsSync(mappedCwd)) fs.mkdirSync(mappedCwd, { recursive: true });
+      workerCwd = mappedCwd;
+      let nodeModules = { linked: false, reason: "missing-in-main" };
+      const mainNodeModules = path.join(repoRoot, "node_modules");
+      if (fs.existsSync(mainNodeModules)) {
+        try {
+          const linkRes = linkNodeModules(wt.wtPath, mainNodeModules);
+          nodeModules = { linked: Boolean(linkRes.linked), ...(linkRes.reason ? { reason: linkRes.reason } : {}) };
+        } catch (linkErr) {
+          nodeModules = { linked: false, error: linkErr?.message || String(linkErr) };
+        }
+      }
+      worktree = {
+        ...wt,
+        repoRoot,
+        mainCwd: cwd,
+        workerCwd,
+        nodeModules
+      };
+      effectiveAllowedPaths = mapAllowedPathsForWorktree(allowedPaths, workerCwd, repoRoot, wt.wtPath);
+      effectiveVerifyCommand = rewriteRepoPathRefs(verifyCommand, repoRoot, wt.wtPath);
+      effectiveTask = rewriteRepoPathRefs(task, repoRoot, wt.wtPath);
+      if (opts.systemHint !== undefined && opts.systemHint !== null) {
+        effectiveSystemHint = rewriteRepoPathRefs(opts.systemHint, repoRoot, wt.wtPath);
+      }
+      effectiveContextFiles = mapContextFilesForWorktree(opts.contextFiles, repoRoot, wt.wtPath);
+    } catch (err) {
+      try {
+        removeWorkerWorktree(repoRoot, wt.wtPath, wt.branch, { force: true, deleteBranch: true, baseDir: wt.baseDir });
+      } catch { /* ignore cleanup failure */ }
+      throw err;
+    }
+  }
+
   return {
     paused: false,
     cfg,
     workerCfg,
     task,
+    workerTask: effectiveTask,
     resumeRunId,
     resumedSession,
     driftedFiles,
     cwd,
+    workerCwd,
+    useWorktree,
+    worktree,
     profileName,
     route,
     profileLabel,
     overrideReasoningEffort,
     profileReasoningEffort,
     mode,
-    allowedPaths,
+    allowedPaths: effectiveAllowedPaths,
+    contextFiles: effectiveContextFiles,
+    workerSystemHint: effectiveSystemHint,
     projectConfig,
     readonlyPaths,
-    verifyCommand,
+    verifyCommand: effectiveVerifyCommand,
+    originalVerifyCommand: verifyCommand,
     verifySource,
     maxFixRounds,
     resumeTtlSec,
@@ -532,10 +678,23 @@ export function prepareWorkerTask(store, opts = {}) {
   };
 }
 
+function cleanupPreparedWorktree(prep) {
+  const wt = prep?.worktree;
+  if (!wt || !wt.wtPath) return;
+  try {
+    removeWorkerWorktree(wt.root, wt.wtPath, wt.branch, {
+      force: true,
+      deleteBranch: true,
+      baseDir: wt.baseDir
+    });
+  } catch { /* ignore cleanup failure */ }
+}
+
 export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
   const prep = prepareWorkerTask(store, opts);
   if (prep.paused) return prep.pausedResult;
   if (bgManager.getActiveCount() >= bgManager.maxConcurrent) {
+    cleanupPreparedWorktree(prep);
     throw new Error(
       `后台并发任务已达上限 (${bgManager.maxConcurrent})，请先调用 worker_wait 回收已完成任务后再继续派发。`
     );
@@ -549,7 +708,7 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
     profileLabel: prep.profileLabel,
     resumedFrom: prep.resumeRunId || "",
     allowedPaths: prep.allowedPaths,
-    verifyCommand: prep.verifyCommand
+    verifyCommand: prep.originalVerifyCommand ?? prep.verifyCommand
   });
   const progress = createProgressWriter(store, {
     runId: run.id,
@@ -562,7 +721,9 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
     taskPreview: prep.resumeRunId ? `[续聊] ${prep.task}` : prep.task,
     step: 0,
     maxSteps: prep.maxSteps,
-    currentAction: "后台异步任务已派发，等待调度执行",
+    currentAction: prep.worktree
+      ? `隔离 worktree 已创建：${prep.workerCwd}`
+      : "后台异步任务已派发，等待调度执行",
     startedAt: run.startedAt
   });
   progress.pushRun();
@@ -582,6 +743,7 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
       runner: ({ signal }) => executeWorkerTask(store, { ...opts, signal, _prepared: prep, _preCreatedRun: run })
     });
   } catch (err) {
+    cleanupPreparedWorktree(prep);
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
     store.updateRun(run.id, { status: "failed", error: errMsg, finishedAt });
@@ -599,6 +761,18 @@ export function dispatchWorkerTaskBackground(store, bgManager, opts = {}) {
     cwd: prep.cwd,
     maxSteps: prep.maxSteps,
     ...(prep.resumeRunId ? { resumedFrom: prep.resumeRunId } : {}),
+    ...(prep.worktree
+      ? {
+          useWorktree: true,
+          worktree: {
+            root: prep.worktree.root,
+            wtPath: prep.worktree.wtPath,
+            workerCwd: prep.workerCwd,
+            branch: prep.worktree.branch,
+            safeId: prep.worktree.safeId
+          }
+        }
+      : {}),
     startedAt: run.startedAt,
     activeBackgroundCount: bgManager.getActiveCount(),
     message: `外部执行手已在后台启动 (${run.id})，主脑可立即继续推进其他任务或并发派发更多子代理；稍后调用 worker_wait(runIds: ["${run.id}"]) 获取结果。`
@@ -671,10 +845,14 @@ export async function executeWorkerTask(store, opts = {}) {
     cfg,
     workerCfg,
     task,
+    workerTask = task,
     resumeRunId,
     resumedSession,
     driftedFiles,
     cwd,
+    workerCwd = cwd,
+    useWorktree = false,
+    worktree = null,
     profileName,
     route,
     profileLabel,
@@ -682,9 +860,12 @@ export async function executeWorkerTask(store, opts = {}) {
     profileReasoningEffort,
     mode,
     allowedPaths,
+    contextFiles: effectiveContextFiles = opts.contextFiles,
     projectConfig,
     readonlyPaths,
     verifyCommand,
+    originalVerifyCommand = verifyCommand,
+    workerSystemHint = opts.systemHint,
     verifySource,
     maxFixRounds,
     resumeTtlSec,
@@ -710,8 +891,91 @@ export async function executeWorkerTask(store, opts = {}) {
     profileLabel,
     resumedFrom: resumeRunId || "",
     allowedPaths,
-    verifyCommand
+    verifyCommand: originalVerifyCommand ?? verifyCommand
   });
+
+  const worktreePatchDir = worktree ? path.join(store.dataDir, "worktree-patches") : "";
+  let worktreeSummary = null;
+  let worktreeFinalized = false;
+  const finalizeWorktree = ({ apply = true, keepReason = "" } = {}) => {
+    if (!worktree) return null;
+    if (worktreeFinalized) return worktreeSummary;
+    worktreeFinalized = true;
+    const summary = {
+      root: worktree.root,
+      wtPath: worktree.wtPath,
+      workerCwd: worktree.workerCwd,
+      branch: worktree.branch,
+      safeId: worktree.safeId,
+      baseDir: worktree.baseDir,
+      nodeModulesLinked: Boolean(worktree.nodeModules?.linked),
+      hasChanges: false,
+      applied: false,
+      kept: false,
+      removed: false,
+      branchDeleted: false
+    };
+    try {
+      const collected = collectWorktreePatch(worktree.wtPath);
+      summary.hasChanges = Boolean(collected.hasChanges);
+      summary.changedEntries = collected.status
+        ? collected.status.split(/\r?\n/).filter(Boolean).length
+        : 0;
+      if (collected.hasChanges && collected.patch) {
+        summary.patchBytes = Buffer.byteLength(collected.patch, "utf8");
+        try {
+          fs.mkdirSync(worktreePatchDir, { recursive: true });
+          const patchPath = path.join(worktreePatchDir, `${run.id}.patch`);
+          fs.writeFileSync(patchPath, collected.patch, "utf8");
+          summary.patchPath = patchPath;
+        } catch (patchErr) {
+          summary.patchPathError = patchErr?.message || String(patchErr);
+        }
+      }
+      if (collected.hasChanges && apply) {
+        try {
+          const applied = applyWorktreePatch(worktree.root, collected.patch);
+          summary.applied = Boolean(applied?.applied);
+          if (applied && applied.threeWay !== undefined) summary.threeWay = Boolean(applied.threeWay);
+        } catch (applyErr) {
+          summary.applied = false;
+          summary.applyError = applyErr?.message || String(applyErr);
+          if (applyErr?.code) summary.applyErrorCode = String(applyErr.code);
+          summary.kept = true;
+        }
+      } else if (collected.hasChanges) {
+        summary.keepReason = keepReason || "not-applied";
+        summary.kept = true;
+      } else {
+        summary.reason = "no-changes";
+      }
+
+      const canRemove = !collected.hasChanges || summary.applied === true;
+      if (canRemove && fs.existsSync(worktree.wtPath)) {
+        try {
+          const rem = removeWorkerWorktree(worktree.root, worktree.wtPath, worktree.branch, {
+            force: summary.applied === true,
+            deleteBranch: true,
+            baseDir: worktree.baseDir
+          });
+          summary.removed = Boolean(rem?.removed);
+          summary.branchDeleted = Boolean(rem?.branchDeleted);
+          summary.kept = false;
+        } catch (removeErr) {
+          summary.removed = false;
+          summary.kept = fs.existsSync(worktree.wtPath);
+          summary.removeError = removeErr?.message || String(removeErr);
+        }
+      } else {
+        summary.kept = fs.existsSync(worktree.wtPath);
+      }
+    } catch (err) {
+      summary.error = err?.message || String(err);
+      summary.kept = fs.existsSync(worktree.wtPath);
+    }
+    worktreeSummary = summary;
+    return worktreeSummary;
+  };
 
   // 预算熔断前置门禁：窗口内 token 或连续失败超阈值时直接拒绝派单，不消耗任何模型调用
   if (typeof store.checkBudgetGuard === "function") {
@@ -719,13 +983,20 @@ export async function executeWorkerTask(store, opts = {}) {
     if (guard && guard.open) {
       const finishedAt = Date.now();
       const errMsg = String(guard.reason || "budget circuit open");
-      store.updateRun(run.id, { status: "failed", error: errMsg, finishedAt });
+      const wtInfo = finalizeWorktree({ apply: false, keepReason: "budget_circuit_open" });
+      store.updateRun(run.id, {
+        status: "failed",
+        error: errMsg,
+        ...(wtInfo ? { worktree: wtInfo } : {}),
+        finishedAt
+      });
       return {
         runId: run.id,
         ok: false,
         status: "BUDGET_CIRCUIT_OPEN",
         error: guard.reason,
         guard,
+        ...(wtInfo ? { worktree: wtInfo } : {}),
         finishedAt
       };
     }
@@ -742,7 +1013,9 @@ export async function executeWorkerTask(store, opts = {}) {
     taskPreview: resumeRunId ? `[续聊] ${task}` : task,
     step: 0,
     maxSteps,
-    currentAction: resumeRunId ? `正在恢复会话 ${resumeRunId} 上下文` : "正在准备任务上下文",
+    currentAction: worktree
+      ? `隔离 worktree 已创建：${workerCwd}`
+      : (resumeRunId ? `正在恢复会话 ${resumeRunId} 上下文` : "正在准备任务上下文"),
     startedAt: run.startedAt
   });
   progress.pushRun();
@@ -760,8 +1033,8 @@ export async function executeWorkerTask(store, opts = {}) {
     blockedWrites: [],
     fileFingerprints: resumedSession?.fileFingerprints ? { ...resumedSession.fileFingerprints } : {}
   };
-  const snapshotEnabled = workerCfg.enableSnapshots !== false && (mode === "edit" || mode === "full");
-  const snapshotManager = new RunSnapshotManager(store.dataDir, run.id, cwd, snapshotEnabled);
+  const snapshotEnabled = !worktree && workerCfg.enableSnapshots !== false && (mode === "edit" || mode === "full");
+  const snapshotManager = new RunSnapshotManager(store.dataDir, run.id, workerCwd, snapshotEnabled);
 
   const trace = [];
   const totalUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0 };
@@ -771,12 +1044,13 @@ export async function executeWorkerTask(store, opts = {}) {
   const toolSchemas = getWorkerToolSchemas(mode);
   const compactThresholdChars = Math.max(20000, Number(workerCfg.compactThresholdChars || 160000));
 
-  const preloadText = preloadContextFiles(cwd, opts.contextFiles, Boolean(workerCfg.allowOutsideWorkspace), Boolean(workerCfg.allowSensitiveFiles));
+  const effectiveTaskText = workerTask || task;
+  const preloadText = preloadContextFiles(workerCwd, effectiveContextFiles, Boolean(workerCfg.allowOutsideWorkspace), Boolean(workerCfg.allowSensitiveFiles));
   let messages;
   if (resumedSession && Array.isArray(resumedSession.messages) && resumedSession.messages.length > 0) {
     // 续聊时折叠较早的大块工具输出，只保留最近 6 条完整结果
     messages = compactOldToolResults(resumedSession.messages.map((m) => ({ ...m })));
-    let followUp = task + preloadText;
+    let followUp = effectiveTaskText + preloadText;
     if (driftedFiles.length > 0) {
       const driftList = driftedFiles.map((d) => `${d.path} (${d.reason === "deleted" ? "已删除" : "已被外部修改"})`).join(", ");
       followUp = `[State Sync] 以下文件在上一轮后已被外部修改或删除，编辑前请先重新 read_file：${driftList}\n\n${followUp}`;
@@ -787,18 +1061,18 @@ export async function executeWorkerTask(store, opts = {}) {
       {
         role: "system",
         content: buildWorkerSystemPrompt({
-          cwd,
+          cwd: workerCwd,
           mode,
           profileName,
           profileLabel,
           profileSystemPrompt: route?.systemPrompt || "",
-          systemHint: opts.systemHint,
+          systemHint: workerSystemHint,
           allowedPaths,
           readonlyPaths,
           reviewProtocol: reviewMode
         })
       },
-      { role: "user", content: task + preloadText }
+      { role: "user", content: effectiveTaskText + preloadText }
     ];
   }
 
@@ -844,6 +1118,7 @@ export async function executeWorkerTask(store, opts = {}) {
   const isAborted = err => runAborted(store, run, opts.signal, err);
   const finishAborted = () => {
     const finishedAt = Date.now();
+    const wtInfo = finalizeWorktree({ apply: false, keepReason: "aborted" });
     const result = {
       ...lastMeta,
       status: "aborted",
@@ -855,7 +1130,8 @@ export async function executeWorkerTask(store, opts = {}) {
       snapshotAvailable: finalizeAndPersistSession(),
       summary: "用户手动终止任务",
       trace,
-      finishedAt
+      finishedAt,
+      ...(wtInfo ? { worktree: wtInfo } : {})
     };
     store.updateRun(run.id, { ...result, attempts: allAttempts.slice(-20) });
     progress.pushRun({ status: "aborted", currentAction: result.summary, finishedAt });
@@ -865,6 +1141,7 @@ export async function executeWorkerTask(store, opts = {}) {
 
   const finishBudgetExhausted = (reason, turns) => {
     const finishedAt = Date.now();
+    const wtInfo = finalizeWorktree({ apply: true });
     const budgetInfo = {
       exhausted: true,
       reason,
@@ -891,6 +1168,7 @@ export async function executeWorkerTask(store, opts = {}) {
       modifiedFiles: tracker.modifiedFiles,
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
+      ...(wtInfo ? { worktree: wtInfo } : {}),
       verifyResult,
       trace,
       summary,
@@ -937,6 +1215,7 @@ export async function executeWorkerTask(store, opts = {}) {
       modifiedFiles: tracker.modifiedFiles,
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
+      ...(wtInfo ? { worktree: wtInfo } : {}),
       ...(verifyResult ? { verifyResult } : {}),
       summary,
       trace
@@ -947,7 +1226,7 @@ export async function executeWorkerTask(store, opts = {}) {
     if (isAborted()) return finishAborted();
     // 并发写域锁：同工作区写域重叠的 edit/full 派单串行排队，finally 中保证释放
     if (mode === "edit" || mode === "full") {
-      releaseWriteLock = await globalWriteLocks.acquire(cwd, run.id, allowedPaths, {
+      releaseWriteLock = await globalWriteLocks.acquire(workerCwd, run.id, allowedPaths, {
         onWait: (blockers) => {
           progress.pushRun({ status: "running", currentAction: `写域与进行中的派单重叠，排队等待：${blockers.join(", ")}` });
           progress.pushStep({ step: 0, action: `写域锁排队中（等待 ${blockers.join(", ")}）`, tool: "write_lock", phase: "start", ok: true });
@@ -1062,7 +1341,7 @@ export async function executeWorkerTask(store, opts = {}) {
           });
           let vRes;
           try {
-            vRes = await execRunCommand(cwd, { command: verifyCommand }, workerCfg.commandTimeoutMs || 60000);
+            vRes = await execRunCommand(workerCwd, { command: verifyCommand }, workerCfg.commandTimeoutMs || 60000);
           } catch (vErr) {
             vRes = { exitCode: -1, timedOut: false, stdout: "", stderr: vErr?.message || String(vErr) };
           }
@@ -1119,6 +1398,7 @@ export async function executeWorkerTask(store, opts = {}) {
         const finalSummary = String(res.content || "").trim() || "（执行完成，模型未返回文本摘要）";
         const completedReviewVerdict = reviewMode ? parseReviewVerdict(finalSummary) : null;
         const snapshotAvailable = finalizeAndPersistSession();
+        const wtInfo = finalizeWorktree({ apply: true });
         let overDelegatedHint = detectOverDelegatedHint({
           mode,
           step,
@@ -1144,6 +1424,7 @@ export async function executeWorkerTask(store, opts = {}) {
           modifiedFiles: tracker.modifiedFiles,
           blockedWrites: tracker.blockedWrites,
           snapshotAvailable,
+          ...(wtInfo ? { worktree: wtInfo } : {}),
           verifyResult,
           overDelegatedHint,
           driftedFiles,
@@ -1181,6 +1462,7 @@ export async function executeWorkerTask(store, opts = {}) {
           resumableTtlSec: resumeTtlSec,
           ...(resumeRunId ? { resumedFrom: resumeRunId } : {}),
           ...(driftedFiles.length > 0 ? { driftedFiles } : {}),
+          ...(wtInfo ? { worktree: wtInfo } : {}),
           status: "completed",
           providerId: lastMeta.providerId,
           providerName: lastMeta.providerName,
@@ -1226,7 +1508,7 @@ export async function executeWorkerTask(store, opts = {}) {
             output = await runWorkerTool({
               name: fnName,
               args: parsed.value,
-              cwd,
+              cwd: workerCwd,
               mode,
               workerConfig: workerCfg,
               tracker,
@@ -1408,6 +1690,7 @@ export async function executeWorkerTask(store, opts = {}) {
       ? `${stopReason}，请主规划手核查当前改动。`
       : `已达到最大步数上限 (${maxSteps})，请主规划手核查当前改动。`);
     const snapshotAvailable = finalizeAndPersistSession();
+    const wtInfo = finalizeWorktree({ apply: true });
     const stepsExecuted = trace.length || maxSteps;
 
     store.updateRun(run.id, {
@@ -1425,6 +1708,7 @@ export async function executeWorkerTask(store, opts = {}) {
       modifiedFiles: tracker.modifiedFiles,
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
+      ...(wtInfo ? { worktree: wtInfo } : {}),
       verifyResult,
       stopReason,
       trace,
@@ -1479,6 +1763,7 @@ export async function executeWorkerTask(store, opts = {}) {
       modifiedFiles: tracker.modifiedFiles,
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
+      ...(wtInfo ? { worktree: wtInfo } : {}),
       ...(verifyResult ? { verifyResult } : {}),
       summary,
       trace
@@ -1487,6 +1772,7 @@ export async function executeWorkerTask(store, opts = {}) {
     if (isAborted(err)) return finishAborted();
     const finishedAt = Date.now();
     const errMsg = err?.message || String(err);
+    const wtInfo = finalizeWorktree({ apply: false, keepReason: "error" });
     const snapshotAvailable = snapshotManager.finalize();
     store.updateRun(run.id, { matchedConstraint: __eoMatched,
       status: "failed",
@@ -1501,6 +1787,7 @@ export async function executeWorkerTask(store, opts = {}) {
       modifiedFiles: tracker.modifiedFiles,
       blockedWrites: tracker.blockedWrites,
       snapshotAvailable,
+      ...(wtInfo ? { worktree: wtInfo } : {}),
       trace,
       error: errMsg,
       finishedAt
@@ -1525,6 +1812,9 @@ export async function executeWorkerTask(store, opts = {}) {
       ok: false,
       detail: errMsg.slice(0, 400)
     });
+    try {
+      if (wtInfo) err.worktree = wtInfo;
+    } catch {}
     throw err;
   } finally {
     if (releaseWriteLock) releaseWriteLock();
@@ -1532,6 +1822,11 @@ export async function executeWorkerTask(store, opts = {}) {
 }
 
 export function dispatchGenerateBackground(store, bgManager, opts = {}) {
+  if (opts.useWorktree === true) {
+    const err = new Error("worker_generate 不读写本地文件、也没有 cwd，不支持 useWorktree；文件隔离请使用 worker_execute。");
+    err.code = "WORKTREE_UNSUPPORTED";
+    throw err;
+  }
   const cfg = store.readRawConfig();
   if (cfg.worker?.enabled === false && opts.ignoreMasterSwitch !== true) {
     return buildPausedResult("generate");
@@ -1600,6 +1895,11 @@ export function dispatchGenerateBackground(store, bgManager, opts = {}) {
 }
 
 export async function generateOnce(store, opts = {}) {
+  if (opts.useWorktree === true) {
+    const err = new Error("worker_generate 不读写本地文件、也没有 cwd，不支持 useWorktree；文件隔离请使用 worker_execute。");
+    err.code = "WORKTREE_UNSUPPORTED";
+    throw err;
+  }
   const cfg = store.readRawConfig();
   if (cfg.worker?.enabled === false && opts.ignoreMasterSwitch !== true) {
     return buildPausedResult("generate");

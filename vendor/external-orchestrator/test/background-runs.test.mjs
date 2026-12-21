@@ -317,6 +317,8 @@ test("MCP server e2e: worker_execute(background:true) + worker_wait works over s
     const byName = Object.fromEntries(toolList.map((t) => [t.name, t]));
     assert.equal(byName.worker_execute?.inputSchema?.properties?.background?.type, "boolean", "worker_execute schema should expose background");
     assert.equal(byName.worker_generate?.inputSchema?.properties?.background?.type, "boolean", "worker_generate schema should expose background");
+    assert.equal(byName.worker_execute?.inputSchema?.properties?.useWorktree?.type, "boolean", "worker_execute schema should expose useWorktree");
+    assert.equal(byName.worker_generate?.inputSchema?.properties?.useWorktree?.type, "boolean", "worker_generate schema should expose useWorktree");
 
     // 未开启 background 的长任务超过同步宽限后应返回 running + runId，而非让客户端超时失联
     const syncResp = await rpc(20, "tools/call", {

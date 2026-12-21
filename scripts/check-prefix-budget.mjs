@@ -11,9 +11,10 @@ import { estimateTokens, sortToolsCanonical } from "../core/mcp-tools-canonical.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const HARD_TURN0_BUDGET_TOKENS = 4000;
-// Observed baseline（2026-12-21，26 工具 + 两份规则）：schemaTokens=5333 + ruleTokens=1299 = 6632
+// Observed baseline（2026-12-21，26 工具 + 两份规则）：schemaTokens=5449 + ruleTokens=1299 = 6748
+// （较上一版 6632 增加 116 tokens：worker_execute / worker_generate 新增 useWorktree schema 字段）
 // 已超 4,000 硬预算，按路线图改为“不得超过已记录 baseline”；若需上调，必须同步更新此处与路线图。
-export const RECORDED_BASELINE_TOKENS = 6632;
+export const RECORDED_BASELINE_TOKENS = 6748;
 export const MAX_TURN0_TOKENS = Number(
   process.env.HAGEMI_MAX_TURN0_TOKENS || Math.max(HARD_TURN0_BUDGET_TOKENS, RECORDED_BASELINE_TOKENS)
 );

@@ -123,7 +123,8 @@ const TOOLS = [
         resumeRunId: { type: "string", description: "可选：传入近期派单的 runId（默认 15 分钟内有效）无缝续聊并保留上下文与缓存；严格继承原权限与写域，禁止提权" },
         allowedPaths: { type: "array", items: { type: "string" }, description: "可选：相对 cwd 的写域白名单 Glob（如 ['src/auth/**', 'tests/auth.test.js']），仅限制写操作、不限制读取" },
         verifyCommand: { type: "string", description: "可选：执行后自检门禁命令（如 'node --check index.js' 或 'npm test'），改完文件后由沙箱自动执行，失败则喂回报错让外部模型自修" },
-        maxFixRounds: { type: "number", description: "可选：配合 verifyCommand 使用的最大自动修复轮次（默认 1，上限 3）" }
+        maxFixRounds: { type: "number", description: "可选：配合 verifyCommand 使用的最大自动修复轮次（默认 1，上限 3）" },
+        useWorktree: { type: "boolean", description: "可选：true 时从仓库 HEAD 创建独立 Git worktree 隔离执行（默认 false）；完成后自动收集 patch 应用到主仓库，冲突/失败/中止时保留 worktree 供排查；当前仅支持 edit/full 模式" }
       }
     },
     _meta: {
@@ -147,7 +148,8 @@ const TOOLS = [
         maxTokens: { type: "number", description: "可选最大输出 token 数" },
         maxTurns: { type: "number", description: "可选：硬预算轮数上限（单轮生成规范化为 >=1，不触发轮数中止）" },
         maxTotalTokens: { type: "number", description: "可选：硬预算 Token 上限（>0 生效）。单轮返回并累计 usage 后达到/超过即中止并返回 budget_exhausted" },
-        maxCostUsd: { type: "number", description: "可选：硬预算费用上限（美元，>0 生效）。按渠道 pricing 估算本轮费用，超限即中止并返回 budget_exhausted" }
+        maxCostUsd: { type: "number", description: "可选：硬预算费用上限（美元，>0 生效）。按渠道 pricing 估算本轮费用，超限即中止并返回 budget_exhausted" },
+        useWorktree: { type: "boolean", description: "保留参数：worker_generate 不读写本地文件、也没有 cwd，不支持 worktree 隔离（传 true 会返回 WORKTREE_UNSUPPORTED）；文件隔离请用 worker_execute" }
       }
     },
     _meta: {

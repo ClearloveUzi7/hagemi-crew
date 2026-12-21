@@ -105,6 +105,7 @@ function projectCompletedResult(runId, kind, payload, { includeTrace = false } =
     modifiedFiles: Array.isArray(src.modifiedFiles) ? src.modifiedFiles : [],
     blockedWrites: Array.isArray(src.blockedWrites) ? src.blockedWrites : [],
     snapshotAvailable: Boolean(src.snapshotAvailable),
+    ...(src.worktree ? { worktree: src.worktree } : {}),
     ...(src.resumableTtlSec ? { resumableTtlSec: src.resumableTtlSec } : {}),
     ...(src.resumedFrom ? { resumedFrom: src.resumedFrom } : {}),
     ...(src.verifyResult ? { verifyResult: src.verifyResult } : {}),
