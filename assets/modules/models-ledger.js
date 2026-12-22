@@ -2648,21 +2648,101 @@ $('#btn-test-provider').addEventListener('click', async () => {
   var T = function(zh, en){ return isEn() ? en : zh; };
   var jf = function(url, opts){ return fetch(url, opts).then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ if (!r.ok) { var e = new Error((d && (d.error || d.message)) || ("HTTP " + r.status)); e.status = r.status; e.data = d; throw e; } return d || {}; }); }); };
   var lastRuns = [];
+  var openDetails = {};
+  var reasoningCache = {};
   function progressOf(run){ var steps = Number(run.steps || run.stepsTaken || (run.usage && run.usage.steps) || 0); var max = Number(run.maxSteps || run.maxStepsLimit || 100); var tokens = Number((run.usage && (run.usage.totalTokens || run.usage.tokens)) || run.tokens || 0); return { steps: steps, max: max, tokens: tokens }; }
   function renderCard(run, idx){
     var id = run.runId || run.id || ("run-" + idx);
     var st = run.status || run.state || "unknown";
     var p = progressOf(run);
     var pct = p.max > 0 ? Math.min(100, Math.round(p.steps / p.max * 100)) : 0;
-    var digest = run.digest || run.progressDigest || run.summary || run.lastAction || T("等待首个动作", "Awaiting first action");
+    var digestVal = run.digest || run.progressDigest || (run.buildProgressDigest && (run.buildProgressDigest.text || run.buildProgressDigest.summary)) || run.summary || run.lastAction || T("等待首个动作", "Awaiting first action");
+    var titleText = run.taskTitle || String(run.task || run.title || run.name || id).split(/\r?\n/)[0].slice(0, 60);
+    var fullTask = String(run.task || run.taskPreview || "");
+    var srcLabel = (run.dispatchSource && run.dispatchSource.label) || T("主会话", "Main session");
+    var fallbackTag = run.fallbackUsed ? ' <span class="tag warn" style="font-size:10px">' + esc(T("已自动回退", "Fallback")) + '</span>' : '';
+    var taskOpen = openDetails[id + ":task"] ? " open" : "";
+    var reasonOpen = openDetails[id + ":reason"] ? " open" : "";
+    var filesOpen = openDetails[id + ":files"] ? " open" : "";
+    var taskHtml = fullTask
+      ? '<details data-lb-role="task" data-run-id="' + esc(id) + '"' + taskOpen + '><summary class="dim" style="cursor:pointer;font-size:11px">' + esc(T("完整任务", "Full task")) + '</summary><pre class="dim" style="white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:180px;overflow:auto">' + esc(fullTask) + '</pre></details>'
+      : '';
+    var stepsWithDetail = Array.isArray(run.stepsLog) ? run.stepsLog.filter(function(s){ return s && s.detail; }) : [];
+    var hasReason = Boolean(run.hasReasoning);
+    var cached = reasoningCache[id];
+    var reasonBody = "";
+    if (cached && cached.loading) {
+      reasonBody = '<div class="dim" style="font-size:11px;padding-top:4px">' + esc(T("加载思考过程中…", "Loading reasoning...")) + '</div>';
+    } else if (cached && cached.error) {
+      reasonBody = '<div class="dim" style="font-size:11px;padding-top:4px">' + esc(T("加载失败：", "Load failed: ") + cached.error) + '</div>';
+    } else if (cached && cached.content) {
+      reasonBody = '<pre class="dim" style="white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:220px;overflow:auto">' + esc(cached.content) + (cached.truncated ? '\n…（已截断）' : '') + '</pre>';
+    } else if (!hasReason && stepsWithDetail.length) {
+      reasonBody = '<div style="margin-top:4px;display:flex;flex-direction:column;gap:3px;max-height:180px;overflow:auto">'
+        + stepsWithDetail.map(function(s){ return '<div class="dim" style="font-size:11px;word-break:break-word"><b>Step ' + esc(s.step) + (s.action ? ' · ' + esc(s.action) : '') + '：</b>' + esc(s.detail) + '</div>'; }).join('')
+        + '</div>';
+    } else if (hasReason) {
+      reasonBody = '<div class="dim" style="font-size:11px;padding-top:4px">' + esc(T("展开时按需加载思考过程…", "Expand to load reasoning...")) + '</div>';
+    }
+    var reasonHtml = (hasReason || stepsWithDetail.length)
+      ? '<details data-lb-role="reason" data-run-id="' + esc(id) + '" data-has-reason="' + (hasReason ? '1' : '0') + '"' + reasonOpen + '><summary class="dim" style="cursor:pointer;font-size:11px">' + esc(T("思考过程", "Reasoning")) + '</summary>' + reasonBody + '</details>'
+      : '';
+    var modFiles = Array.isArray(run.modifiedFiles) ? run.modifiedFiles : [];
+    var creFiles = Array.isArray(run.createdFiles) ? run.createdFiles : [];
+    var totalFiles = modFiles.length + creFiles.length;
+    var filesHtml = totalFiles > 0
+      ? '<details data-lb-role="files" data-run-id="' + esc(id) + '"' + filesOpen + '><summary class="dim" style="cursor:pointer;font-size:11px">' + esc(T("变更文件", "Changed files") + " (" + totalFiles + ")") + '</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;max-height:140px;overflow:auto">'
+        + modFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);word-break:break-all">M ' + esc(f) + '</div>'; }).join('')
+        + creFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);word-break:break-all">A ' + esc(f) + '</div>'; }).join('')
+        + '</div></details>'
+      : '';
     return '<div class="metric-box" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">'
-      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12.5px;word-break:break-all">' + esc(run.task || run.title || run.name || id) + '</b><span class="tag">' + esc(st) + '</span></div>'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12.5px;word-break:break-all">' + esc(titleText) + '</b><span class="tag">' + esc(st) + '</span></div>'
+      + '<div class="dim" style="font-size:11px">' + esc(T("派发：", "Dispatch: ") + srcLabel) + fallbackTag + '</div>'
       + '<div class="dim" style="font-size:11.5px">' + esc(id) + (run.model ? " · " + esc(run.model) : "") + '</div>'
       + '<div class="dim" style="font-size:11.5px">' + T("步数", "Steps") + ": " + p.steps + " / " + p.max + " · Token: " + p.tokens + '</div>'
       + '<div style="height:6px;border-radius:99px;background:var(--border);overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent,#818cf8)"></div></div>'
-      + '<div class="dim" style="font-size:11.5px;word-break:break-all">' + esc(T("0-LLM 进度摘要", "0-LLM Progress Digest") + ": " + digest) + '</div>'
+      + '<div class="dim" style="font-size:11.5px;word-break:break-all">' + esc(T("0-LLM 进度摘要", "0-LLM Progress Digest") + ": " + digestVal) + '</div>'
+      + taskHtml + reasonHtml + filesHtml
       + '<div><button class="btn ghost btn-orch-verify-one" data-run-id="' + esc(id) + '" style="padding:3px 9px;font-size:11px">' + esc(T("一键引用校验", "Verify Citations")) + '</button></div>'
       + '</div>';
+  }
+  function bindBoardDetails(box){
+    if (!box) return;
+    box.querySelectorAll("details[data-lb-role]").forEach(function(el){
+      el.addEventListener("toggle", function(){
+        var rid = el.getAttribute("data-run-id") || "";
+        var role = el.getAttribute("data-lb-role") || "";
+        if (!rid || !role) return;
+        if (el.open) openDetails[rid + ":" + role] = true;
+        else delete openDetails[rid + ":" + role];
+        if (role === "reason" && el.open && el.getAttribute("data-has-reason") === "1" && !reasoningCache[rid]) {
+          reasoningCache[rid] = { loading: true };
+          var bodyEl = el.querySelector("div, pre");
+          if (bodyEl) bodyEl.textContent = T("加载思考过程中…", "Loading reasoning...");
+          jf("/api/orch/run-reasoning?runId=" + encodeURIComponent(rid)).then(function(res){
+            reasoningCache[rid] = { content: res.reasoningContent || "", truncated: Boolean(res.reasoningTruncated) };
+            var target = box.querySelector('details[data-lb-role="reason"][data-run-id="' + (window.CSS && CSS.escape ? CSS.escape(rid) : rid) + '"]');
+            if (target) {
+              var old = target.querySelector("div, pre");
+              var pre = document.createElement("pre");
+              pre.className = "dim";
+              pre.style.cssText = "white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:220px;overflow:auto";
+              pre.textContent = (res.reasoningContent || T("（无思考内容）", "(Empty)")) + (res.reasoningTruncated ? "\n…（已截断）" : "");
+              if (old) old.replaceWith(pre);
+              else target.appendChild(pre);
+            }
+          }).catch(function(err){
+            reasoningCache[rid] = { error: err.message || String(err) };
+            var target = box.querySelector('details[data-lb-role="reason"][data-run-id="' + (window.CSS && CSS.escape ? CSS.escape(rid) : rid) + '"]');
+            if (target) {
+              var old = target.querySelector("div, pre");
+              if (old) old.textContent = T("加载失败：", "Load failed: ") + (err.message || err);
+            }
+          });
+        }
+      });
+    });
   }
   function fillVerifyRuns(list){
     var sel = $id("orch-verify-run-select"); if (!sel) return;
@@ -2684,7 +2764,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
         try { window.HaGemiSwimlane.render($id("orch-swimlane-box"), list); } catch (e) {}
       }
       if (!list.length) box.innerHTML = '<div class="dim">' + esc(T("暂无并发或近期运行记录", "No active or recent runs")) + "</div>";
-      else box.innerHTML = list.slice(0, 12).map(renderCard).join("");
+      else { box.innerHTML = list.slice(0, 12).map(renderCard).join(""); bindBoardDetails(box); }
       var meta = $id("orch-live-board-meta"); if (meta) meta.textContent = T("并发 ", "Active ") + active.length + T(" · 近期 ", " · Recent ") + recent.length + (d.budgetGuard ? " · GUARD" : "");
       var up = $id("orch-live-board-updated"); if (up) up.textContent = T("刷新于 ", "Updated ") + new Date().toLocaleTimeString();
     }).catch(function(e){ box.innerHTML = '<div class="dim">' + esc(T("实时看板加载失败：", "Live board load failed: ") + e.message) + "</div>"; });

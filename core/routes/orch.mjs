@@ -323,17 +323,90 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               }
               return entry;
             };
+            const extractBoardTaskTitle = (task) => {
+              const firstLine = String(task || '').split(/\r?\n/).find((l) => l.trim()) || '';
+              const clean = firstLine.trim().replace(/\s+/g, ' ');
+              return clean.length > 60 ? `${clean.slice(0, 60)}…` : clean;
+            };
+            const deriveBoardDispatchSource = (run) => {
+              if (run && run.dispatchSource && typeof run.dispatchSource === 'object' && run.dispatchSource.label) {
+                return run.dispatchSource;
+              }
+              const resumeId = String(run?.resumeRunId || run?.resumedFrom || '').trim();
+              if (resumeId) return { kind: 'resume', refRunId: resumeId, label: `续聊自 ${resumeId.slice(0, 8)}` };
+              const deps = Array.isArray(run?.dependsOn) ? run.dependsOn.filter(Boolean) : [];
+              const blocked = Array.isArray(run?.blockedBy) ? run.blockedBy.filter(Boolean) : [];
+              if (blocked.length > 0) return { kind: 'dependency', refRunId: blocked[0], label: `等待 ${blocked.length} 项前置依赖` };
+              if (deps.length > 0) return { kind: 'dependency', refRunId: deps[0], label: `主会话（含 ${deps.length} 项依赖）` };
+              return { kind: 'session', label: '主会话（未识别调用者）' };
+            };
             const decorate = (run) => {
               let digest = null;
               if (digestFn) { try { digest = digestFn(run); } catch { digest = null; } }
-              return { ...run, buildProgressDigest: digest, matchedConstraint: run.matchedConstraint ?? null };
+              const { reasoningContent: _omitReasoning, ...rest } = run || {};
+              const hasReasoning = Boolean(run?.hasReasoning || (typeof _omitReasoning === 'string' && _omitReasoning.trim()));
+              const fullTask = String(run?.task || run?.taskPreview || '');
+              const stepsLog = Array.isArray(run?.stepsLog)
+                ? run.stepsLog.filter((s) => s && (s.detail || s.thoughtPreview)).slice(0, 30).map((s, idx) => ({
+                  step: s.step ?? idx + 1,
+                  action: String(s.action || s.tool || ''),
+                  detail: String(s.detail || s.thoughtPreview || '').slice(0, 400),
+                }))
+                : [];
+              const modifiedFiles = Array.isArray(run?.modifiedFiles) ? run.modifiedFiles.filter(Boolean) : [];
+              const createdFiles = Array.isArray(run?.createdFiles) ? run.createdFiles.filter(Boolean) : [];
+              return {
+                ...rest,
+                task: fullTask,
+                taskTitle: run?.taskTitle || extractBoardTaskTitle(fullTask),
+                dispatchSource: deriveBoardDispatchSource(run),
+                hasReasoning,
+                stepsLog,
+                modifiedFiles,
+                createdFiles,
+                fallbackUsed: Boolean(run?.fallbackUsed),
+                buildProgressDigest: digest,
+                matchedConstraint: run?.matchedConstraint ?? null,
+              };
             };
+            const activeRunsHydrated = activeRuns.map(hydrateRun);
             const recentRunsHydrated = recentRuns.map(hydrateRun);
             let budgetGuard = null;
             if (typeof orchStore.checkBudgetGuard === 'function') {
               try { budgetGuard = orchStore.checkBudgetGuard(); } catch (e) { budgetGuard = { error: e.message }; }
             }
-            { send(200, { ok: true, activeRuns: activeRuns.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
+            { send(200, { ok: true, activeRuns: activeRunsHydrated.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
+          }
+          // GET /api/orch/run-reasoning?runId=... — 按需懒加载单次运行的思考过程（不放进 15s 轮询）
+          if (sub === '/run-reasoning' && req.method === 'GET') {
+            const runId = String(new URL(url, 'http://127.0.0.1').searchParams.get('runId') || '').trim();
+            if (!runId) { send(400, { ok: false, error: 'runId required' }); return true; }
+            const maxBytes = 12000;
+            let raw = '';
+            let hasReasoning = false;
+            if (typeof orchStore.getProgressRunDetail === 'function') {
+              try {
+                const detail = orchStore.getProgressRunDetail(runId, { includeReasoning: true, reasoningMaxBytes: maxBytes });
+                if (detail) {
+                  raw = typeof detail.reasoningContent === 'string' ? detail.reasoningContent : '';
+                  hasReasoning = Boolean(detail.hasReasoning || raw);
+                  send(200, { ok: true, runId, hasReasoning, reasoningContent: raw, reasoningTruncated: Boolean(detail.reasoningTruncated) });
+                  return true;
+                }
+              } catch { /* fall back to getRun */ }
+            }
+            const full = typeof orchStore.getRun === 'function' ? orchStore.getRun(runId) : null;
+            if (!full) { send(404, { ok: false, error: `run not found: ${runId}` }); return true; }
+            raw = typeof full.reasoningContent === 'string' ? full.reasoningContent : '';
+            hasReasoning = Boolean(raw.trim());
+            let reasoningContent = raw;
+            let reasoningTruncated = false;
+            const buf = Buffer.from(raw, 'utf8');
+            if (buf.length > maxBytes) {
+              reasoningContent = buf.subarray(0, maxBytes).toString('utf8');
+              reasoningTruncated = true;
+            }
+            { send(200, { ok: true, runId, hasReasoning, reasoningContent, reasoningTruncated }); return true; }
           }
           // POST /api/orch/budget/reset — 重置预算熔断器（优先 resetBudgetGuard；旧 store 回退 resetCircuit）
           if (sub === '/budget/reset' && req.method === 'POST') {
