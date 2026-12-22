@@ -108,25 +108,100 @@ function readStdin() {
   });
 }
 
-function shouldSkipSameTurn(input) {
-  try {
-    const cid = String(input.conversationId || input.conversation_id || "").trim();
-    const step = input.initialNumSteps ?? input.initial_num_steps;
-    if (!cid || step === undefined || step === null) return false;
-    const key = `${cid}:${step}`;
-    let state = {};
-    if (fs.existsSync(DEDUP_FILE)) {
-      state = JSON.parse(fs.readFileSync(DEDUP_FILE, "utf8")) || {};
-    }
-    if (state.lastKey === key) return true;
-    fs.mkdirSync(path.dirname(DEDUP_FILE), { recursive: true });
-    const tmp = `${DEDUP_FILE}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ lastKey: key, updatedAt: Date.now() }), "utf8");
-    fs.renameSync(tmp, DEDUP_FILE);
-    return false;
-  } catch {
-    return false;
+const FULL_EVERY_STEPS = 28;
+const ANCHOR_EVERY_STEPS = 7;
+
+function buildProviderSignature(enabledProviders) {
+  const h = crypto.createHash("sha1");
+  for (const p of enabledProviders) {
+    h.update(String(p?.id || ""));
+    h.update("\0");
+    h.update(String(p?.name || ""));
+    h.update("\0");
   }
+  return `${enabledProviders.length}:${h.digest("hex").slice(0, 10)}`;
+}
+
+function loadDedupState() {
+  try {
+    if (!fs.existsSync(DEDUP_FILE)) return { byCid: {} };
+    const parsed = JSON.parse(fs.readFileSync(DEDUP_FILE, "utf8")) || {};
+    if (parsed.byCid && typeof parsed.byCid === "object") return parsed;
+    return { byCid: {} };
+  } catch {
+    return { byCid: {} };
+  }
+}
+
+function saveDedupState(state) {
+  const now = Date.now();
+  const byCid = state.byCid || {};
+  for (const k of Object.keys(byCid)) {
+    if (now - (byCid[k]?.ts || 0) > 7 * 86400000) delete byCid[k];
+  }
+  const keys = Object.keys(byCid);
+  if (keys.length > 200) {
+    keys.sort((a, b) => (byCid[a]?.ts || 0) - (byCid[b]?.ts || 0))
+      .slice(0, keys.length - 200)
+      .forEach((k) => delete byCid[k]);
+  }
+  fs.mkdirSync(path.dirname(DEDUP_FILE), { recursive: true });
+  const tmp = `${DEDUP_FILE}.${process.pid}.${now}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ byCid }), "utf8");
+  fs.renameSync(tmp, DEDUP_FILE);
+}
+
+/**
+ * 按会话节流纯重复的分档话术：
+ * - 首轮 / 档位或渠道或路线变更 / 距上次完整注入 ≥28 步：发完整版
+ * - 距上次提醒 ≥7 步：发 ≤50 字短锚点
+ * - 同一步重复调用或中间步：静默跳过（不节流待收割后台任务与工作台规则）
+ */
+function decideTierInject(input, sig, isReview, userText) {
+  const cid = String(input.conversationId || input.conversation_id || "").trim();
+  const rawStep = input.initialNumSteps ?? input.initial_num_steps;
+  const step = rawStep !== undefined && rawStep !== null && Number.isFinite(Number(rawStep))
+    ? Number(rawStep)
+    : null;
+  if (!cid || step === null) return { tier: "full", review: isReview };
+  const reviewSig = isReview ? crypto.createHash("sha1").update(userText).digest("hex").slice(0, 12) : "";
+  try {
+    const state = loadDedupState();
+    const prev = state.byCid[cid];
+    if (prev && prev.lastStep === step) {
+      return { tier: "skip", review: false };
+    }
+    const needFull = !prev
+      || prev.sig !== sig
+      || !Number.isFinite(prev.lastFullStep)
+      || step < prev.lastFullStep
+      || (step - prev.lastFullStep) >= FULL_EVERY_STEPS;
+    const needAnchor = !needFull && (
+      !Number.isFinite(prev.lastAnchorStep)
+      || step < prev.lastAnchorStep
+      || (step - prev.lastAnchorStep) >= ANCHOR_EVERY_STEPS
+    );
+    const tier = needFull ? "full" : (needAnchor ? "anchor" : "skip");
+    const emitReview = Boolean(isReview && (needFull || prev?.lastReviewSig !== reviewSig));
+    state.byCid[cid] = {
+      sig,
+      lastStep: step,
+      lastFullStep: needFull ? step : prev.lastFullStep,
+      lastAnchorStep: (needFull || needAnchor) ? step : prev.lastAnchorStep,
+      lastReviewSig: isReview ? reviewSig : (prev?.lastReviewSig || ""),
+      ts: Date.now(),
+    };
+    saveDedupState(state);
+    return { tier, review: emitReview };
+  } catch {
+    return { tier: "full", review: isReview };
+  }
+}
+
+function buildAnchorMessage(mode) {
+  if (mode === "supreme") return "[哈基米·极核] 禁直改/通读；外派回传≤20行。";
+  if (mode === "collab") return "[哈基米·协作] 大改/通读走外派；回传≤25行摘要。";
+  return "[哈基米·智能] 多文件/重构/审计优先外派执行。";
 }
 
 /** 纯礼貌/单字确认：1–3 档全部跳过，防止空转派单 */
@@ -270,20 +345,28 @@ async function main() {
     if (!userText) return emit();
     if (mode === "smart" && isSoftTrivialForSmart(userText)) return emit();
 
-    // 5. 检查是否有可用外接渠道 + 同轮去重
+    // 5. 检查是否有可用外接渠道 + 按会话节流纯重复分档话术
     const enabledProviders = (cfg.providers || []).filter((p) => p && p.enabled !== false);
     if (!enabledProviders.length) return emit();
-    if (shouldSkipSameTurn(input)) return emit();
+    const subagentRoute = normalizeSubagentRoute(cfg.worker?.subagentRoute, "worker");
+    const sig = `${mode}|${subagentRoute}|${buildProviderSignature(enabledProviders)}`;
+    const isReview = /(复核|审查|audit|review)/i.test(userText);
+    const { tier, review } = decideTierInject(input, sig, isReview, userText);
+    if (tier === "skip" && !review) return emit();
 
     const names = enabledProviders.slice(0, 3).map((p) => p.name || p.id).join(" / ");
     const extra = enabledProviders.length > 3 ? ` 等 ${enabledProviders.length} 个` : "";
 
     // 6. 真正把协作约束推入 injectSteps
-    // 异构复核首行判词协议提醒（纯提示注入，不改变档位/鉴权/注入顺序）
-    if (/(复核|审查|audit|review)/i.test(userText)) {
+    // 异构复核首行判词协议提醒（同轮仅发一次，不随每个工具步重复注入）
+    if (review) {
       inject("[哈基米 · 异构复核判词协议] 本次请求涉及复核/审查，派发只读复核任务时请在任务描述中要求最终回复首行以 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 开头；建议 worker_execute 传 mode:\"readonly\"、review:true，并设置 maxTurns/maxTotalTokens/maxCostUsd 硬预算上限，超限会返回 budget_exhausted。");
     }
-    inject(buildTierMessage(mode, names, extra, cfg.worker?.subagentRoute));
+    if (tier === "full") {
+      inject(buildTierMessage(mode, names, extra, subagentRoute));
+    } else if (tier === "anchor") {
+      inject(buildAnchorMessage(mode));
+    }
     return emit();
   } catch {
     process.stdout.write("{}\n");

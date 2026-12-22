@@ -4,6 +4,12 @@
 
 ---
 
+## v2.4.10 — PreInvocation 按会话节流瘦身与 X-Ray 断崖计数修复 (2026-12-23)
+
+- **Hook 节流降本**（`vendor/external-orchestrator/hooks/pre-invocation.mjs`）：将全局单键 `lastKey` 升级为按 `conversationId` 隔离的 `byCid` 原子持久化状态（7 天 TTL / 200 条 LRU）。首轮、档位/路线/渠道签名变更、距上次完整注入 ≥ 28 步时发完整版；距上次提醒 ≥ 7 步时发 ≤50 字短锚点；中间步与同一步重复调用静默跳过；`异构复核判词协议` 同轮仅发一次。`readUncollectedRuns()` 待收割后台结果与工作台注入规则永不节流。
+- **X-Ray 计数对齐**（`core/context-xray.mjs`、`assets/modules/orch-xray.js`）：新增 `cacheDropsTotal` 字段，顶部胶囊显示真实总断崖数（不再被列表上限 10 截断而与底部建议冲突），兼容旧缓存。
+- **单测补齐**：`reinforce-4tier.test.mjs` 与 `context-xray.test.mjs` 新增节流周期、多会话隔离、后台结果永不节流与 `cacheDropsTotal` 用例。
+
 ## v2.4.9 — 多路交叉审计 P1/P2 安全加固、规则防降级与双语补齐 (2026-12-23)
 
 ### 🛡️ 安全加固与关键修复（基于 6 路独立交叉审计）

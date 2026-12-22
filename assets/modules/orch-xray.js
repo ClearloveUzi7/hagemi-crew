@@ -165,7 +165,7 @@
         : `<div class="dim" style="margin-bottom:8px">${tr('未检测到钩子系统注入。', 'No hook injections detected.')}</div>`;
       const curveSvg = renderCacheCurveSvg(d.cacheCurve, d.cacheDrops);
       const tips = (d.suggestions || []).map(t => `<div style="padding:6px 10px;border-left:3px solid var(--indigo,#818cf8);background:var(--input-bg);border-radius:4px;margin-top:6px">${esc(t)}</div>`).join('');
-      const meta = `<div class="dim" style="font-size:11px;margin-bottom:6px">${tr('重复读：', 'Dup reads: ')}${d.dupReads?.extraReads || 0} (${d.dupReads?.uniqueDupFiles || 0} ${tr('文件，', 'files, ')}${esc(d.dupReads?.note || 'lower-bound')}) · >8KB: ${d.oversized?.count || 0} · ${tr('缓存断崖：', 'Cache drops: ')}${(d.cacheDrops || []).length}</div>`;
+      const meta = `<div class="dim" style="font-size:11px;margin-bottom:6px">${tr('重复读：', 'Dup reads: ')}${d.dupReads?.extraReads || 0} (${d.dupReads?.uniqueDupFiles || 0} ${tr('文件，', 'files, ')}${esc(d.dupReads?.note || 'lower-bound')}) · >8KB: ${d.oversized?.count || 0} · ${tr('缓存断崖：', 'Cache drops: ')}${d.cacheDropsTotal ?? (d.cacheDrops || []).length}</div>`;
       body.innerHTML = bar + curveSvg + meta + hooks + tips;
     } catch (e) {
       if (seq !== xrayReqSeq) return;

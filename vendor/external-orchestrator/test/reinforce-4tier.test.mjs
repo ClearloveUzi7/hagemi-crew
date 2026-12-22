@@ -55,7 +55,7 @@ test("3 档 supreme：原生模型与外接模型均注入（含主脑定案/终
 
     // 外接模型不再跳过：supreme 档下同样注入（移除 isExternalModel 放行分支）
     const extRes = runHook(dir, {
-      conversationId: "c1", initialNumSteps: 2, modelName: "models/deepseek/r1",
+      conversationId: "c1-ext", initialNumSteps: 2, modelName: "models/deepseek/r1",
       lastUserInput: "修复聊天室样式错位"
     });
     assert.equal(extRes.injectSteps?.length, 1);
@@ -174,6 +174,54 @@ test("Compact Return：含后缀不超预算、长副字段被裁剪、落盘失
     const fail = applyCompactReturn({ runId: "r_test_3", status: "ok", summary: big }, badStore);
     assert.equal(fail.summary, big, "failed log write must not truncate original text");
     assert.equal(fail.compactSkipped, "log-write-failed");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("按会话节流：首轮完整版 + 每 7 步短锚点 + 28 步补完整 + 变更立刻补发 + 后台结果永不节流", () => {
+  const { dir, store } = setupStore("collab");
+  try {
+    const prompt = "修复聊天室样式错位并跑测试";
+    // Step 1: 首轮完整版
+    const s1 = runHook(dir, { conversationId: "th-1", initialNumSteps: 1, lastUserInput: prompt });
+    assert.match(s1.injectSteps[0].systemMessage.systemMessage, /强力协作/);
+    // Step 1 重复 & Step 2..7: 静默跳过
+    assert.deepEqual(runHook(dir, { conversationId: "th-1", initialNumSteps: 1, lastUserInput: prompt }), {});
+    assert.deepEqual(runHook(dir, { conversationId: "th-1", initialNumSteps: 2, lastUserInput: prompt }), {});
+    assert.deepEqual(runHook(dir, { conversationId: "th-1", initialNumSteps: 7, lastUserInput: prompt }), {});
+    // Step 8 (+7): ≤50 字短锚点
+    const s8 = runHook(dir, { conversationId: "th-1", initialNumSteps: 8, lastUserInput: prompt });
+    const anchor = s8.injectSteps[0].systemMessage.systemMessage;
+    assert.match(anchor, /哈基米·协作/);
+    assert.ok(anchor.length <= 50, `anchor too long: ${anchor.length}`);
+    // 另一会话互不覆盖
+    const other = runHook(dir, { conversationId: "th-2", initialNumSteps: 2, lastUserInput: prompt });
+    assert.match(other.injectSteps[0].systemMessage.systemMessage, /强力协作/);
+    // Step 29 (+28): 重新补发完整版（抗压缩失忆）
+    const s29 = runHook(dir, { conversationId: "th-1", initialNumSteps: 29, lastUserInput: prompt });
+    assert.match(s29.injectSteps[0].systemMessage.systemMessage, /强力协作/);
+    // 未收割后台任务永不节流（即使在静默步 step 30）
+    fs.writeFileSync(
+      path.join(dir, "bg-uncollected.json"),
+      JSON.stringify({ runs: [{ runId: "run_bg_1", status: "completed", finishedAt: Date.now() }] }),
+      "utf8"
+    );
+    const s30 = runHook(dir, { conversationId: "th-1", initialNumSteps: 30, lastUserInput: prompt });
+    assert.equal(s30.injectSteps?.length, 1);
+    assert.match(s30.injectSteps[0].systemMessage.systemMessage, /待收割后台任务/);
+    fs.unlinkSync(path.join(dir, "bg-uncollected.json"));
+    // 渠道/档位变更立即补发完整版
+    store.updateRoutingAndSettings({ worker: { reinforceMode: "smart" } });
+    const s31 = runHook(dir, { conversationId: "th-1", initialNumSteps: 31, lastUserInput: prompt });
+    assert.match(s31.injectSteps[0].systemMessage.systemMessage, /智能按需/);
+    // 审查协议同轮仅发一次
+    const revPrompt = "请审查并审计 core/router.mjs 的安全性并输出完整报告";
+    const r1 = runHook(dir, { conversationId: "th-rev", initialNumSteps: 1, lastUserInput: revPrompt });
+    assert.equal(r1.injectSteps?.length, 2);
+    assert.match(r1.injectSteps[0].systemMessage.systemMessage, /异构复核判词协议/);
+    const r2 = runHook(dir, { conversationId: "th-rev", initialNumSteps: 2, lastUserInput: revPrompt });
+    assert.deepEqual(r2, {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -44,8 +44,22 @@ test('attributes <SYSTEM_MESSAGE> blocks, dup reads, oversized outputs, and cach
   assert.equal(res.oversized.count, 1);
   assert.ok(res.oversized.totalBytes >= 10000);
   assert.equal(res.cacheDrops.length, 1);
+  assert.equal(res.cacheDropsTotal, 1);
   assert.equal(res.cacheDrops[0].step, 4);
   assert.ok(res.suggestions.length >= 1);
+});
+
+test('cacheDropsTotal preserves true count when cacheDrops list is capped at 10', async () => {
+  const rows = [];
+  let step = 1;
+  for (let i = 0; i < 12; i++) {
+    rows.push({ step_index: step++, type: 'PLANNER_RESPONSE', input_tokens: 1000, cache_read_tokens: 9000 });
+    rows.push({ step_index: step++, type: 'PLANNER_RESPONSE', input_tokens: 9000, cache_read_tokens: 1000 });
+  }
+  const res = await analyzeTranscriptStream(Readable.from(rows.map(r => JSON.stringify(r) + '\n')), { sessionId: 'drops-12' });
+  assert.equal(res.cacheDrops.length, 10);
+  assert.equal(res.cacheDropsTotal, 12);
+  assert.match(res.suggestions.join('\n'), /发现 12 处上下文缓存断崖/);
 });
 
 test('listXraySessions and analyzeSessionXray cache by mtimeMs + size and block traversal', async () => {

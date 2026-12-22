@@ -425,6 +425,7 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
     oversized: oversizedSummary,
     cacheCurve: sampledCurve,
     cacheDrops: cacheDrops.slice(0, 10),
+    cacheDropsTotal: cacheDrops.length,
     suggestions: buildSuggestions({ hookSources, dupSummary, oversizedSummary, cacheDrops }),
   };
 }

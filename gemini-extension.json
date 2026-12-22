@@ -1,6 +1,6 @@
 {
   "name": "hagemi-crew",
-  "version": "2.4.9",
+  "version": "2.4.10",
   "description": "HaGemi Crew — multi-model orchestration, token-saving worker delegation, skills market, and agent chatrooms for Google Antigravity.",
   "mcpServers": {
     "hagemi-crew": {
