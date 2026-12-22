@@ -19,9 +19,10 @@ async function refreshSkillBudgetBar() {
     const d = await API.j('/api/skills/pool/budget' + qs);
     const pct = Math.min(100, Number(d.pct) || 0);
     const color = d.level === 'critical' ? '#ef4444' : (d.level === 'warn' ? '#f59e0b' : '#10b981');
-    const top = (d.items || []).slice(0, 5).map(it =>
-      `<span class="tag" style="font-size:10.5px" title="${esc(it.path)}">${esc(it.slug)}${it.isSymlink ? ' ↗' : ''} · ${it.estChars}</span>`
-    ).join(' ');
+    const top = (d.items || []).slice(0, 5).map(it => {
+      const sc = String(it.scope || (String(it.path || '').replace(/\\/g, '/').includes('/.agy/skills/') ? 'project' : 'global'));
+      return `<span class="tag" style="font-size:10.5px;display:inline-flex;align-items:center;gap:4px" title="${esc(it.path)}">${esc(it.slug)}${it.isSymlink ? ' ↗' : ''} · ${it.estChars}<button type="button" class="btn ghost" data-budget-uninst="${esc(it.slug)}" data-budget-scope="${esc(sc)}" title="卸载此 Skill 腾出预算" style="padding:0 4px;font-size:10px;line-height:1.2;min-height:0;color:var(--err,#f87171)">×</button></span>`;
+    }).join(' ');
     box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
         <span><b>Skill 注入预算估算</b>：<b style="color:${color}">${Number(d.totalChars || 0).toLocaleString()}</b> / ${Number(d.limitChars || 53200).toLocaleString()} 字符（${d.pct || 0}% · ${d.count || 0} 个）</span>
         <span class="dim" style="font-size:11px">${esc(d.note || '')}</span>
@@ -30,6 +31,29 @@ async function refreshSkillBudgetBar() {
         <div style="height:100%;width:${pct}%;background:${color};transition:width 0.2s"></div>
       </div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="dim" style="font-size:11px">占用 Top 5：</span>${top || '<span class="dim">暂无</span>'}</div>`;
+    box.querySelectorAll('[data-budget-uninst]').forEach(btn => {
+      btn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        if (btn.dataset.confirm !== '1') {
+          btn.dataset.confirm = '1';
+          btn.textContent = '确认×';
+          return;
+        }
+        const slug = btn.dataset.budgetUninst || '';
+        const scope = btn.dataset.budgetScope || 'global';
+        btn.disabled = true;
+        try {
+          await API.skillsUninstall({ slug, scope, cwd });
+          toast(`已卸载 [${slug}]（${scope === 'project' ? '项目' : '全局'}）`);
+          await refreshSkillBudgetBar();
+        } catch (err) {
+          toast('卸载失败：' + (err?.message || err), 'err');
+          btn.disabled = false;
+          btn.textContent = '×';
+          delete btn.dataset.confirm;
+        }
+      });
+    });
   } catch (e) {
     box.innerHTML = `<span class="dim">预算检查失败：${esc(e?.message || e)}</span>`;
   }
@@ -1473,6 +1497,8 @@ async function loadSkillPool(showToast = false) {
   }
 }
 
+let LAST_POOL_PREVIEW_SEC = { inputPath: '', risk: 'low' };
+
 function renderPoolPreview(r) {
   const box = $('#pool-preview-box');
   const meta = $('#pool-preview-meta');
@@ -1482,9 +1508,23 @@ function renderPoolPreview(r) {
   box.style.display = 'block';
   meta.textContent = `slug: ${r.slug} · 生态: ${r.source?.ecosystem || '-'} · ${r.skillMdBytes} B · output sha256: ${poolShortSha(r.source?.outputSha256 || '')}`;
   const ws = Array.isArray(r.warnings) ? r.warnings : [];
-  warn.innerHTML = ws.length
+  const sec = r.securityAudit && typeof r.securityAudit === 'object' ? r.securityAudit : { risk: 'low', findings: [] };
+  const risk = String(sec.risk || 'low');
+  const findings = Array.isArray(sec.findings) ? sec.findings : [];
+  LAST_POOL_PREVIEW_SEC = { inputPath: $('#pool-input-path')?.value?.trim() || '', risk };
+  const secBadge = risk === 'high'
+    ? `<span class="tag err" style="margin:0 4px 4px 0">安全体检：高危 (${findings.length})</span>`
+    : (risk === 'medium'
+      ? `<span class="tag warn" style="margin:0 4px 4px 0">安全体检：中危提示 (${findings.length})</span>`
+      : '<span class="tag ok" style="margin:0 4px 4px 0">安全体检：通过</span>');
+  const secList = findings.length
+    ? `<div style="margin:6px 0;padding:6px 8px;border:1px solid ${risk === 'high' ? 'var(--err,#f87171)' : 'var(--border)'};border-radius:6px;font-size:11px;display:flex;flex-direction:column;gap:3px">${findings.slice(0, 8).map(f =>
+      `<div style="overflow-wrap:anywhere"><b>[${esc(f.severity)}] L${esc(f.line)} ${esc(f.label)}</b>：<span class="dim" style="font-family:var(--mono)">${esc(f.snippet || '')}</span></div>`
+    ).join('')}${risk === 'high' ? '<label style="display:flex;align-items:center;gap:6px;margin-top:4px;cursor:pointer;color:var(--err,#f87171)"><input type="checkbox" id="pool-sec-confirm" style="margin:0" /> 我已核阅上述高危项，确认仍要导入插件池</label>' : ''}</div>`
+    : '';
+  warn.innerHTML = secBadge + (ws.length
     ? ws.map((w) => `<span class="tag warn" style="margin:0 4px 4px 0">${esc(String(w))}</span>`).join('')
-    : '<span class="tag ok">无转换告警</span>';
+    : '<span class="tag ok">无转换告警</span>') + secList;
   pre.textContent = String(r.skillMd || '');
 }
 
@@ -1529,6 +1569,10 @@ function renderPoolPreview(r) {
   $('#btn-pool-import')?.addEventListener('click', async () => {
     const f = poolForm();
     if (!f.inputPath) { toast('请先填写本地规则 / Skill 路径', 'err'); return; }
+    if (LAST_POOL_PREVIEW_SEC.inputPath === f.inputPath && LAST_POOL_PREVIEW_SEC.risk === 'high' && !$('#pool-sec-confirm')?.checked) {
+      toast('检测到高危项，请先在预览区勾选确认后再导入', 'err');
+      return;
+    }
     const btn = $('#btn-pool-import');
     const old = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '导入中…'; }
