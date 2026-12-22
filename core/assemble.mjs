@@ -236,6 +236,10 @@ export async function assemble(options = {}) {
       'fetch-upstreams.mjs',
       'doctor.mjs',
       'surface-diff.mjs',
+      'mcp_config.json',
+      'agy-market.json',
+      'README.md',
+      'README.zh-CN.md',
     ];
     for (const f of copyList) {
       const src = join(ROOT, f);
@@ -250,6 +254,12 @@ export async function assemble(options = {}) {
     if (existsSync(assetsSrc)) {
       cpSync(assetsSrc, join(pluginDir, 'assets'), { recursive: true, filter: copyFilter });
       step('COPY-DIR', 'assets/');
+    }
+    // 复制 sidecars/ 目录（Sidebar 侧边栏标准 sidecar 清单与后端入口）
+    const sidecarsSrc = join(ROOT, 'sidecars');
+    if (existsSync(sidecarsSrc)) {
+      cpSync(sidecarsSrc, join(pluginDir, 'sidecars'), { recursive: true, filter: copyFilter });
+      step('COPY-DIR', 'sidecars/');
     }
     // 复制 core/ 目录（排除单测与备份残留）
     const coreSrc = join(ROOT, 'core');

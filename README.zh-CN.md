@@ -34,6 +34,12 @@
 - **不止是工具，更是活生生的团队**：内置 **442 位领域哈基米 × 7 大跨职能大队** + **全新多模型「💬 哈基米聊天室」**（首轮盲答防附和、异构模型互相 `@` 交锋、13 张双语人格卡含 **🐱 Gemini 猫娘**、L2/L3 长期记忆与跨房间角色记忆）；
 - **安全与工程底座拉满**：异构交叉对抗审计（Hakimi Hiss Duel）、Fake-green 假绿守卫、预算硬熔断、断点续跑、安全工具自动确认（CDP 丢脚本 2 秒自愈）、一键全量备份迁移。
 
+### 📦 v2.4.2 AGY Market 页面与发行包完善
+
+- 发行包（`plugin/` 与 `hagemi-crew.tar.gz`）补入 `README.md` / `README.zh-CN.md`、`agy-market.json`、`mcp_config.json`、`sidecars/` 与 `hooks.json`，让 AGY Market 可正确抓取来取中英文概览、侧边栏与 MCP 能力徽章；
+- `agy-market.json` 扩充为 10 个分类与 21 个标签（目录展示 8 个标签与 6 张截图），Logo 仍为 `assets/logo.png`；
+- 本机插件目录按新规范安装为 `hagemi-crew`（含 `.agy-market-receipt.json`），旧 `stitu-o-workbench` v1.9.0 已备份移出。
+
 ### 🛡️ v2.4.1 交叉审计加固
 
 - 对 v2.3.8 → v2.4.0 全部 69 个改动文件（8 大模块）完成交叉审计与两轮独立复审，8 个模块终态均达成 2 名审计员 `APPROVED`；
