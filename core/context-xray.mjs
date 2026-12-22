@@ -1,5 +1,5 @@
 // context-xray.mjs — Batch 2: Streaming, read-only Token X-Ray analyzer for Antigravity transcript.jsonl
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import readline from 'node:readline';
@@ -35,8 +35,35 @@ function estTokens(chars) {
   return Math.round(Math.max(0, Number(chars) || 0) / 3);
 }
 
+function readSessionTitle(fp) {
+  let fd = -1;
+  try {
+    fd = openSync(fp, 'r');
+    const buf = Buffer.allocUnsafe(16384);
+    const bytesRead = readSync(fd, buf, 0, buf.length, 0);
+    if (bytesRead <= 0) return '';
+    const head = buf.subarray(0, bytesRead).toString('utf8');
+    const lines = head.split(/\r?\n/);
+    for (const ln of lines) {
+      if (!ln || !ln.includes('"USER_INPUT"')) continue;
+      let row;
+      try { row = JSON.parse(ln); } catch { continue; }
+      let txt = typeof row.content === 'string' ? row.content : '';
+      const m = txt.match(/<USER_REQUEST>\s*([\s\S]*?)\s*(?:<\/USER_REQUEST>|$)/);
+      if (m) txt = m[1];
+      txt = txt.replace(/\s+/g, ' ').replace(/@\[[^\]]+\]/g, '').trim();
+      if (!txt) continue;
+      return txt.length > 36 ? txt.slice(0, 36) + '…' : txt;
+    }
+  } catch {}
+  finally {
+    if (fd !== -1) try { closeSync(fd); } catch {}
+  }
+  return '';
+}
+
 /**
- * List recent Antigravity sessions using statSync only (never scans transcript bodies).
+ * List recent Antigravity sessions using statSync + first 16KB title sniff (never scans full bodies).
  */
 export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = {}) {
   if (!brainDir || !existsSync(brainDir)) return [];
@@ -48,13 +75,14 @@ export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = 
   }
   const sessions = [];
   for (const ent of entries) {
-    if (!ent.isDirectory() || !/^[a-zA-Z0-9._-]+$/.test(ent.name)) continue;
+    if (!ent.isDirectory() || ent.name === '.' || ent.name === '..' || !/^[a-zA-Z0-9._-]+$/.test(ent.name)) continue;
     const fp = join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
     try {
       const st = statSync(fp);
       if (!st.isFile() || st.size === 0) continue;
       sessions.push({
         id: ent.name,
+        title: readSessionTitle(fp),
         size: st.size,
         mtimeMs: Math.round(st.mtimeMs),
       });
@@ -66,7 +94,7 @@ export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = 
 
 export function resolveSessionTranscriptPath(sessionId, brainDir = DEFAULT_BRAIN_DIR) {
   const id = String(sessionId || '').trim();
-  if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) return '';
+  if (!id || id === '.' || id === '..' || !/^[a-zA-Z0-9._-]+$/.test(id)) return '';
   const fp = join(brainDir, id, '.system_generated', 'logs', 'transcript.jsonl');
   return existsSync(fp) ? fp : '';
 }
@@ -104,8 +132,8 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
   const cacheDrops = [];
 
   let lines = 0;
-  let hookChars = 0;
-  let dialogChars = 0;
+  let hookBytes = 0;
+  let dialogBytes = 0;
   let oversizedBytes = 0;
   let truncatedToolCalls = 0;
   let prevHitRate = null;
@@ -125,26 +153,28 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
     const contentBytes = Buffer.byteLength(content, 'utf8');
     const isTruncated = Array.isArray(row.truncated_fields) && row.truncated_fields.length > 0;
 
-    // 1. Hook / system message attribution (split per <SYSTEM_MESSAGE> block)
+    // 1. Hook / system message attribution (split per <SYSTEM_MESSAGE> block, counted in UTF-8 bytes)
     if (type === 'SYSTEM_MESSAGE' || content.includes('<SYSTEM_MESSAGE>')) {
       const blocks = splitSystemBlocks(content);
       for (const blk of blocks) {
+        const blkBytes = Buffer.byteLength(blk, 'utf8');
         const src = classifyHookSource(blk);
-        const cur = hookMap.get(src) || { source: src, count: 0, chars: 0 };
+        const cur = hookMap.get(src) || { source: src, count: 0, chars: 0, bytes: 0 };
         cur.count++;
         cur.chars += blk.length;
+        cur.bytes += blkBytes;
         hookMap.set(src, cur);
-        hookChars += blk.length;
+        hookBytes += blkBytes;
       }
     } else if (type === 'GENERIC' || type === 'TOOL_RESPONSE' || type === 'COMMAND_STATUS') {
       if (contentBytes > OVERSIZED_BYTES) {
         oversizedBytes += contentBytes;
         oversized.push({ step: row.step_index ?? lines, type, bytes: contentBytes });
       } else {
-        dialogChars += content.length;
+        dialogBytes += contentBytes;
       }
     } else {
-      dialogChars += content.length;
+      dialogBytes += contentBytes;
     }
 
     // 2. Duplicate file read detection (lower-bound on non-truncated tool_calls)
@@ -184,26 +214,25 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
 
   const hookSources = [...hookMap.values()]
     .map(x => ({ ...x, estTokens: estTokens(x.chars) }))
-    .sort((a, b) => b.chars - a.chars);
+    .sort((a, b) => b.bytes - a.bytes);
 
   const dupFiles = [...fileReads.values()]
     .filter(x => x.count >= 2)
     .sort((a, b) => b.count - a.count);
   const extraReads = dupFiles.reduce((s, x) => s + (x.count - 1), 0);
-  const dupEstChars = extraReads * 2400; // heuristic avg per re-read
+  const dupEstBytes = extraReads * 3600; // heuristic avg UTF-8 bytes per re-read
 
   oversized.sort((a, b) => b.bytes - a.bytes);
-  const oversizedChars = oversizedBytes;
 
-  const totalChars = Math.max(1, hookChars + dialogChars + dupEstChars + oversizedChars);
+  const totalBytes = Math.max(1, hookBytes + dialogBytes + dupEstBytes + oversizedBytes);
   const breakdown = {
-    hookPct: Math.round((hookChars / totalChars) * 1000) / 10,
-    dupReadPct: Math.round((dupEstChars / totalChars) * 1000) / 10,
-    oversizedPct: Math.round((oversizedChars / totalChars) * 1000) / 10,
-    dialogPct: Math.max(0, Math.round((dialogChars / totalChars) * 1000) / 10),
-    hookChars,
-    dialogChars,
-    dupEstChars,
+    hookPct: Math.round((hookBytes / totalBytes) * 1000) / 10,
+    dupReadPct: Math.round((dupEstBytes / totalBytes) * 1000) / 10,
+    oversizedPct: Math.round((oversizedBytes / totalBytes) * 1000) / 10,
+    dialogPct: Math.max(0, Math.round((dialogBytes / totalBytes) * 1000) / 10),
+    hookBytes,
+    dialogBytes,
+    dupEstBytes,
     oversizedBytes,
   };
 

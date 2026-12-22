@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { getProviderHealthTracker, classifyErrorKind } from './provider-health.mjs';
+import { computeDynamicRouteScore, computePricingUsdPer1M } from './roi-engine.mjs';
 
 // 缓存路径支持环境变量隔离（测试与多实例不污染真实用户目录）
 export function resolveProbeCacheFile() {
@@ -360,7 +361,39 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
     }
     const profileReady = profileList.filter(c => rankOf(c) < 2);
     const profileQuarantined = profileList.filter(c => rankOf(c) === 2);
-    const tail = tailList.slice().sort((a, b) => rankOf(a) - rankOf(b));
+    // 轻量动态路由分：在同一健康分层内按 真实成功率(贝叶斯平滑) + 单价(USD 统一) + 延迟 排序
+    const runStats = new Map();
+    const provPricing = new Map();
+    try {
+      const pubCfg = typeof orchStore.getPublicConfig === 'function' ? orchStore.getPublicConfig() : {};
+      for (const p of (pubCfg?.providers || [])) {
+        if (p?.id && p?.pricing) provPricing.set(p.id, computePricingUsdPer1M(p.pricing));
+      }
+      const recent = typeof orchStore.listRuns === 'function' ? (orchStore.listRuns(120, { includeArchived: false }) || []) : [];
+      for (const r of recent) {
+        if (!r) continue;
+        const rk = cacheKey(r.providerId || r.provider || '', r.model || '');
+        const s = runStats.get(rk) || { calls: 0, okCalls: 0, latSum: 0 };
+        s.calls++;
+        if (r.ok === true || r.status === 'completed' || r.status === 'success') s.okCalls++;
+        s.latSum += Math.max(0, Number(r.durationMs || r.latencyMs || 0));
+        runStats.set(rk, s);
+      }
+    } catch {}
+    const scoreOf = (c) => {
+      const s = runStats.get(cacheKey(c.providerId, c.model || ''));
+      const st = statusMap.get(c.providerId);
+      return computeDynamicRouteScore({
+        calls: s?.calls || 0,
+        okCalls: s?.okCalls || 0,
+        avgLatencyMs: s && s.calls > 0 ? s.latSum / s.calls : 3500,
+        costUsdPer1M: provPricing.has(c.providerId) ? provPricing.get(c.providerId) : null,
+        model: c.model || '',
+        healthState: st?.state || 'healthy',
+        profile,
+      });
+    };
+    const tail = tailList.slice().sort((a, b) => (rankOf(a) - rankOf(b)) || (scoreOf(b) - scoreOf(a)));
     if (tail.length > 1) {
       const firstHealthy = tail.findIndex(c => rankOf(c) === 0);
       const firstDegraded = tail.findIndex(c => rankOf(c) === 1);

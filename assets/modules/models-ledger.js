@@ -3098,7 +3098,10 @@ try {
       const r = await API.j('/api/orch/xray/sessions?limit=12');
       const list = Array.isArray(r?.sessions) ? r.sessions : [];
       if (!list.length) { sel.innerHTML = '<option value="">未找到本地会话日志</option>'; return; }
-      sel.innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(s.id.slice(0, 8))} · ${fmtBytes(s.size)} · ${new Date(s.mtimeMs).toLocaleString()}</option>`).join('');
+      sel.innerHTML = list.map(s => {
+        const label = s.title ? `${s.title} (${s.id.slice(0, 6)})` : s.id.slice(0, 8);
+        return `<option value="${esc(s.id)}" title="${esc(s.id)}">${esc(label)} · ${fmtBytes(s.size)} · ${new Date(s.mtimeMs).toLocaleString()}</option>`;
+      }).join('');
       loadedSessions = true;
     } catch (e) {
       sel.innerHTML = `<option value="">加载失败：${esc(e?.message || e)}</option>`;
@@ -3130,7 +3133,7 @@ try {
       const hooks = (d.hookSources || []).length
         ? `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:10px">
             <thead><tr style="border-bottom:1px solid var(--border);color:var(--dim);text-align:left"><th style="padding:4px 6px">注入来源</th><th style="padding:4px 6px">次数</th><th style="padding:4px 6px">体积</th><th style="padding:4px 6px">估算 Token</th></tr></thead>
-            <tbody>${d.hookSources.map(h => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;font-family:var(--mono)">${esc(h.source)}</td><td style="padding:4px 6px">${h.count}</td><td style="padding:4px 6px">${fmtBytes(h.chars)}</td><td style="padding:4px 6px">${Number(h.estTokens || 0).toLocaleString()}</td></tr>`).join('')}</tbody>
+            <tbody>${d.hookSources.map(h => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;font-family:var(--mono)">${esc(h.source)}</td><td style="padding:4px 6px">${h.count}</td><td style="padding:4px 6px">${fmtBytes(h.bytes ?? h.chars)}</td><td style="padding:4px 6px">${Number(h.estTokens || 0).toLocaleString()}</td></tr>`).join('')}</tbody>
           </table>`
         : '<div class="dim" style="margin-bottom:8px">未检测到钩子系统注入。</div>';
       const tips = (d.suggestions || []).map(t => `<div style="padding:6px 10px;border-left:3px solid var(--indigo,#818cf8);background:var(--input-bg);border-radius:4px;margin-top:6px">${esc(t)}</div>`).join('');

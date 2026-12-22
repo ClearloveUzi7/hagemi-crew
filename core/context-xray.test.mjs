@@ -55,6 +55,7 @@ test('listXraySessions and analyzeSessionXray cache by mtimeMs + size and block 
     fs.mkdirSync(logDir, { recursive: true });
     fs.writeFileSync(
       path.join(logDir, 'transcript.jsonl'),
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>\n修复登录页面样式\n</USER_REQUEST>' }) + '\n' +
       JSON.stringify({ step_index: 1, type: 'SYSTEM_MESSAGE', content: '<SYSTEM_MESSAGE>agy-fast rules</SYSTEM_MESSAGE>' }) + '\n',
       'utf8'
     );
@@ -62,12 +63,16 @@ test('listXraySessions and analyzeSessionXray cache by mtimeMs + size and block 
     const sessions = listXraySessions({ brainDir: dir, limit: 5 });
     assert.equal(sessions.length, 1);
     assert.equal(sessions[0].id, 'sess-abc');
+    assert.equal(sessions[0].title, '修复登录页面样式');
 
-    const bad = await analyzeSessionXray('../escape', { brainDir: dir, cacheFile });
-    assert.equal(bad, null);
+    assert.equal(await analyzeSessionXray('../escape', { brainDir: dir, cacheFile }), null);
+    assert.equal(await analyzeSessionXray('.', { brainDir: dir, cacheFile }), null);
+    assert.equal(await analyzeSessionXray('..', { brainDir: dir, cacheFile }), null);
 
     const first = await analyzeSessionXray('sess-abc', { brainDir: dir, cacheFile });
     assert.equal(first.cached, false);
+    assert.ok(first.breakdown.hookBytes > 0);
+    assert.ok(first.hookSources[0].bytes > 0);
     const second = await analyzeSessionXray('sess-abc', { brainDir: dir, cacheFile });
     assert.equal(second.cached, true);
     assert.equal(second.hookSources[0].source, 'agy-fast');

@@ -13,6 +13,51 @@ const QUADRANT_META = {
   avoid: { zh: '贵慢待换区', en: 'Replace / Demote', color: '#ef4444' }
 };
 
+const USD_PER_CNY = 1 / 7.2;
+
+/** 将 provider.pricing 统一折算为 USD / 1M tokens 的等效综合单价（3:1 输入/输出权重，含缓存价） */
+export function computePricingUsdPer1M(pricing) {
+  if (!pricing || typeof pricing !== 'object') return null;
+  const inRaw = Number(pricing.inputPer1M ?? pricing.input ?? NaN);
+  const outRaw = Number(pricing.outputPer1M ?? pricing.output ?? NaN);
+  if (!Number.isFinite(inRaw) && !Number.isFinite(outRaw)) return null;
+  const cur = String(pricing.currency || 'CNY').trim().toUpperCase();
+  const fx = cur === 'USD' ? 1 : (cur === 'CNY' || cur === 'RMB' ? USD_PER_CNY : 1);
+  const inP = (Number.isFinite(inRaw) ? Math.max(0, inRaw) : 0) * fx;
+  const outP = (Number.isFinite(outRaw) ? Math.max(0, outRaw) : 0) * fx;
+  const cachedRaw = pricing.cachedInputPer1M ?? pricing.cached;
+  const hasCached = cachedRaw !== undefined && cachedRaw !== null && cachedRaw !== '' && Number.isFinite(Number(cachedRaw));
+  const effIn = hasCached ? (inP * 0.5 + Math.max(0, Number(cachedRaw)) * fx * 0.5) : inP;
+  return Math.round((effIn * 0.75 + outP * 0.25) * 10000) / 10000;
+}
+
+/** 按任务画像计算动态路由分：支持小样本贝叶斯平滑，避免单次冷启动失败被永久打冷宫 */
+export function computeDynamicRouteScore({
+  okCalls = 0,
+  calls = 0,
+  avgLatencyMs = 3500,
+  costUsdPer1M = null,
+  model = '',
+  healthState = 'healthy',
+  profile = 'auto',
+} = {}) {
+  const n = Math.max(0, Number(calls) || 0);
+  const ok = Math.max(0, Math.min(n, Number(okCalls) || 0));
+  const priorRate = 0.85;
+  const priorWeight = 5;
+  const smoothedOk = (ok + priorRate * priorWeight) / (n + priorWeight);
+  const healthScore = healthState === 'quarantined' ? 0.05 : (healthState === 'degraded' ? 0.55 : 1.0);
+  const normLat = clamp((Number(avgLatencyMs) || 3500) / 15000, 0, 1);
+  const estIdx = costUsdPer1M != null ? clamp(costUsdPer1M * 2, 0.1, 10) : estimateModelCostIndex(model);
+  const normCost = clamp(estIdx / 10, 0, 1);
+  const isLight = /readonly|scan|bulk|translate|fast|cheap/i.test(String(profile || ''));
+  const wOk = isLight ? 0.45 : 0.65;
+  const wHealth = isLight ? 0.3 : 0.45;
+  const wLat = isLight ? 0.25 : 0.12;
+  const wCost = isLight ? 0.35 : 0.12;
+  return Math.round((wOk * smoothedOk + wHealth * healthScore - wLat * normLat - wCost * normCost) * 10000) / 10000;
+}
+
 /** 按模型名启发式估算相对单位成本指数（1 = 极便宜轻量，10 = 旗舰高价） */
 export function estimateModelCostIndex(modelName = '') {
   const m = String(modelName || '').toLowerCase();
@@ -126,8 +171,11 @@ export function buildRoiSummary({ orchStore, evalStore } = {}) {
     const rawQuality = evalAvg * 0.65 + successRate * 0.35 - (circuitOpen ? 25 : 0);
     const qualityScore = Math.round(clamp(rawQuality, 5, 100));
 
-    // 成本+延迟综合负担指数（0..100，越低越省越快）
-    const costIdx = estimateModelCostIndex(st.model);
+    // 成本+延迟综合负担指数（0..100，优先使用 provider.pricing 实测单价，统一折算 USD/1M）
+    const provObj = providers.find((p) => p.id === st.providerId);
+    const pricingUsd = computePricingUsdPer1M(provObj?.pricing);
+    const costSource = pricingUsd != null ? 'pricing' : 'estimated';
+    const costIdx = pricingUsd != null ? Math.round(clamp(pricingUsd * 2.2, 0.5, 10) * 10) / 10 : estimateModelCostIndex(st.model);
     const latencyPenalty = clamp((avgLatencyMs / 15000) * 50, 2, 50);
     const burdenScore = Math.round(clamp(costIdx * 5 + latencyPenalty, 5, 100));
 
@@ -156,6 +204,8 @@ export function buildRoiSummary({ orchStore, evalStore } = {}) {
       evalSamples: st.evalSamples,
       evalAvg,
       costIndex: costIdx,
+      costSource,
+      pricingUsdPer1M: pricingUsd,
       burdenScore,
       qualityScore,
       roiScore,
