@@ -2,6 +2,15 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, lstatSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
+import {
+  EXTERNAL_CATALOG_SOURCES,
+  safeRelativeSkillPath,
+  extractRawSkillPath,
+  parseGoogleSkillsIndex,
+  parseAasSkillsIndex,
+  matchCatalogSkills,
+  buildCatalogSkillRawUrls,
+} from '../skills-sources.mjs';
 
 export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) {
   // ── Skill 真实简介磁盘缓存（id -> { d:描述, ts:写入时间 }）─────────────────────────
@@ -131,7 +140,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     for (let i = 0; i < todo.length; i += BATCH) {
       const chunk = todo.slice(i, i + BATCH);
       const lines = chunk.map(it => `${it.id}: ${it.text}`).join('\n');
-      const prompt = `You are a professional technical translator. Translate each line's FULL English description after the first colon into natural, complete Simplified Chinese without truncating. Keep the exact "id: " prefix on each line unchanged. Output only the translated lines, one per line, nothing else.\n\n${lines}`;
+      const prompt = `You are a professional technical translator. Translate each line's FULL source-language description (English, Spanish, or other non-Chinese languages) after the first colon into natural, complete Simplified Chinese without truncating. Keep the exact "id: " prefix on each line unchanged. Output only the translated lines, one per line, nothing else.\n\n${lines}`;
       try {
         const genRes = await router.callTool('so_worker_generate', { prompt, provider: activeProv, maxTokens: 3400, temperature: 0.2 });
         const rawTxt = genRes?.result?.content?.[0]?.text || '';
@@ -457,6 +466,24 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
   }
 
   // 完整 SKILL.md 本地缓存（拉取成功后落盘，离线/限流时兜底）
+  function lookupCatalogSkillPath(repo, slug) {
+    const key = String(slug || '').trim().toLowerCase();
+    if (!repo || !key) return '';
+    const srcCfg = Object.values(EXTERNAL_CATALOG_SOURCES).find(s => s.repo === repo);
+    if (!srcCfg) return '';
+    for (const cf of [join(DESC_CACHE_DIR, srcCfg.cacheFile), ...(srcCfg.id === 'antigravity' ? [join(spaDir, 'ag-skills-cache.json')] : [])]) {
+      if (!existsSync(cf)) continue;
+      try {
+        const c = JSON.parse(readFileSync(cf, 'utf8'));
+        const list = Array.isArray(c?.items) ? c.items : (Array.isArray(c?.skills) ? c.skills : []);
+        const hit = list.find(x => String(x?.slug || x?.id || x?.name || '').trim().toLowerCase() === key);
+        if (hit) {
+          return safeRelativeSkillPath(hit.skillPath || hit.path || '') || extractRawSkillPath(hit.entrypoint, repo);
+        }
+      } catch {}
+    }
+    return '';
+  }
   const SKILL_MD_CACHE_DIR = join(DESC_CACHE_DIR, 'skill-md-cache');
   function skillMdCachePath(slug) { return join(SKILL_MD_CACHE_DIR, `${sanitizeSkillSlug(slug)}.md`); }
   function readCachedSkillMd(slug) {
@@ -581,66 +608,76 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           return 'B';
         };
 
-        // 三源分桶收集，稍后按固定优先级合并去重：antigravity（AGY 专属） > skills.sh（GitHub/Star/安装量） > SkillForge（中文简介/评分/领域）
-        const resultSets = { antigravity: [], skillsSh: [], skillforge: [] };
+        // 五源分桶收集，稍后按固定优先级合并去重：antigravity > google > awesome > skills.sh > SkillForge
+        const resultSets = { antigravity: [], google: [], awesome: [], skillsSh: [], skillforge: [] };
         let lastErr = null;
+        const loadExternalCatalog = async (srcCfg, parseFn, legacyCacheFile = '') => {
+          const cacheFile = join(DESC_CACHE_DIR, srcCfg.cacheFile);
+          for (const cf of [cacheFile, ...(legacyCacheFile ? [legacyCacheFile] : [])]) {
+            if (!existsSync(cf)) continue;
+            try {
+              const c = JSON.parse(readFileSync(cf, 'utf8'));
+              if (c && Array.isArray(c.items) && (Date.now() - (c.ts || 0)) < srcCfg.ttlMs) return c.items;
+              if (c && Array.isArray(c.skills) && (Date.now() - (c.ts || 0)) < srcCfg.ttlMs) return parseFn ? parseFn(c) : c.skills;
+            } catch {}
+          }
+          for (const cu of srcCfg.urls) {
+            try {
+              const cr = await fetch(cu, { headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/2.4' } });
+              if (!cr.ok) continue;
+              const cj = await cr.json();
+              const parsed = parseFn ? parseFn(cj) : (Array.isArray(cj?.skills) ? cj.skills : []);
+              if (Array.isArray(parsed) && parsed.length) {
+                try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), items: parsed })); } catch {}
+                return parsed;
+              }
+            } catch {}
+          }
+          return [];
+        };
+        const agParse = (cj) => {
+          const arr = Array.isArray(cj?.skills) ? cj.skills : (Array.isArray(cj) ? cj : []);
+          const out = [];
+          for (const s of arr) {
+            const slug = s?.id || s?.name;
+            if (!slug) continue;
+            const rel = safeRelativeSkillPath(s.path || `skills/${slug}/SKILL.md`) || `skills/${slug}/SKILL.md`;
+            out.push({
+              id: slug,
+              name: s.name || slug,
+              slug,
+              source: 'rmyndharis/antigravity-skills',
+              description: s.description || '',
+              installs: null,
+              tier: 'A',
+              eco: 'skills',
+              category: s.category || 'general',
+              tags: Array.isArray(s.tags) ? s.tags.slice(0, 8) : [],
+              skillPath: rel,
+              url: `https://github.com/rmyndharis/antigravity-skills/tree/main/${rel.replace(/\/SKILL\.md$/i, '')}`,
+            });
+          }
+          return out;
+        };
+        const qTokens = isDefaultHot ? [] : (domainBrowse
+          ? domainTokens.filter(t => t.length >= 3)
+          : effectiveQ.toLowerCase().split(/[\s-]+/).filter(Boolean));
         const agSkillsPromise = (eco === 'skills') ? (async () => {
           try {
-            const cacheFile = join(spaDir, 'ag-skills-cache.json');
-            let catalog = null;
-            if (existsSync(cacheFile)) {
-              try {
-                const c = JSON.parse(readFileSync(cacheFile, 'utf8'));
-                if (c && Array.isArray(c.skills) && (Date.now() - (c.ts || 0)) < 6 * 3600 * 1000) catalog = c.skills;
-              } catch {}
-            }
-            if (!catalog) {
-              for (const cu of [
-                'https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/catalog.json',
-                'https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/catalog.json'
-              ]) {
-                try {
-                  const cr = await fetch(cu, { headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/1.9' } });
-                  if (cr.ok) {
-                    const cj = await cr.json();
-                    if (cj && Array.isArray(cj.skills)) {
-                      catalog = cj.skills;
-                      try { writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), skills: catalog })); } catch {}
-                      break;
-                    }
-                  }
-                } catch {}
-              }
-            }
-            if (Array.isArray(catalog)) {
-              const qTokens = isDefaultHot ? [] : (domainBrowse
-                ? domainTokens.filter(t => t.length >= 3)
-                : effectiveQ.toLowerCase().split(/[\s-]+/).filter(Boolean));
-              const matched = isDefaultHot
-                ? catalog.slice(0, 60)
-                : catalog.filter(s => {
-                    const hay = `${s.name || ''} ${s.description || ''} ${s.category || ''} ${(s.tags || []).join(' ')}`.toLowerCase();
-                    return qTokens.every(t => hay.includes(t)) || qTokens.some(t => hay.includes(t));
-                  }).slice(0, 60);
-              for (const s of matched) {
-                const slug = s.id || s.name;
-                if (!slug) continue;
-                resultSets.antigravity.push({
-                  id: slug,
-                  name: s.name || slug,
-                  slug,
-                  source: 'rmyndharis/antigravity-skills',
-                  description: s.description || '',
-                  installs: null,
-                  stars: 2318,
-                  tier: 'A',
-                  eco: 'skills',
-                  category: s.category || 'general',
-                  skillPath: s.path || `skills/${slug}/SKILL.md`,
-                  url: `https://github.com/rmyndharis/antigravity-skills/tree/main/${(s.path || `skills/${slug}/SKILL.md`).replace(/\/SKILL\.md$/i, '')}`,
-                });
-              }
-            }
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.antigravity, agParse, join(spaDir, 'ag-skills-cache.json'));
+            resultSets.antigravity.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const googleSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.google, parseGoogleSkillsIndex);
+            resultSets.google.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const awesomeSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.awesome, parseAasSkillsIndex);
+            resultSets.awesome.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
           } catch {}
         })() : Promise.resolve();
 
@@ -727,12 +764,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           }
         })();
 
-        await Promise.allSettled([agSkillsPromise, skillsShPromise, skillforgePromise]);
+        await Promise.allSettled([agSkillsPromise, googleSkillsPromise, awesomeSkillsPromise, skillsShPromise, skillforgePromise]);
 
-        // 按固定优先级确定性地三源合并去重：antigravity > skills.sh > SkillForge，并补齐缺失元数据
+        // 按固定优先级确定性地五源合并去重：antigravity > google > awesome > skills.sh > SkillForge，并补齐缺失元数据
         const merged = new Map();
         const mergeOrder = [
           ['antigravity', resultSets.antigravity],
+          ['google', resultSets.google],
+          ['awesome', resultSets.awesome],
           ['skills.sh', resultSets.skillsSh],
           ['skillforge', resultSets.skillforge],
         ];
@@ -743,8 +782,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             const existing = merged.get(key);
             if (!existing) {
               const item = { ...rec, slug: rec.slug || key, sources: [srcKey] };
-              if (srcKey === 'antigravity') item.tier = 'A';
+              if (srcKey === 'antigravity' || srcKey === 'google') item.tier = 'A';
               else if (srcKey === 'skills.sh') item.tier = computeTier(item.source, item.installs);
+              else if (srcKey === 'awesome') item.tier = 'B';
               else item.tier = computeTier(item.author || item.source, item.installs, item.rating, item.ratingCount);
               merged.set(key, item);
             } else {
@@ -757,6 +797,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               if (!existing.domain && rec.domain) existing.domain = rec.domain;
               if (!existing.author && rec.author) existing.author = rec.author;
               if (!existing.sfId && rec.sfId) existing.sfId = rec.sfId;
+              if (!existing.skillPath && rec.skillPath) existing.skillPath = rec.skillPath;
+              if (!existing.entrypoint && rec.entrypoint) existing.entrypoint = rec.entrypoint;
+              if (!existing.risk && rec.risk) existing.risk = rec.risk;
               if (rec.rating != null && (existing.rating == null || rec.rating > existing.rating)) {
                 existing.rating = rec.rating;
                 existing.ratingCount = Math.max(Number(existing.ratingCount) || 0, Number(rec.ratingCount) || 0);
@@ -764,7 +807,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               if (!existing.url && rec.url) existing.url = rec.url;
               if (!existing.githubUrl && rec.githubUrl) existing.githubUrl = rec.githubUrl;
               if (!existing.githubUrl && /^[\w.-]+\/[\w.-]+$/.test(existing.source || '')) existing.githubUrl = `https://github.com/${existing.source}`;
-              if (srcKey !== 'antigravity' && existing.tier !== 'S') {
+              if (srcKey !== 'antigravity' && srcKey !== 'google' && existing.tier !== 'S') {
                 const upgraded = computeTier(existing.author || existing.source, existing.installs, existing.rating, existing.ratingCount);
                 if (upgraded === 'S' || (upgraded === 'A' && existing.tier === 'B')) existing.tier = upgraded;
               }
@@ -813,6 +856,8 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             count: skills.length,
             sourceCounts: {
               antigravity: new Set(resultSets.antigravity.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              google: new Set(resultSets.google.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              awesome: new Set(resultSets.awesome.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               skillsSh: new Set(resultSets.skillsSh.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               skillforge: new Set(resultSets.skillforge.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
             },
@@ -1029,6 +1074,11 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const sfCandidateId = sfId || slug;
         const candidates = [];
         if (rawSource !== 'local') {
+          const explicitRel = safeRelativeSkillPath(body?.skillPath || '') || (repoPart ? extractRawSkillPath(body?.entrypoint, repoPart) : '');
+          const catalogRel = explicitRel || (repoPart ? lookupCatalogSkillPath(repoPart, slug) : '');
+          if (repoPart && catalogRel) {
+            candidates.push(...buildCatalogSkillRawUrls(repoPart, catalogRel));
+          }
           if (isSkillForge || sfId) {
             candidates.push(`${SKILLFORGE_BASE}/api/skill/${encodeURIComponent(sfCandidateId)}/markdown`);
           }
@@ -1390,6 +1440,11 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const repoPart = /^[\w.-]+\/[\w.-]+$/.test(normRepo) ? normRepo : '';
         const candidates = [];
         if (repoPart) {
+          const explicitRel = safeRelativeSkillPath(sp.get('skillPath') || '') || extractRawSkillPath(sp.get('entrypoint') || '', repoPart);
+          const catalogRel = explicitRel || lookupCatalogSkillPath(repoPart, slug);
+          if (catalogRel) {
+            candidates.push(...buildCatalogSkillRawUrls(repoPart, catalogRel));
+          }
           candidates.push(
             `https://raw.githubusercontent.com/${repoPart}/main/skills/${slug}/SKILL.md`,
             `https://raw.githubusercontent.com/${repoPart}/main/${slug}/SKILL.md`,

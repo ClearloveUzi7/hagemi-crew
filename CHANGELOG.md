@@ -4,6 +4,20 @@
 
 ---
 
+## v2.4.5 — Skills 市场升级五源聚合、多语言译中与通俗文档更新 (2026-12-22)
+
+### ✨ Skills 市场升级为五源聚合
+- **新增 `google/skills`**（Apache 2.0）：官方 Google 产品与技术技能库（直读 `index.json`，自动识别 `skills/<group>/<name>/SKILL.md` 嵌套路径，6 小时本地缓存 + jsDelivr/GitHub Raw 双源回退，直出 A 级与「Google 官方」徽章）。
+- **新增 `sickn33/agentic-awesome-skills`**（MIT）：3,899+ 社区技能集合（直读 `skills_index.json`，6 小时本地缓存 + 双源回退，按检索词相关性排序、保留风险标签 `risk` 与「Awesome」徽章）。
+- **原有源同步升级**：`rmyndharis/antigravity-skills` 缓存迁移至用户数据目录 `DESC_CACHE_DIR`（不污染插件安装目录，仍兼容旧缓存），移除写死的 `stars: 2318` 改由 `repo-stars.json` 真实刷新；`POST /api/skills/install` 与 `GET /api/skills/readme` 支持自动回查新源嵌套 `SKILL.md` 路径。
+- **多语言按需自动译中**：`translateItems()` 提示词放宽至任意非中文源语言（含西班牙语等），继续按「`id + 原文`」哈希缓存——上游描述变动自动重翻，未配置外接渠道时不消耗宿主额度。
+- **单测与门禁**：新增 `core/skills-sources.mjs` 与 `core/skills-sources.test.mjs`（6/6 通过），已登记至 `package.json` 与 `scripts/verify-all.mjs`。
+
+### 📖 文档同步
+- 包含 `6f9f2df` 的 `README.md` / `README.zh-CN.md` / `index.html` 通俗化改写与新手 3 步上手指南，随本次发行包一并推送给 AGY Market 用户。
+
+---
+
 ## v2.4.4 — 子代理派单策略、模型对比时间范围统一与实况看板重设计 (2026-12-22)
 
 ### ✨ 新功能与交互升级

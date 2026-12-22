@@ -15,13 +15,17 @@ function updateSkillSourceSummary(r) {
   const sc = r && r.sourceCounts;
   const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
   if (sc) {
-    el.textContent = (isEn ? 'Sources: Antigravity Catalog ' : '三源聚合：Antigravity Catalog ')
-      + (sc.antigravity || 0) + ' · skills.sh ' + (sc.skillsSh || 0) + ' · SkillForge ' + (sc.skillforge || 0)
+    el.textContent = (isEn ? '5 Sources: Antigravity ' : '五源聚合：Antigravity ')
+      + (sc.antigravity || 0)
+      + ' · Google ' + (sc.google || 0)
+      + ' · Awesome ' + (sc.awesome || 0)
+      + ' · skills.sh ' + (sc.skillsSh || 0)
+      + ' · SkillForge ' + (sc.skillforge || 0)
       + (isEn ? ' (merged & deduped)' : '（已去重合并）');
   } else {
     el.textContent = isEn
-      ? 'Sources: Antigravity Catalog · skills.sh · SkillForge (skills.yangsir.net)'
-      : '三源聚合：Antigravity Catalog · skills.sh · SkillForge (skills.yangsir.net)';
+      ? '5 Sources: Antigravity Catalog · Google Official · Awesome Skills · skills.sh · SkillForge'
+      : '五源聚合：Antigravity Catalog · Google 官方 · Awesome Skills · skills.sh · SkillForge';
   }
 }
 async function loadSkillDomains() {
@@ -814,6 +818,8 @@ function renderSkillCards() {
     const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
     const srcs = Array.isArray(s.sources) ? s.sources : [];
     const hasAg = srcs.includes('antigravity') || s.source === 'rmyndharis/antigravity-skills';
+    const hasGoogle = srcs.includes('google') || s.source === 'google/skills';
+    const hasAwesome = srcs.includes('awesome') || s.source === 'sickn33/agentic-awesome-skills';
     const hasSh = srcs.includes('skills.sh');
     const hasSf = srcs.includes('skillforge') || s.source === 'skillforge' || !!s.sfId;
     const repoUrl = skillRepoUrl(s);
@@ -831,8 +837,11 @@ function renderSkillCards() {
         <div class="skill-card-meta">
           <span class="tag ${trCls}" title="${trTitle}">${trLabel}</span>
           ${hasAg ? '<span class="tag violet" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+          ${hasGoogle ? '<span class="tag ok" title="Google 官方技能库 (google/skills)">Google 官方</span>' : ''}
+          ${hasAwesome ? '<span class="tag warn" title="Agentic Awesome Skills 社区技能集">Awesome</span>' : ''}
           ${hasSh ? '<span class="tag ice" title="来自 skills.sh">skills.sh</span>' : ''}
           ${hasSf ? '<span class="tag ok" title="来自 SkillForge (skills.yangsir.net)">SkillForge</span>' : ''}
+          ${s.risk && s.risk !== 'safe' ? `<span class="tag" title="社区标记风险级别">${esc(s.risk)}</span>` : ''}
           ${s.domain ? `<span class="tag" title="SkillForge 领域">${esc(s.domain)}</span>` : ''}
           ${s.rating != null ? `<span class="tag warn" title="SkillForge 评分 (${Number(s.ratingCount) || 0} 人)">★ ${Number(s.rating).toFixed(1)}${Number(s.ratingCount) ? ` (${Number(s.ratingCount)})` : ''}</span>` : ''}
         </div>

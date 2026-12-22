@@ -70,6 +70,7 @@ const steps = [
       "core/skill-pool-routes.test.mjs",
       "core/host-quota.test.mjs",
       "core/model-compare.test.mjs",
+"core/skills-sources.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",
