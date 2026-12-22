@@ -340,7 +340,7 @@
   }
   window.refreshContextHud = refreshContextHud;
   refreshContextHud();
-  setInterval(refreshContextHud, 15000);
+  setInterval(() => { if (!document.hidden) refreshContextHud(); }, 15000);
 
   /* ---------- 2) 派单自动装配哈基米与 Skill 约束 ---------- */
   const amt = q('#orch-auto-match-toggle');
@@ -629,7 +629,7 @@
   loadRules();
   loadAutocontinue();
   refreshModelsHub();
-  setInterval(refreshHealth, 8000);
+  setInterval(() => { if (!document.hidden) refreshHealth(); }, 8000);
   setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
     const panel = $('#persp-models');

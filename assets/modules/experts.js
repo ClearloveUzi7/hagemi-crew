@@ -302,7 +302,6 @@ async function loadExpertsCatalog(query = '', division = '', initialLimit = 60) 
       const model = $('#expert-ai-model')?.value || '';
       const gen = await API.callTool('so_worker_generate', {
         prompt: `Translate this Chinese role/skill search query into 1-2 English keywords for searching developer/designer agent personas. Output ONLY English words.\nQuery: ${effectiveQ}`,
-        provider: 'local-gateway',
         ...(model ? { model } : {}),
         maxTokens: 24,
       });
@@ -544,7 +543,6 @@ $('#btn-drawer-session-send')?.addEventListener('click', async () => {
     } catch {
       const r2 = await API.callTool('so_worker_generate', {
         prompt: `[哈基米单独沟通 · ${DRAWER_EXPERT.name} (${DRAWER_EXPERT.slug})]\n${fullTask}`,
-        provider: 'local-gateway',
         ...(boundModel ? { model: boundModel } : {}),
       });
       out = extractText(r2.result) || JSON.stringify(r2, null, 2);

@@ -4,6 +4,19 @@
 
 ---
 
+## v2.4.8 — 全仓审计 P0/P1/P2 修复与低内存日志读取 (2026-12-22)
+
+### 🐛 Bug 修复
+- **P0 · 修复「✨ 优化任务指令」死按钮**（`assets/modules/cockpit.js`）：将错误的 `#flow-intent` 改为 `#flow-task`，移除硬编码 `'local-gateway'` 与 `'cn/deepseek-v4.1-flash'`，改为自动回退首个已启用渠道。
+- **P0 · 修复 `/swarm` 编排指令忽略已选专家**（`assets/modules/models-ledger.js`）：将错误的 `#flow-expert-slug` 改为 `#flow-slug`。
+- **P1 · 移除多处硬编码 `'local-gateway'` 默认渠道**（`experts.js`、`cockpit.js`、`models-ledger.js`、`core/routes/orch.mjs`、`core/routes/prompt.mjs`、`core/routes/skills.mjs`）：未指定渠道时自动选用首个已启用渠道。
+- **P1 · `model-compare.mjs` 改为分块流式读取**（`StringDecoder('utf8')` + 256 KB 分块）：避免 54 MB 活跃 `transcript.jsonl` 更新时一次性读入内存阻塞主线程。
+- **P1 · 补齐切后台暂停轮询**（`assets/chatroom.js`、`assets/modules/models-ledger.js`、`assets/modules/system-ops.js`）：补加 `document.hidden` 保护。
+- **P2 · 中文思考过程 UTF-8 安全截断**（`core/routes/orch.mjs`、`vendor/external-orchestrator/lib/store.mjs`）：按 Unicode code point 累计字节截断，避免超 12 KB 时末尾出现乱码。
+- **P2 · 浅色模式进度条底槽**（`assets/modules/models-ledger.js`）：`rgba(255,255,255,0.06)` 改为 `var(--border)`。
+
+---
+
 ## v2.4.7 — 执行监控标题对齐、X 光按项目分栏/缓存曲线、记忆候选与安全阻断 (2026-12-22)
 
 ### ✨ 体验与闭环升级

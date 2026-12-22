@@ -345,6 +345,7 @@
   function startUnreadPoller() {
     if (state.unreadTimer) return;
     state.unreadTimer = setInterval(async () => {
+      if (document.hidden) return;
       if (!state.root || !document.body.contains(state.root)) return;
       try {
         const res = await api('/api/chatrooms');

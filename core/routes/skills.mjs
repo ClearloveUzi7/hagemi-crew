@@ -539,7 +539,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const sfDomain = (sp.get('domain') || sp.get('sfDomain') || '').trim();
         const limit = Math.min(Number(sp.get('limit') || 60), 100);
         const model = (sp.get('model') || '').trim();
-        const provider = (sp.get('provider') || 'local-gateway').trim();
+        const provider = (sp.get('provider') || '').trim();
         const translate = sp.get('translate') === '1';
 
         let effectiveQ = rawQ || cat || sfDomain.replace(/-/g, ' ') || 'agent';
@@ -922,7 +922,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const items = Array.isArray(body?.items) ? body.items.slice(0, 20) : [];
         if (!items.length) { send(200, { ok: true, translations: {} }); return true; }
         const model = (body?.model || '').trim();
-        const provider = (body?.provider || 'local-gateway').trim();
+        const provider = (body?.provider || '').trim();
         const targetLang = String(body?.targetLang || 'zh').trim().toLowerCase();
         const LANG_NAMES = { zh: 'Simplified Chinese', en: 'English', ja: 'Japanese', ko: 'Korean', fr: 'French', de: 'German', es: 'Spanish' };
         const targetLangName = LANG_NAMES[targetLang] || 'Simplified Chinese';
@@ -931,7 +931,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         try {
           const genRes = await router.callTool('so_worker_generate', {
             prompt,
-            provider,
+            ...(provider ? { provider } : {}),
             ...(model ? { model } : {}),
             maxTokens: 3400,
             temperature: 0.2,

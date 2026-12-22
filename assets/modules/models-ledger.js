@@ -927,7 +927,7 @@ async function refreshModelsHub() {
                 <div><b style="font-size:13px">${esc(p.projectName)}</b> <span class="dim" style="font-size:11px;font-family:var(--mono)">${esc(p.projectPath)}</span></div>
                 <span class="tag ok" style="font-size:11px">估算省主脑 ${fmtTok(p.savedMainTokens)} tok (${p.savedSharePct || 0}%)</span>
               </div>
-              <div style="height:5px;background:rgba(255,255,255,0.06);border-radius:999px;overflow:hidden;margin:7px 0"><div style="height:100%;width:${Math.min(100, Math.max(2, p.savedSharePct || 0))}%;background:linear-gradient(90deg,#10b981,#6366f1)"></div></div>
+              <div style="height:5px;background:var(--border);border-radius:999px;overflow:hidden;margin:7px 0"><div style="height:100%;width:${Math.min(100, Math.max(2, p.savedSharePct || 0))}%;background:linear-gradient(90deg,#10b981,#6366f1)"></div></div>
               <div class="dim" style="font-size:11.5px">派单 <b>${p.runs}</b> 次 · 成功率 <b>${p.successRate}%</b> · 外接 <b>${fmtTok(p.totalTokens)}</b> tok · 缓存命中 <b>${p.cacheHitRate}%</b> · 估算 ¥${Number(p.estimatedCostCNY || 0).toFixed(4)} / $${Number(p.estimatedCostUSD || 0).toFixed(4)}</div>
             </div>`).join('')}</div>`
           : '<div class="muted">暂无按项目消费统计</div>';
@@ -1129,6 +1129,7 @@ async function refreshModelsHub() {
         window._ORCH_LIVE_POLL_INIT = true;
         let _ledgerPollN = 0;
         setInterval(() => {
+          if (document.hidden) return;
           const pMod = $('#persp-models');
           if (!pMod || !pMod.classList.contains('active')) return;
           const ae = document.activeElement;
@@ -1415,7 +1416,7 @@ $('#btn-orbit-clear-all')?.addEventListener('click', () => orbitClearAllAction($
 $('#btn-orch-clear-all-mounts')?.addEventListener('click', () => orbitClearAllAction($('#btn-orch-clear-all-mounts')));
 $('#btn-orch-pg-run')?.addEventListener('click', async () => {
   const pgMode = $('#orch-pg-mode')?.value || 'direct';
-  const target = ($('#orch-pg-provider')?.value || 'local-gateway').trim();
+  const target = ($('#orch-pg-provider')?.value || '').trim();
   const model = ($('#orch-pg-model')?.value || '').trim();
   const reasoningEffort = ($('#orch-pg-effort')?.value || '').trim();
   const system = ($('#orch-pg-system')?.value || '').trim();
@@ -1581,7 +1582,7 @@ $('#btn-flow-swarm')?.addEventListener('click', async () => {
   const mod = ($('#flow-model')?.value || '').trim() || 'auto';
   const allowed = ($('#flow-allowed')?.value || '').trim() || '**/*';
   const verify = ($('#flow-verify')?.value || '').trim() || '请运行对应单测或语法检查';
-  const expert = ($('#flow-expert-slug')?.value || '').trim() || 'engineering-senior-developer';
+  const expert = ($('#flow-slug')?.value || '').trim() || 'engineering-senior-developer';
   const tpl = `/swarm 请按以下三段式「编排器 + 外接协作」混编流水线推进任务（主会话仅调度与验收，苦力全走外接渠道）：
 【目标任务】${task}
 【工作目录】${cwd}

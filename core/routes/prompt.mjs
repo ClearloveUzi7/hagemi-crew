@@ -45,7 +45,7 @@ export function createPromptRoutes({ bus, router, spaDir = '', getChatroomBundle
         const templateMode = String(body?.template || 'gemini-agy-agent').trim();
         const feedback = String(body?.feedback || '').trim();
         const targetModel = String(body?.model || '').trim();
-        const provider = String(body?.provider || 'local-gateway').trim();
+        const provider = String(body?.provider || '').trim();
         const enableDspy = body?.enableDspy !== false;
         const enableEval = body?.enableEval !== false;
         const assertions = Array.isArray(body?.assertions) && body.assertions.length
@@ -185,13 +185,13 @@ ${rawPrompt}`;
         const origPrompt = String(body?.originalPrompt || '').trim();
         const optPrompt = String(body?.optimizedPrompt || '').trim();
         const testInput = String(body?.testInput || '').trim();
-        const provider = String(body?.provider || 'local-gateway').trim();
+        const provider = String(body?.provider || '').trim();
         const model = String(body?.model || '').trim();
         if (!testInput || (!origPrompt && !optPrompt)) { send(400, { error: 'testInput and prompt required' }); return true; }
         const runOne = async (sys) => {
           if (!sys) return '';
           const full = `${sys}\n\n[用户输入 / 测试用例]:\n${testInput}`;
-          const r = await router.callTool('so_worker_generate', { prompt: full, provider, ...(model ? { model } : {}), maxTokens: 1200, temperature: 0.3 });
+          const r = await router.callTool('so_worker_generate', { prompt: full, ...(provider ? { provider } : {}), ...(model ? { model } : {}), maxTokens: 1200, temperature: 0.3 });
           const raw = r?.result?.content?.[0]?.text || '';
           try { const j = JSON.parse(raw); return j.text || j.output || j.content || raw; } catch { return raw; }
         };

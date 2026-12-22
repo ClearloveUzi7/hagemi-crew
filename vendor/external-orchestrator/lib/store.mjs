@@ -1742,9 +1742,16 @@ export class OrchestratorStore {
     let reasoningContent = "";
     let reasoningTruncated = false;
     if (includeReasoning && rawReasoning) {
-      const buf = Buffer.from(rawReasoning, "utf8");
-      if (buf.length > maxReasonBytes) {
-        reasoningContent = buf.subarray(0, maxReasonBytes).toString("utf8");
+      if (Buffer.byteLength(rawReasoning, "utf8") > maxReasonBytes) {
+        let out = "";
+        let bytes = 0;
+        for (const ch of rawReasoning) {
+          const cb = Buffer.byteLength(ch, "utf8");
+          if (bytes + cb > maxReasonBytes) break;
+          out += ch;
+          bytes += cb;
+        }
+        reasoningContent = out;
         reasoningTruncated = true;
       } else {
         reasoningContent = rawReasoning;

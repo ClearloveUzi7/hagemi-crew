@@ -410,7 +410,7 @@ async function runPromptOptimizer(isIterate = false) {
       prompt: baseText,
       template: isIterate ? 'iterate-refine' : $('#po-template').value,
       feedback,
-      provider: $('#po-provider')?.value || 'local-gateway',
+      provider: $('#po-provider')?.value || '',
       model: $('#po-model')?.value || '',
       enableDspy: !!$('#po-enable-dspy')?.checked,
       enableEval: !!$('#po-enable-eval')?.checked,
@@ -483,7 +483,7 @@ $('#btn-po-playground')?.addEventListener('click', async () => {
       originalPrompt: orig,
       optimizedPrompt: opt,
       testInput,
-      provider: $('#po-provider')?.value || 'local-gateway',
+      provider: $('#po-provider')?.value || '',
       model: $('#po-model')?.value || '',
     });
     $('#po-play-orig').textContent = res.originalOutput || '（未填原始提示词）';
@@ -608,17 +608,20 @@ function syncPromptOptimizerFrame() {
   }
 })();
 document.getElementById('btn-cockpit-optimize')?.addEventListener('click', async function () {
-  var inp = document.getElementById('flow-intent');
+  var inp = document.getElementById('flow-task');
   var btn = this;
   var raw = (inp?.value || '').trim();
-  if (!raw) { if (typeof toast === 'function') toast('请先输入任务意图再优化', 'err'); return; }
+  if (!raw) { if (typeof toast === 'function') toast('请先输入任务描述再优化', 'err'); return; }
   var oldTxt = btn.textContent;
   btn.disabled = true;
   btn.textContent = '正在优化指令…';
   try {
-    var prov = document.getElementById('flow-provider')?.value || 'local-gateway';
-    var model = document.getElementById('flow-model')?.value || 'cn/deepseek-v4.1-flash';
-    var r = await API.promptOptimize({ prompt: raw, template: 'gemini-agy-agent', enableDspy: true, enableEval: true, provider: prov, model: model });
+    var prov = (document.getElementById('flow-provider')?.value || '').trim();
+    var model = (document.getElementById('flow-model')?.value || '').trim();
+    var payload = { prompt: raw, template: 'gemini-agy-agent', enableDspy: true, enableEval: true };
+    if (prov) payload.provider = prov;
+    if (model) payload.model = model;
+    var r = await API.promptOptimize(payload);
     if (r && r.optimizedPrompt) {
       inp.value = r.optimizedPrompt;
       if (typeof toast === 'function') toast('已完成结构化提示词优化（评分 ' + (r.evaluation?.after?.total ?? r.eval?.score ?? '-') + '），可直接推荐哈基米或开始执行');

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -232,6 +233,28 @@ function mergeHostModelEntries(list, { sinceMs = 0, untilMs = 0 } = {}) {
   return { models: Array.from(map.values()), minTs, maxTs };
 }
 
+function* iterFileLinesSync(fp, chunkBytes = 256 * 1024) {
+  let fd = -1;
+  try {
+    fd = openSync(fp, 'r');
+    const buf = Buffer.allocUnsafe(chunkBytes);
+    const dec = new StringDecoder('utf8');
+    let carry = '';
+    while (true) {
+      const n = readSync(fd, buf, 0, chunkBytes, null);
+      if (n <= 0) break;
+      const chunk = carry + dec.write(buf.subarray(0, n));
+      const parts = chunk.split(/\r?\n/);
+      carry = parts.pop() || '';
+      for (const ln of parts) yield ln;
+    }
+    carry += dec.end();
+    if (carry) yield carry;
+  } finally {
+    if (fd !== -1) try { closeSync(fd); } catch {}
+  }
+}
+
 export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20, sinceMs = 0, untilMs = 0 } = {}) {
   const root = brainDir || join(homedir(), '.gemini', 'antigravity', 'brain');
   const empty = { coverage: { plannerRows: 0, tokenRows: 0, filesScanned: 0 }, dateRange: { minTs: 0, maxTs: 0 }, models: [] };
@@ -279,8 +302,7 @@ export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20, s
       entry = cached;
     } else {
       try {
-        const text = readFileSync(f.fp, 'utf8');
-        const agg = aggregateTranscriptModels(text.split(/\r?\n/));
+        const agg = aggregateTranscriptModels(iterFileLinesSync(f.fp));
         entry = {
           v: 2,
           size: f.size,

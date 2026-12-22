@@ -8,6 +8,18 @@ import { buildModelComparison, readHostTranscriptModels } from '../model-compare
 import { listXraySessions, groupXraySessions, analyzeSessionXray } from '../context-xray.mjs';
 import { getSharedMemoryIndex, listFailureCandidates, promoteCandidateToRule, defaultRecallFlagFile, readMemoryRecallEnabled, writeMemoryRecallEnabled } from '../worker-memory-recall.mjs';
 
+function truncateUtf8Bytes(input, maxBytes) {
+  let out = '';
+  let bytes = 0;
+  for (const ch of String(input || '')) {
+    const cb = Buffer.byteLength(ch, 'utf8');
+    if (bytes + cb > maxBytes) break;
+    out += ch;
+    bytes += cb;
+  }
+  return out;
+}
+
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
   return {
@@ -490,9 +502,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             hasReasoning = Boolean(raw.trim());
             let reasoningContent = raw;
             let reasoningTruncated = false;
-            const buf = Buffer.from(raw, 'utf8');
-            if (buf.length > maxBytes) {
-              reasoningContent = buf.subarray(0, maxBytes).toString('utf8');
+            const bufLen = Buffer.byteLength(raw, 'utf8');
+            if (bufLen > maxBytes) {
+              reasoningContent = truncateUtf8Bytes(raw, maxBytes);
               reasoningTruncated = true;
             }
             { send(200, { ok: true, runId, hasReasoning, reasoningContent, reasoningTruncated }); return true; }
@@ -896,7 +908,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             }
             const promptText = String(body.prompt ?? body.userPrompt ?? '').trim();
             if (!promptText) { send(400, { ok: false, error: 'prompt required' }); return true; }
-            const fullProv = orchStore.getProviderWithSecret(targetProv || 'local-gateway');
+            const fullProv = orchStore.getProviderWithSecret(targetProv || (orchStore.getPublicConfig()?.providers || []).find(p => p && p.enabled !== false)?.id || '');
             if (!fullProv) { send(404, { ok: false, error: 'Provider not found' }); return true; }
             const resolvedModel = String(targetModel || fullProv.defaultModel || '').trim();
             if (!resolvedModel) { send(400, { ok: false, error: 'model required' }); return true; }
