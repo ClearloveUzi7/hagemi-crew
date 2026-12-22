@@ -472,7 +472,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
           if (sub === '/xray' && req.method === 'GET') {
             const sp = new URL(url, 'http://127.0.0.1').searchParams;
             const sessionId = String(sp.get('sessionId') || sp.get('file') || '').trim();
-            if (!sessionId) { send(400, { ok: false, error: 'sessionId required' }); return true; }
+            if (!sessionId || sessionId === '.' || sessionId === '..' || !/^[a-zA-Z0-9._-]+$/.test(sessionId)) {
+              { send(400, { ok: false, error: 'valid sessionId required' }); return true; }
+            }
             const cacheFile = join(orchStore.dataDir, 'xray-cache.json');
             const data = await analyzeSessionXray(sessionId, { cacheFile });
             if (!data) { send(404, { ok: false, error: `session not found: ${sessionId}` }); return true; }
@@ -486,15 +488,15 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             let raw = '';
             let hasReasoning = false;
             if (typeof orchStore.getProgressRunDetail === 'function') {
+              let detail = null;
               try {
-                const detail = orchStore.getProgressRunDetail(runId, { includeReasoning: true, reasoningMaxBytes: maxBytes });
-                if (detail) {
-                  raw = typeof detail.reasoningContent === 'string' ? detail.reasoningContent : '';
-                  hasReasoning = Boolean(detail.hasReasoning || raw);
-                  send(200, { ok: true, runId, hasReasoning, reasoningContent: raw, reasoningTruncated: Boolean(detail.reasoningTruncated) });
-                  return true;
-                }
+                detail = orchStore.getProgressRunDetail(runId, { includeReasoning: true, reasoningMaxBytes: maxBytes });
               } catch { /* fall back to getRun */ }
+              if (detail) {
+                raw = typeof detail.reasoningContent === 'string' ? detail.reasoningContent : '';
+                hasReasoning = Boolean(detail.hasReasoning || raw);
+                { send(200, { ok: true, runId, hasReasoning, reasoningContent: raw, reasoningTruncated: Boolean(detail.reasoningTruncated) }); return true; }
+              }
             }
             const full = typeof orchStore.getRun === 'function' ? orchStore.getRun(runId) : null;
             if (!full) { send(404, { ok: false, error: `run not found: ${runId}` }); return true; }
@@ -534,7 +536,11 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             }
             const text = inlineText || String(run?.summary || '').trim();
             if (!text) { send(400, { ok: false, error: 'no text provided and run.summary is empty' }); return true; }
-            const cwd = String(body.cwd || run?.cwd || spaDir);
+            const rawCwd = String(body.cwd || run?.cwd || spaDir).trim();
+            if (!rawCwd || rawCwd.includes('\0') || (body.cwd && !/^([a-zA-Z]:[\\/]|\/)/.test(rawCwd))) {
+              { send(400, { ok: false, error: 'cwd must be an absolute path' }); return true; }
+            }
+            const cwd = rawCwd;
             const citeMod = await safeImport('citation-verify.mjs');
             if (!citeMod || typeof citeMod.verifyCitations !== 'function') {
               { send(501, { ok: false, error: 'verifyCitations not available: module lib/citation-verify.mjs 加载失败（动态加载失败已兼容）' }); return true; }
@@ -594,13 +600,15 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(orbitSync.synced ? 200 : 404, { ok: orbitSync.synced, ...orbitSync }); return true; }
           }
           if (sub === '/provider/toggle' && req.method === 'POST') {
-            const pid = body.id || body.providerId;
+            const pid = String(body.id || body.providerId || '').trim();
+            if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }
             const p = orchStore.toggleProvider(pid, body.enabled !== false);
             const orbitSync = p ? await syncProviderToOrbit(p.id || pid) : null;
             { send(200, { ok: true, provider: p ? orchStore.getSanitizedProvider(p) : null, orbitSync }); return true; }
           }
           if (sub === '/provider/delete' && req.method === 'POST') {
-            const pid = body.id || body.providerId;
+            const pid = String(body.id || body.providerId || '').trim();
+            if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }
             const removed = orchStore.deleteProvider(pid);
             let unmountedNative = 0;
             if (pid && body.alsoUnmountNative !== false) {
@@ -777,7 +785,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             }
             const { probeProviderModels } = await import('../model-probe.mjs');
             const probeRes = await probeProviderModels(orchStore, router, providerIds, {
-              timeoutMs: Number(body.timeoutMs) || 8000,
+              timeoutMs: Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 8000)),
               force: Boolean(body.forceProbe),
               spaDir,
             });
@@ -879,10 +887,12 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(200, { ok: true, run }); return true; }
           }
           if (sub === '/breaker/reset' && req.method === 'POST') {
-            if (body.all) {
+            if (body.all === true) {
               for (const pid of Object.keys(orchStore.getBreakerStates() || {})) orchStore.resetCircuit(pid);
             } else {
-              orchStore.resetCircuit(body.id || body.providerId);
+              const pid = String(body.id || body.providerId || '').trim();
+              if (!pid) { send(400, { ok: false, error: 'provider id or all:true required' }); return true; }
+              orchStore.resetCircuit(pid);
             }
             { send(200, { ok: true, breakers: orchStore.getBreakerStates() }); return true; }
           }
@@ -973,15 +983,18 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(200, { ok: true }); return true; }
           }
           if (sub === '/runs/archive' && req.method === 'POST') {
-            orchStore.archiveRuns(body.ids || []);
+            if (!Array.isArray(body.ids)) { send(400, { ok: false, error: 'ids must be an array' }); return true; }
+            orchStore.archiveRuns(body.ids);
             { send(200, { ok: true }); return true; }
           }
           if (sub === '/runs/unarchive' && req.method === 'POST') {
-            orchStore.unarchiveRuns(body.ids || []);
+            if (!Array.isArray(body.ids)) { send(400, { ok: false, error: 'ids must be an array' }); return true; }
+            orchStore.unarchiveRuns(body.ids);
             { send(200, { ok: true }); return true; }
           }
           if (sub === '/runs/delete' && req.method === 'POST') {
-            orchStore.deleteRuns(body.ids || []);
+            if (!Array.isArray(body.ids)) { send(400, { ok: false, error: 'ids must be an array' }); return true; }
+            orchStore.deleteRuns(body.ids);
             { send(200, { ok: true }); return true; }
           }
           if (sub === '/runs/clear-archived' && req.method === 'POST') {

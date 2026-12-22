@@ -156,6 +156,10 @@ export function recordFailureCandidate(memIndex, { cwd = '', task = '', error = 
   const title = `派单避坑：${cleanTask.slice(0, 48)}`;
   const content = `任务摘要：${cleanTask.slice(0, 180)}\n失败原因：${cleanErr.slice(0, 220)}${traceId ? `\ntraceId: ${traceId}` : ''}`;
   try {
+    const existing = typeof memIndex.get === 'function' ? memIndex.get(id) : null;
+    if (existing && (existing.layer === 'anchor' || existing.source === 'project_rule')) {
+      return existing; // 保护已升级为项目规则的条目，绝不因同任务再次失败而被降级覆盖
+    }
     return memIndex.upsert({
       id,
       source: 'worker_failure',

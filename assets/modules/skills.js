@@ -1499,7 +1499,7 @@ async function loadSkillPool(showToast = false) {
 
 let LAST_POOL_PREVIEW_SEC = { inputPath: '', risk: 'low' };
 
-function renderPoolPreview(r) {
+function renderPoolPreview(r, reqInputPath = '') {
   const box = $('#pool-preview-box');
   const meta = $('#pool-preview-meta');
   const warn = $('#pool-preview-warnings');
@@ -1511,16 +1511,19 @@ function renderPoolPreview(r) {
   const sec = r.securityAudit && typeof r.securityAudit === 'object' ? r.securityAudit : { risk: 'low', findings: [] };
   const risk = String(sec.risk || 'low');
   const findings = Array.isArray(sec.findings) ? sec.findings : [];
-  LAST_POOL_PREVIEW_SEC = { inputPath: $('#pool-input-path')?.value?.trim() || '', risk };
+  LAST_POOL_PREVIEW_SEC = { inputPath: reqInputPath || ($('#pool-input-path')?.value?.trim() || ''), risk };
   const secBadge = risk === 'high'
     ? `<span class="tag err" style="margin:0 4px 4px 0">安全体检：高危 (${findings.length})</span>`
     : (risk === 'medium'
       ? `<span class="tag warn" style="margin:0 4px 4px 0">安全体检：中危提示 (${findings.length})</span>`
       : '<span class="tag ok" style="margin:0 4px 4px 0">安全体检：通过</span>');
-  const secList = findings.length
+  const confirmHtml = risk === 'high'
+    ? '<label style="display:flex;align-items:center;gap:6px;margin-top:4px;cursor:pointer;color:var(--err,#f87171)"><input type="checkbox" id="pool-sec-confirm" style="margin:0" /> 我已核阅上述高危项，确认仍要导入插件池</label>'
+    : '';
+  const secList = (findings.length || risk === 'high')
     ? `<div style="margin:6px 0;padding:6px 8px;border:1px solid ${risk === 'high' ? 'var(--err,#f87171)' : 'var(--border)'};border-radius:6px;font-size:11px;display:flex;flex-direction:column;gap:3px">${findings.slice(0, 8).map(f =>
       `<div style="overflow-wrap:anywhere"><b>[${esc(f.severity)}] L${esc(f.line)} ${esc(f.label)}</b>：<span class="dim" style="font-family:var(--mono)">${esc(f.snippet || '')}</span></div>`
-    ).join('')}${risk === 'high' ? '<label style="display:flex;align-items:center;gap:6px;margin-top:4px;cursor:pointer;color:var(--err,#f87171)"><input type="checkbox" id="pool-sec-confirm" style="margin:0" /> 我已核阅上述高危项，确认仍要导入插件池</label>' : ''}</div>`
+    ).join('')}${confirmHtml}</div>`
     : '';
   warn.innerHTML = secBadge + (ws.length
     ? ws.map((w) => `<span class="tag warn" style="margin:0 4px 4px 0">${esc(String(w))}</span>`).join('')
@@ -1547,7 +1550,7 @@ function renderPoolPreview(r) {
       if (f.ecosystem) payload.ecosystem = f.ecosystem;
       if (f.slug) payload.slug = f.slug;
       const r = await API.skillPoolPreview(payload);
-      renderPoolPreview(r);
+      renderPoolPreview(r, f.inputPath);
       toast(`转换预览完成：${r.slug}`);
     } catch (e) {
       const box = $('#pool-preview-box');

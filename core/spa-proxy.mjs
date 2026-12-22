@@ -15,7 +15,7 @@
 // - 页面 nonce 仅作一次性令牌，真正身份 = 127.0.0.1 + 实例 key 校验 + CDP target 交叉验证
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, existsSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync, statSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, rmSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { resolve, join, extname, sep, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -35,7 +35,7 @@ import { createHostQuotaRoutes } from './routes/host-quota.mjs';
 const LOG_TAG = '[stitu-o]';
 
 const MIME_TYPES = {
-  '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
+  '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon', '.woff2': 'font/woff2',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -57,25 +57,35 @@ export function createSpaProxy(options = {}) {
   const AC_BASE = process.env.STITUO_AUTOCONTINUE_BASE || 'http://127.0.0.1:18797';
   let builtInAcPromise = null;
   let _chatroomBundle = null;
+  let _chatroomBundlePromise = null;
   async function getChatroomBundle() {
     if (_chatroomBundle) return _chatroomBundle;
-    const { pathToFileURL } = await import('node:url');
-    const storeMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-store.mjs')).href);
-    const engineMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-engine.mjs')).href);
-    const evalMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-eval.mjs')).href);
-    const memMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'memory-index.mjs')).href);
-    const orchMod = await import(pathToFileURL(join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib', 'store.mjs')).href);
-    const crStore = new storeMod.ChatroomStore();
-    const evalStore = new evalMod.ChatroomEvalStore();
-    const orchStore = new orchMod.OrchestratorStore();
-    const memoryIndex = new memMod.MemoryIndex();
+    if (_chatroomBundlePromise) return _chatroomBundlePromise;
+    _chatroomBundlePromise = (async () => {
+      const { pathToFileURL } = await import('node:url');
+      const storeMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-store.mjs')).href);
+      const engineMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-engine.mjs')).href);
+      const evalMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'chatroom-eval.mjs')).href);
+      const memMod = await import(pathToFileURL(join(resolve(spaDir), 'core', 'memory-index.mjs')).href);
+      const orchMod = await import(pathToFileURL(join(resolve(spaDir), 'vendor', 'external-orchestrator', 'lib', 'store.mjs')).href);
+      const crStore = new storeMod.ChatroomStore();
+      const evalStore = new evalMod.ChatroomEvalStore();
+      const orchStore = new orchMod.OrchestratorStore();
+      const memoryIndex = new memMod.MemoryIndex();
+      try {
+        memoryIndex.syncProjectRules(resolve(spaDir));
+        memoryIndex.syncChatroomStore(crStore);
+      } catch {}
+      const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore, evalStore, memoryIndex });
+      _chatroomBundle = { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, memoryIndex, crEngine };
+      return _chatroomBundle;
+    })();
     try {
-      memoryIndex.syncProjectRules(resolve(spaDir));
-      memoryIndex.syncChatroomStore(crStore);
-    } catch {}
-    const crEngine = new engineMod.ChatroomEngine({ store: crStore, orchStore, evalStore, memoryIndex });
-    _chatroomBundle = { storeMod, engineMod, evalMod, crStore, evalStore, orchStore, memoryIndex, crEngine };
-    return _chatroomBundle;
+      return await _chatroomBundlePromise;
+    } catch (e) {
+      _chatroomBundlePromise = null;
+      throw e;
+    }
   }
   // 专家工作台（agy-agency-agents）studio HTTP 面地址（其内置 allowNoToken 桥固定 18799）
   const AGENCY_BASE = process.env.STITUO_AGENCY_BASE || 'http://127.0.0.1:18799';
@@ -127,11 +137,15 @@ export function createSpaProxy(options = {}) {
     };
   }
 
-  // 目录穿越防护：resolve 归一化后做 toLowerCase + 前缀 + sep 边界校验，阻止 /app 被解析到 /app-backup；Windows NTFS 不区分大小写故统一小写比较
+  // 目录穿越防护：resolve 归一化后尝试 realpathSync 防符号链接越界，再做 toLowerCase + 前缀 + sep 边界校验
   function isWithinDir(target, dir) {
     if (target === undefined || dir === undefined) return false;
-    const rt = resolve(target).toLowerCase();
-    const rd = resolve(dir).toLowerCase();
+    let rt = resolve(target);
+    let rd = resolve(dir);
+    try { if (existsSync(rd)) rd = realpathSync(rd); } catch {}
+    try { if (existsSync(rt)) rt = realpathSync(rt); } catch {}
+    rt = rt.toLowerCase();
+    rd = rd.toLowerCase();
     return rt === rd || rt.startsWith(rd + sep);
   }
 
@@ -216,6 +230,23 @@ async function handleApi(req, res, url) {
 
         const url = req.url;
         if (url.startsWith('/api/')) {
+          // 防 DNS rebinding 与跨站 CSRF：校验 Host 为回环地址，带 Origin 时必须同源
+          const hostHdr = String(req.headers.host || '').trim().toLowerCase();
+          if (hostHdr && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(hostHdr)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'forbidden: invalid host' }));
+            log('BAD-HOST', hostHdr);
+            return;
+          }
+          const originHdr = String(req.headers.origin || '').trim().toLowerCase();
+          if (originHdr && originHdr !== 'null') {
+            if (!/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(originHdr)) {
+              res.writeHead(403, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'forbidden: cross-origin' }));
+              log('BAD-ORIGIN', originHdr);
+              return;
+            }
+          }
           await handleApi(req, res, url);
           return;
         }
@@ -332,6 +363,8 @@ async function handleApi(req, res, url) {
     if (_chatroomBundle?.memoryIndex?.close) {
       try { _chatroomBundle.memoryIndex.close(); } catch {}
     }
+    _chatroomBundle = null;
+    _chatroomBundlePromise = null;
     if (server) {
       try { server.closeAllConnections?.(); } catch {}
       server.close();

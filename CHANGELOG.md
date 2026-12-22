@@ -4,6 +4,19 @@
 
 ---
 
+## v2.4.9 — 多路交叉审计 P1/P2 安全加固、规则防降级与双语补齐 (2026-12-23)
+
+### 🛡️ 安全加固与关键修复（基于 6 路独立交叉审计）
+- **P1 · 本地代理防 DNS rebinding 与跨站 CSRF**（`core/spa-proxy.mjs`）：`/api/*` 校验 `Host` 属回环地址且带 `Origin` 时须同源；`isWithinDir` 接入 `realpathSync` 防符号链接越界；`getChatroomBundle` 缓存 Promise 消除并发多 SQLite 句柄竞态，`stop()` 清空缓存。
+- **P1 · `router.mjs` 异常路径与只读预设加固**：`catch` 内 `emitEvent('worker-failure')` 包裹 `try/catch` 防二次 reject；`security-audit` 预设改为仅允许显式 `mode: 'readonly'`；发送上游 RPC 前统一剥除 `_preflight*` / `_healedRetry` / `noMemoryRecall` 内部控制字段。
+- **P1 · `skills.js` 高危导入确认防异步绕过与防死锁**：`renderPoolPreview(r, reqInputPath)` 绑定请求侧路径指纹，`risk === 'high'` 始终渲染确认框。
+- **P1/P2 · `orch.mjs` 路由边界与状态码加固**：`/verify-citations` 校验 `body.cwd` 为无 NUL 绝对路径；`/xray` 路由层白名单校验 `sessionId`；`/run-reasoning` 将 `send()` 移出 `try` 防双写；`/provider/toggle|delete` 校验非空 `pid`；`/runs/archive|unarchive|delete` 校验 `Array.isArray(ids)`；`/breaker/reset` 校验 `all === true` 或显式 `id`；`/routing/auto-assign` 的 `timeoutMs` 夹取 `[1000, 30000]`。
+- **P2 · 已升级项目规则防覆盖降级**（`core/worker-memory-recall.mjs`）：同任务再次失败时，拒绝把已升级为 `anchor / 0.85` 的项目规则降级覆写回 `episodic / 0.55`（补单测）。
+- **P2 · `context-xray.mjs` / `orch-xray.js` / `store.mjs`**：修复 `unescapePbtxtString` 转义顺序、`xray-cache.json` 原子 `.tmp`+`renameSync` 写入；补齐 `s.id` 空值保护、`runXray` `reqSeq` 防乱序覆盖、toggle 失败回滚、面板初始 `open` 自动加载；`thoughtPreview` 改为 code point 安全截断与 `Array.isArray` 兜底。
+- **i18n 双语补齐**：向 `assets/modules/i18n.js` 补入 `v2.4.6–v2.4.8` 缺失的 18 条英文翻译词条。
+
+---
+
 ## v2.4.8 — 全仓审计 P0/P1/P2 修复与低内存日志读取 (2026-12-22)
 
 ### 🐛 Bug 修复

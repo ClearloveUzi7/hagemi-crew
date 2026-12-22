@@ -141,9 +141,9 @@ export function createRouter(options = {}) {
           }
           return { ok: false, error: `preset [${activeP.label}] blocked tool: ${toolName}`, tool: toolName, traceId: tid };
         }
-        // 安全审计预设强制只读：禁止 edit/full 模式派工
-        if (activeP.id === 'security-audit' && toolName === 'so_worker_execute' && args?.mode && args.mode !== 'readonly') {
-          log('PRESET-READONLY-BLOCK', `${toolName} mode=${args.mode}`, tid);
+        // 安全审计预设强制只读：仅允许显式 readonly 模式派工
+        if (activeP.id === 'security-audit' && toolName === 'so_worker_execute' && args?.mode !== 'readonly') {
+          log('PRESET-READONLY-BLOCK', `${toolName} mode=${args?.mode || '(default)'}`, tid);
           return { ok: false, error: `preset [${activeP.label}] enforces readonly mode`, tool: toolName, traceId: tid };
         }
       }
@@ -245,7 +245,11 @@ export function createRouter(options = {}) {
               rpcTimeoutMs = Math.min(125000, Math.max(10000, (boundedSec + 10) * 1000));
             }
           }
-          result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: args || {} }, rpcTimeoutMs);
+          const rpcArgs = args && typeof args === 'object' ? { ...args } : {};
+          for (const k of Object.keys(rpcArgs)) {
+            if (k === 'noMemoryRecall' || k.startsWith('_preflight') || k === '_healedRetry') delete rpcArgs[k];
+          }
+          result = await pool.sendRpc(route.source, 'tools/call', { name: route.upstream, arguments: rpcArgs }, rpcTimeoutMs);
         } else {
           throw new Error('in-process without adapter');
         }
@@ -305,14 +309,16 @@ export function createRouter(options = {}) {
       // 深度联动闭环 1：Worker 失败 → 触发 worker-failure（自动脱敏 + 召唤专家诊断）→ 可选星轨升维重派
       let healing = null;
       if (route.source === 'external-orchestrator' && isWorkerFailureHealable(toolName)) {
-        const evRes = await emitEvent('worker-failure', {
-          tool: toolName,
-          error: err.message,
-          originalTask: args?.task || args?.prompt || toolName,
-          latestDiff: args?.diff || '',
-          traceId: tid,
-        }, tid);
-        healing = evRes?.escalation || null;
+        try {
+          const evRes = await emitEvent('worker-failure', {
+            tool: toolName,
+            error: err.message,
+            originalTask: args?.task || args?.prompt || toolName,
+            latestDiff: args?.diff || '',
+            traceId: tid,
+          }, tid);
+          healing = evRes?.escalation || null;
+        } catch {}
 
         // 若召唤到了专家诊断且允许自动自愈重派（autoHeal=true 且未超预算），携带专家方案自动重派一次
         if (healing?.escalated && args?.autoHeal && toolName === 'so_worker_execute' && !args?._healedRetry) {

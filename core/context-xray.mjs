@@ -1,6 +1,6 @@
 // context-xray.mjs — Batch 2: Streaming, read-only Token X-Ray analyzer for Antigravity transcript.jsonl
 import { createRequire } from 'node:module';
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import readline from 'node:readline';
@@ -70,10 +70,7 @@ function readSessionTitle(fp) {
 
 function unescapePbtxtString(raw) {
   return String(raw || '')
-    .replace(/\\"/g, '"')
-    .replace(/\\n/g, ' ')
-    .replace(/\\t/g, ' ')
-    .replace(/\\\\/g, '\\')
+    .replace(/\\(["nt\\])/g, (_, ch) => (ch === 'n' || ch === 't' ? ' ' : ch))
     .trim();
 }
 
@@ -461,7 +458,9 @@ export async function analyzeSessionXray(sessionId, { brainDir = DEFAULT_BRAIN_D
     }
     try {
       mkdirSync(join(cacheFile, '..'), { recursive: true });
-      writeFileSync(cacheFile, JSON.stringify(cache), 'utf8');
+      const tmp = `${cacheFile}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(cache), 'utf8');
+      renameSync(tmp, cacheFile);
     } catch {}
   }
   return { ...data, cached: false };

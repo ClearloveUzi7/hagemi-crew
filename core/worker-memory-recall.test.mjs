@@ -155,6 +155,12 @@ test('records deduplicated failure candidates and promotes them to anchor projec
     // After promotion: recalled automatically for project alpha only
     assert.equal(recallProjectMemory(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle' }).hitCount, 1);
     assert.equal(recallProjectMemory(idx, { cwd: 'E:/proj/beta', task: 'Build release bundle' }).hitCount, 0);
+
+    // Subsequent failure on the same task MUST NOT downgrade a promoted anchor rule
+    const afterFail = recordFailureCandidate(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle', error: 'ENOENT dist v3', traceId: 't3' });
+    assert.equal(afterFail.layer, 'anchor');
+    assert.equal(afterFail.importance, 0.85);
+    assert.equal(listFailureCandidates(idx).length, 0);
   } finally {
     idx.close();
   }

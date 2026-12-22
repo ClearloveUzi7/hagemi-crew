@@ -3,6 +3,8 @@
   let loadedOnce = false;
   let activeSessionId = '';
   let searchTimer = null;
+  let xrayReqSeq = 0;
+  let recallPending = false;
 
   function fmtBytes(b) {
     const n = Number(b) || 0;
@@ -24,15 +26,16 @@
       const openAttr = (openAll || idx === 0) ? ' open' : '';
       const projLabel = g.project === '未归类' ? tr('未归类', 'Unassigned') : g.project;
       const rows = (g.sessions || []).map(s => {
-        const isActive = s.id === activeSessionId;
-        const titleTxt = s.title || s.id.slice(0, 8);
-        const badges = `${s.archived ? `<span class="tag" style="font-size:9.5px;padding:0 4px">${tr('归档', 'Archived')}</span>` : ''}${s.isSubagent ? `<span class="tag ice" style="font-size:9.5px;padding:0 4px">${tr('子代理', 'Subagent')}</span>` : ''}`;
-        return `<button type="button" class="btn ghost orch-xray-item" data-xray-id="${esc(s.id)}" title="${esc(s.id)}" style="width:100%;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;margin-top:3px;text-align:left;font-size:11.5px;${isActive ? 'border-color:var(--indigo,#818cf8);background:var(--brand-soft,rgba(129,140,248,.12))' : ''}">
+        const sid = String(s?.id || '');
+        const isActive = sid && sid === activeSessionId;
+        const titleTxt = s?.title || sid.slice(0, 8);
+        const badges = `${s?.archived ? `<span class="tag" style="font-size:9.5px;padding:0 4px">${tr('归档', 'Archived')}</span>` : ''}${s?.isSubagent ? `<span class="tag ice" style="font-size:9.5px;padding:0 4px">${tr('子代理', 'Subagent')}</span>` : ''}`;
+        return `<button type="button" class="btn ghost orch-xray-item" data-xray-id="${esc(sid)}" title="${esc(sid)}" style="width:100%;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;margin-top:3px;text-align:left;font-size:11.5px;${isActive ? 'border-color:var(--indigo,#818cf8);background:var(--brand-soft,rgba(129,140,248,.12))' : ''}">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;flex:1">
             <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isActive ? '600' : '400'}">${esc(titleTxt)}</span>
             ${badges}
           </span>
-          <span class="dim" style="font-family:var(--mono);font-size:10.5px;flex-shrink:0">${esc(s.id.slice(0, 6))} · ${fmtBytes(s.size)} · ${new Date(s.mtimeMs).toLocaleDateString()}</span>
+          <span class="dim" style="font-family:var(--mono);font-size:10.5px;flex-shrink:0">${esc(sid.slice(0, 6))} · ${fmtBytes(s?.size)} · ${new Date(s?.mtimeMs || 0).toLocaleDateString()}</span>
         </button>`;
       }).join('');
       return `<details${openAttr} style="margin-bottom:4px">
@@ -135,9 +138,11 @@
     const body = document.getElementById('orch-xray-body');
     const id = String(sessionId || activeSessionId || '').trim();
     if (!body || !id) return;
+    const seq = ++xrayReqSeq;
     body.innerHTML = `<span class="dim">${tr('正在流式扫描会话日志…', 'Streaming transcript log…')}</span>`;
     try {
       const d = await API.j('/api/orch/xray?sessionId=' + encodeURIComponent(id));
+      if (seq !== xrayReqSeq) return;
       const bd = d.breakdown || {};
       const bar = `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--border);margin:6px 0 10px">
         <div title="${tr('钩子注入', 'Hook inject')} ${bd.hookPct || 0}%" style="width:${bd.hookPct || 0}%;background:#818cf8"></div>
@@ -163,6 +168,7 @@
       const meta = `<div class="dim" style="font-size:11px;margin-bottom:6px">${tr('重复读：', 'Dup reads: ')}${d.dupReads?.extraReads || 0} (${d.dupReads?.uniqueDupFiles || 0} ${tr('文件，', 'files, ')}${esc(d.dupReads?.note || 'lower-bound')}) · >8KB: ${d.oversized?.count || 0} · ${tr('缓存断崖：', 'Cache drops: ')}${(d.cacheDrops || []).length}</div>`;
       body.innerHTML = bar + curveSvg + meta + hooks + tips;
     } catch (e) {
+      if (seq !== xrayReqSeq) return;
       body.innerHTML = `<span style="color:var(--err,#f87171)">${tr('体检失败：', 'Analysis failed: ')}${esc(e?.message || e)}</span>`;
     }
   }
@@ -173,7 +179,7 @@
     if (!box) return;
     try {
       const r = await API.j('/api/orch/memory-candidates');
-      if (chk && typeof r.enabled === 'boolean') chk.checked = r.enabled;
+      if (chk && !recallPending && typeof r.enabled === 'boolean') chk.checked = r.enabled;
       const list = Array.isArray(r.candidates) ? r.candidates : [];
       if (!list.length) {
         box.innerHTML = `<div class="dim">${tr('暂无失败沉淀候选（外接派单失败时会自动记录）。', 'No failure candidates yet.')}</div>`;
@@ -208,7 +214,10 @@
 
   const initXray = () => {
     const p = document.getElementById('orch-xray-panel');
-    if (p) p.addEventListener('toggle', () => { if (p.open && !loadedOnce) loadXraySessions(); });
+    if (p) {
+      p.addEventListener('toggle', () => { if (p.open && !loadedOnce) loadXraySessions(); });
+      if (p.open) loadXraySessions();
+    }
     document.getElementById('btn-orch-xray-refresh')?.addEventListener('click', loadXraySessions);
     document.getElementById('orch-xray-include-sub')?.addEventListener('change', loadXraySessions);
     document.getElementById('orch-xray-search')?.addEventListener('input', () => {
@@ -216,15 +225,25 @@
       searchTimer = setTimeout(loadXraySessions, 260);
     });
     const rp = document.getElementById('orch-recall-panel');
-    if (rp) rp.addEventListener('toggle', () => { if (rp.open) loadRecallCandidates(); });
+    if (rp) {
+      rp.addEventListener('toggle', () => { if (rp.open) loadRecallCandidates(); });
+      if (rp.open) loadRecallCandidates();
+    }
     document.getElementById('btn-orch-recall-refresh')?.addEventListener('click', loadRecallCandidates);
     document.getElementById('orch-recall-enabled')?.addEventListener('change', async (ev) => {
-      const enabled = Boolean(ev.target?.checked);
+      const el = ev.target;
+      const enabled = Boolean(el?.checked);
+      recallPending = true;
+      if (el) el.disabled = true;
       try {
         await API.j('/api/orch/memory-recall-toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
         if (typeof toast === 'function') toast(enabled ? tr('已开启派单自动召回项目避坑记忆', 'Enabled auto memory recall') : tr('已关闭派单自动召回', 'Disabled auto memory recall'));
       } catch (e) {
+        if (el) el.checked = !enabled;
         if (typeof toast === 'function') toast(tr('保存开关失败：', 'Save failed: ') + (e?.message || e), 'err');
+      } finally {
+        recallPending = false;
+        if (el) el.disabled = false;
       }
     });
   };

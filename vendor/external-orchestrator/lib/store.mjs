@@ -1758,8 +1758,8 @@ export class OrchestratorStore {
       }
     }
     const taskText = String(full?.task || base.taskPreview || "");
-    const modFiles = base.modifiedFiles.length > 0 ? base.modifiedFiles : (full.modifiedFiles || []);
-    const newFiles = base.createdFiles.length > 0 ? base.createdFiles : (full.createdFiles || []);
+    const modFiles = (Array.isArray(base.modifiedFiles) && base.modifiedFiles.length > 0) ? base.modifiedFiles : (Array.isArray(full.modifiedFiles) ? full.modifiedFiles : []);
+    const newFiles = (Array.isArray(base.createdFiles) && base.createdFiles.length > 0) ? base.createdFiles : (Array.isArray(full.createdFiles) ? full.createdFiles : []);
     return {
       ...base,
       task: taskText,
@@ -1769,13 +1769,13 @@ export class OrchestratorStore {
       reasoningContent,
       reasoningTruncated,
       fallbackUsed: Boolean(full?.fallbackUsed || base.fallbackUsed),
-      stepsLog: base.stepsLog.length > 0 ? base.stepsLog : (Array.isArray(full.trace) ? full.trace.map((t) => ({
+      stepsLog: (Array.isArray(base.stepsLog) && base.stepsLog.length > 0) ? base.stepsLog : (Array.isArray(full.trace) ? full.trace.map((t) => ({
         step: t.step || 0,
         action: (t.tools || []).map((x) => `${x.tool || ""}`).filter(Boolean).join(", ") || "模型思考",
         tool: (t.tools || []).map((x) => x.tool).filter(Boolean).join(","),
         phase: "done",
         ok: (t.tools || []).every((x) => x.ok !== false),
-        detail: String(t.thoughtPreview || "").slice(0, 400),
+        detail: Array.from(String(t.thoughtPreview || "")).slice(0, 400).join(""),
         at: full.startedAt || Date.now()
       })) : []),
       summary: base.summary || full.summary || "",
