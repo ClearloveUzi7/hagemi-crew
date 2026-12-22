@@ -134,10 +134,10 @@
 - **Node.js `>= 22.5`**（推荐 **Node.js 24+**，内置 `node:sqlite` 支持长期记忆索引，零外部 npm 运行时依赖）
 
 ### 方式一：通过 AGY Market 或 GitHub Releases 安装（推荐）
-1. 前往 [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases) 下载最新发行包 `hagemi-crew.tar.gz`；
-2. 解压到 Antigravity 插件目录：
-   - **Windows**：`%USERPROFILE%\.gemini\config\plugins\stitu-o-workbench`
-   - **macOS / Linux**：`~/.gemini/config/plugins/stitu-o-workbench`
+1. 在 AGY Market 搜索 **哈基米工程队（hagemi-crew）** 一键安装；或前往 [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases/latest) 下载最新发行包 `hagemi-crew.tar.gz`；
+2. 如需手动解压，请放到规范插件目录：
+   - **Windows**：`%USERPROFILE%\.gemini\config\plugins\hagemi-crew`
+   - **macOS / Linux**：`~/.gemini/config/plugins/hagemi-crew`
 3. 重启 Antigravity，在插件栏或侧边栏打开 **「哈基米工程队」** 即可使用。
 
 ### 方式二：从源码克隆安装

@@ -43,6 +43,7 @@ const steps = [
   ["audit-i18n", ["scripts/audit-en-chinese.mjs"]],
   ["assemble-dry", ["core/assemble.mjs", "--dry-run"]],
   ["plugin-sync", ["scripts/check-plugin-sync.mjs"]],
+  ["site-sync", ["scripts/check-site-sync.mjs"]],
   ["prefix-budget", ["scripts/check-prefix-budget.mjs"]],
   [
     "unit-tests",

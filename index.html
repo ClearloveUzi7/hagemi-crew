@@ -76,7 +76,7 @@
     .hero { text-align: center; padding: 54px 0 36px; }
     .hero-logo { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 12px 36px var(--glow); margin-bottom: 18px; }
     .hero h1 { font-size: clamp(28px, 4.5vw, 44px); font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px; }
-    .hero p { max-width: 720px; margin: 0 auto 24px; color: var(--sub); font-size: 16px; }
+    .hero p { max-width: 760px; margin: 0 auto 24px; color: var(--sub); font-size: 16px; }
     .hero-cta { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 32px; }
     .hero-banner {
       width: 100%; max-width: 860px; border-radius: 16px;
@@ -101,6 +101,7 @@
     .card:hover { border-color: var(--accent); transform: translateY(-2px); }
     .card h3 { font-size: 15.5px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
     .card p { font-size: 13.5px; color: var(--sub); }
+    .card .note { margin-top: 8px; font-size: 12px; color: var(--dim); }
     .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; }
     .tier {
       background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
@@ -122,6 +123,12 @@
     .shot-meta { padding: 14px 16px; }
     .shot-meta h3 { font-size: 14.5px; margin-bottom: 4px; color: var(--txt); }
     .shot-meta p { font-size: 12.5px; color: var(--sub); }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 26px; height: 26px; border-radius: 50%; font-size: 13px; font-weight: 700;
+      background: rgba(99, 102, 241, 0.2); color: var(--accent); margin-right: 8px;
+    }
     .lightbox {
       position: fixed; inset: 0; z-index: 999; display: none; align-items: center; justify-content: center;
       background: rgba(5, 8, 18, 0.86); backdrop-filter: blur(8px); padding: 24px; cursor: zoom-out;
@@ -133,6 +140,8 @@
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
       font-size: 13px; color: var(--dim);
     }
+    .foot-links { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+    .foot-links a { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -141,7 +150,7 @@
       <div class="brand">
         <img src="./assets/logo.png" alt="Logo" />
         <span data-i="brand">哈基米工程队</span>
-        <span class="pill">HAGEMI CREW</span>
+        <span class="pill">v<span data-fact="version">2.4.2</span> · HAGEMI CREW</span>
       </div>
       <div class="nav-actions">
         <button class="btn" id="btn-lang">中 / EN</button>
@@ -154,45 +163,86 @@
   <main class="wrap">
     <section class="hero">
       <img class="hero-logo" src="./assets/logo.png" alt="HaGemi Crew" />
-      <h1 data-i="heroTitle">哈基米工程队 · Antigravity 全链路协作与省流工作台</h1>
-      <p data-i="heroSub">将 Google Antigravity 主脑调度与外接高性价比模型、442 位哈基米智囊、四生态 Skills 市场、提示词优化及断点续跑因果回放深度融为一体。</p>
+      <h1 data-i="heroTitle">哈基米工程队 · 让 Antigravity 更省钱、更稳、更会干活</h1>
+      <p data-i="heroSub">把昂贵的主模型额度只花在动脑子上：写代码、查资料、跑测试可以自动外派给便宜的外接模型，做完再交回精简结果。</p>
       <div class="hero-cta">
-        <a class="btn primary" href="https://github.com/ClearloveUzi7/hagemi-crew/releases" target="_blank" rel="noopener" data-i="ctaRel">⬇ 下载发行版 (v2.3.3)</a>
+        <a class="btn primary" href="https://github.com/ClearloveUzi7/hagemi-crew/releases/latest" target="_blank" rel="noopener" data-i="ctaRel">⬇ 下载最新发行版</a>
+        <a class="btn" href="#quickstart" data-i="ctaStart">🚀 3 分钟上手</a>
         <a class="btn" href="https://github.com/ClearloveUzi7/hagemi-crew" target="_blank" rel="noopener" data-i="ctaRepo">查看 GitHub 仓库</a>
-        <a class="btn" href="mailto:adversity_e@proton.me" data-i="ctaMail">📧 反馈与合作</a>
       </div>
       <img class="hero-banner" src="./assets/theme-hero.jpg" alt="HaGemi Crew Theme Banner" />
     </section>
 
     <section class="stats">
-      <div class="stat"><b>50%–80%</b><span data-i="s1">重度任务主脑额度节省</span></div>
+      <div class="stat"><b>参考 50%–80%</b><span data-i="s1">重度任务主脑额度节省（需配置外接模型）</span></div>
       <div class="stat"><b>442 + 7</b><span data-i="s2">领域哈基米与跨职能大队</span></div>
       <div class="stat"><b>4 Tiers</b><span data-i="s3">关闭 → 智能 → 强力协作 → 极核零耗</span></div>
-      <div class="stat"><b>4 Ecos</b><span data-i="s4">Skills / MCP / Workflows / Tools</span></div>
+      <div class="stat"><b data-fact="toolCount">26</b><span data-i="s4">MCP 能力直通台（四生态 Skills）</span></div>
     </section>
 
-    <h2 class="sec-title" data-i="modTitle">🧩 六大核心模块</h2>
+    <h2 class="sec-title" id="pain" data-i="painTitle">💡 3 个常见痛点 → 我们怎么解决</h2>
     <section class="grid-3">
-      <div class="card"><h3 data-i="m1t">1. 执行控制台</h3><p data-i="m1d">哈基米匹配 → 只读会诊 → 沙箱执行，支持 autoHeal 换模型自愈、🐝 一键生成 /swarm 三段式编排指令与 📌 沉淀避坑规则。</p></div>
-      <div class="card"><h3 data-i="m2t">2. 模型与协作</h3><p data-i="m2d">外接渠道测速与移除不通模型、按系列/前缀分组挂载到 IDE 菜单、13 角色跨渠道容灾、⚡ 一键智能分配模型与智能省流账本。</p></div>
-      <div class="card"><h3 data-i="m3t">3. 哈基米与规则</h3><p data-i="m3d">442 位领域哈基米（含 A/B/C/F 行为纪律评分）× 7 大团队，支持独立多轮会话与 .agy/rules/rules.json 避坑规则注入。</p></div>
-      <div class="card"><h3 data-i="m4t">4. Skills 市场</h3><p data-i="m4d">多源聚合四大生态、S/A/B 评级筛选、弹窗选模型精译、红心收藏、GitHub 自定义导入及全局/项目一键装卸。</p></div>
-      <div class="card"><h3 data-i="m5t">5. 提示词优化</h3><p data-i="m5d">同源内置 Prompt Optimizer + Gemini / Antigravity 特调模板 + 双栏 A/B 对比试跑沙盒，一键送入执行或存为规则。</p></div>
-      <div class="card"><h3 data-i="m6t">6. 保障与回放</h3><p data-i="m6d">内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。</p></div>
+      <div class="card">
+        <h3 data-i="p1t">额度一下午烧光？</h3>
+        <p data-i="p1d">长命令自动保鲜缓存 + 重复读文件自动拦截 + 大输出 JSON 自动压短（只留异常，完整日志本地可查）。</p>
+        <div class="note" data-i="p1n">缓存保鲜与钩子改写在 Antigravity 宿主环境启用，行为取决于宿主钩子能力。</div>
+      </div>
+      <div class="card">
+        <h3 data-i="p2t">AI 乱改文件、假装测试通过？</h3>
+        <p data-i="p2d">并行任务各有独立临时副本（worktree），做完自动合入；没配验证或验证没过，绝不标绿。</p>
+        <div class="note" data-i="p2n">写代码任务开启隔离副本与验证命令，同时防止多任务互相踩文件。</div>
+      </div>
+      <div class="card">
+        <h3 data-i="p3t">好技能散在别的工具里？</h3>
+        <p data-i="p3d">把 Cursor / Claude / Codex 的 Skill 一键转换进来，按项目挂载，不污染 Git 仓库。</p>
+        <div class="note" data-i="p3n">先预览转换结果再导入插件池，支持按项目一键挂载 / 卸载 / 移除。</div>
+      </div>
     </section>
 
-    <h2 class="sec-title" data-i="shotTitle">📸 插件界面实景预览</h2>
-    <p class="shot-sub" data-i="shotSub">以下为哈基米工程队（HaGemi Crew）六大核心模块真实运行截图，点击任意图片可放大查看细节。</p>
+    <h2 class="sec-title" id="modules" data-i="modTitle">🧩 七大核心模块</h2>
+    <section class="grid-3">
+      <div class="card">
+        <h3 data-i="m1t">1. 💬 哈基米聊天室</h3>
+        <p data-i="m1d">多模型群聊与纯聊空间：13 张双语人格卡（含 Gemini 猫娘）、首轮盲答防附和、互相 @ 追麦、L2/L3 长期记忆、平行宇宙分叉与投票。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m2t">2. 🚀 执行控制台</h3>
+        <p data-i="m2d">自动找专家 → 先出只读方案 → 隔离沙箱执行；失败自动换模型重试，支持交叉审计、/swarm 编排指令与避坑规则沉淀。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m3t">3. ⚡ 模型与协作</h3>
+        <p data-i="m3d">接入便宜的外接模型渠道，一键测速并挂载到 IDE 菜单，多角色自动容灾；四档协作强度、实时省流账本与预算硬熔断。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m4t">4. 🎓 哈基米与规则</h3>
+        <p data-i="m4d">442 位领域哈基米 × 7 大跨职能团队，支持独立多轮会话与一键召唤；避坑经验沉淀为规则，按会话注入。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m5t">5. 🛒 Skills 市场</h3>
+        <p data-i="m5d">聚合三源 × 四生态，S/A/B 质量评级与详情页 README / 更新记录；支持按需翻译、本地收藏、GitHub 导入及一键转换挂载。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m6t">6. ✨ 提示词优化</h3>
+        <p data-i="m6d">内置 Prompt Optimizer 与 Gemini / Antigravity 专属模板，双栏 A/B 对比试跑，一键送入执行或存为避坑规则。</p>
+      </div>
+      <div class="card">
+        <h3 data-i="m7t">7. 🛡️ 保障与回放</h3>
+        <p data-i="m7d">断点续跑、/compact 压缩后续跑、安全工具自动确认、Fake-green 假绿守卫、预算硬熔断、Trace 因果回放与 MCP 能力直通台。</p>
+      </div>
+    </section>
+
+    <h2 class="sec-title" id="gallery" data-i="shotTitle">📸 插件界面实景预览</h2>
+    <p class="shot-sub" data-i="shotSub">以下为哈基米工程队（HaGemi Crew）核心模块真实运行截图（哈基米聊天室等新模块截图持续补充中），点击任意图片可放大查看细节。</p>
     <section class="gallery-grid">
-      <div class="shot-card" data-file="01-cockpit.png" data-shot="./assets/screenshots/01-cockpit.png"><img class="shot-thumb" src="./assets/screenshots/01-cockpit.png" alt="Execution Cockpit" /><div class="shot-meta"><h3 data-i="s1t">1. 执行控制台（Cockpit）</h3><p data-i="s1d">三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。</p></div></div>
-      <div class="shot-card" data-file="02-models.png" data-shot="./assets/screenshots/02-models.png"><img class="shot-thumb" src="./assets/screenshots/02-models.png" alt="Models and Collaboration" /><div class="shot-meta"><h3 data-i="s2t">2. 模型与协作（智能省流账本）</h3><p data-i="s2d">外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。</p></div></div>
-      <div class="shot-card" data-file="03-experts.png" data-shot="./assets/screenshots/03-experts.png"><img class="shot-thumb" src="./assets/screenshots/03-experts.png" alt="HaGemi Matrix and Rules" /><div class="shot-meta"><h3 data-i="s3t">3. 哈基米与规则</h3><p data-i="s3d">442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。</p></div></div>
-      <div class="shot-card" data-file="04-skills.png" data-shot="./assets/screenshots/04-skills.png"><img class="shot-thumb" src="./assets/screenshots/04-skills.png" alt="Skills Market" /><div class="shot-meta"><h3 data-i="s4t">4. Skills 市场</h3><p data-i="s4d">四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。</p></div></div>
-      <div class="shot-card" data-file="05-prompt.png" data-shot="./assets/screenshots/05-prompt.png"><img class="shot-thumb" src="./assets/screenshots/05-prompt.png" alt="Prompt Optimization" /><div class="shot-meta"><h3 data-i="s5t">5. 提示词优化</h3><p data-i="s5d">同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。</p></div></div>
-      <div class="shot-card" data-file="06-guard.png" data-shot="./assets/screenshots/06-guard.png"><img class="shot-thumb" src="./assets/screenshots/06-guard.png" alt="Safeguards and Replay" /><div class="shot-meta"><h3 data-i="s6t">6. 保障与回放</h3><p data-i="s6d">断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。</p></div></div>
+      <div class="shot-card" data-file="01-cockpit.png" data-shot="./assets/screenshots/01-cockpit.png"><img class="shot-thumb" src="./assets/screenshots/01-cockpit.png" alt="Execution Cockpit" /><div class="shot-meta"><h3 data-i="g1t">1. 执行控制台（Cockpit）</h3><p data-i="g1d">三步协同流、失败自动换模型、生成 /swarm 编排指令与沉淀避坑规则。</p></div></div>
+      <div class="shot-card" data-file="02-models.png" data-shot="./assets/screenshots/02-models.png"><img class="shot-thumb" src="./assets/screenshots/02-models.png" alt="Models and Collaboration" /><div class="shot-meta"><h3 data-i="g2t">2. 模型与协作（智能省流账本）</h3><p data-i="g2d">外接渠道测速、多角色自动容灾、时间段筛选、宿主额度卡片与省流走势图。</p></div></div>
+      <div class="shot-card" data-file="03-experts.png" data-shot="./assets/screenshots/03-experts.png"><img class="shot-thumb" src="./assets/screenshots/03-experts.png" alt="HaGemi Matrix and Rules" /><div class="shot-meta"><h3 data-i="g3t">3. 哈基米与规则</h3><p data-i="g3d">442 位领域哈基米 × 7 大团队、独立对话与避坑规则库。</p></div></div>
+      <div class="shot-card" data-file="04-skills.png" data-shot="./assets/screenshots/04-skills.png"><img class="shot-thumb" src="./assets/screenshots/04-skills.png" alt="Skills Market" /><div class="shot-meta"><h3 data-i="g4t">4. Skills 市场</h3><p data-i="g4d">三源四生态检索、S/A/B 评级筛选、红心收藏、一键转换与自定义 GitHub 仓库导入。</p></div></div>
+      <div class="shot-card" data-file="05-prompt.png" data-shot="./assets/screenshots/05-prompt.png"><img class="shot-thumb" src="./assets/screenshots/05-prompt.png" alt="Prompt Optimization" /><div class="shot-meta"><h3 data-i="g5t">5. 提示词优化</h3><p data-i="g5d">内置 Prompt Optimizer、Gemini 专属模板与双栏 A/B 对比试跑沙盒。</p></div></div>
+      <div class="shot-card" data-file="06-guard.png" data-shot="./assets/screenshots/06-guard.png"><img class="shot-thumb" src="./assets/screenshots/06-guard.png" alt="Safeguards and Replay" /><div class="shot-meta"><h3 data-i="g6t">6. 保障与回放</h3><p data-i="g6d">断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。</p></div></div>
     </section>
 
-    <h2 class="sec-title" data-i="tierTitle">🔥 四档协作强度（PreInvocation 自动派单）</h2>
+    <h2 class="sec-title" id="tiers" data-i="tierTitle">🔥 四档协作强度（自动派单）</h2>
     <section class="tiers">
       <div class="tier"><span class="tier-badge">Tier 0</span><h4 data-i="t0t">协作关闭</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t0d">完全静默，由主会话自行决策。</p></div>
       <div class="tier"><span class="tier-badge">Tier 1 · Default</span><h4 data-i="t1t">智能按需</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t1d">跳过闲聊，仅复杂任务触发派单提醒。</p></div>
@@ -200,9 +250,32 @@
       <div class="tier hot"><span class="tier-badge">Tier 3 · Max</span><h4 data-i="t3t">极核零耗</h4><p style="font-size:12.5px;color:var(--dim)" data-i="t3d">零手写零通读，外派闭环 + ≤20 行硬压缩回传。</p></div>
     </section>
 
+    <h2 class="sec-title" id="quickstart" data-i="quickTitle">🚀 3 步开始用</h2>
+    <section class="steps">
+      <div class="card">
+        <h3><span class="step-num">1</span><span data-i="q1t">安装插件</span></h3>
+        <p data-i="q1d">在 AGY Market 搜索「哈基米工程队」一键安装；或从 Releases 下载 hagemi-crew.tar.gz 解压到插件目录 hagemi-crew。</p>
+      </div>
+      <div class="card">
+        <h3><span class="step-num">2</span><span data-i="q2t">填入便宜的外接模型 API</span></h3>
+        <p data-i="q2d">打开「模型与协作」添加渠道，点击一键测速确认可用，再按需设置默认角色与容灾。</p>
+      </div>
+      <div class="card">
+        <h3><span class="step-num">3</span><span data-i="q3t">选协作档位直接开聊</span></h3>
+        <p data-i="q3d">推荐 Tier 2 强力协作（方案主脑定、干活外派）或 Tier 3 极核零耗（零手写零通读）；也可打开哈基米聊天室开房讨论。</p>
+      </div>
+    </section>
+
     <footer>
       <span data-i="footL">© 2026 HaGemi Crew (哈基米工程队) · MIT Open Source · Built for Google Antigravity</span>
-      <span>Feedback: <a href="mailto:adversity_e@proton.me" style="color:var(--accent)">adversity_e@proton.me</a></span>
+      <span class="foot-links">
+        <a href="https://github.com/ClearloveUzi7/hagemi-crew#readme" target="_blank" rel="noopener" data-i="lnkReadme">README</a>
+        <a href="https://glama.ai/mcp/servers/ClearloveUzi7/hagemi-crew" target="_blank" rel="noopener" data-i="lnkGlama">Glama</a>
+        <a href="https://modelscope.cn/mcp/servers/situ777/hagemi-crew" target="_blank" rel="noopener" data-i="lnkModelScope">ModelScope</a>
+        <a href="https://github.com/ClearloveUzi7/hagemi-crew/issues" target="_blank" rel="noopener" data-i="lnkIssues">GitHub Issues</a>
+        <a href="mailto:adversity_e@proton.me" data-i="lnkMail">✉ 反馈邮箱</a>
+        <span>v<span data-fact="version">2.4.2</span></span>
+      </span>
     </footer>
   </main>
 
@@ -212,69 +285,115 @@
     const DICT = {
       zh: {
         brand: '哈基米工程队',
-        heroTitle: '哈基米工程队 · Antigravity 全链路协作与省流工作台',
-        heroSub: '将 Google Antigravity 主脑调度与外接高性价比模型、442 位哈基米智囊、四生态 Skills 市场、提示词优化及断点续跑因果回放深度融为一体。',
-        ctaRel: '⬇ 下载发行版 (v2.3.3)',
+        heroTitle: '哈基米工程队 · 让 Antigravity 更省钱、更稳、更会干活',
+        heroSub: '把昂贵的主模型额度只花在动脑子上：写代码、查资料、跑测试可以自动外派给便宜的外接模型，做完再交回精简结果。',
+        ctaRel: '⬇ 下载最新发行版',
+        ctaStart: '🚀 3 分钟上手',
         ctaRepo: '查看 GitHub 仓库',
-        ctaMail: '📧 反馈与合作',
-        s1: '重度任务主脑额度节省',
+        s1: '重度任务主脑额度节省（需配置外接模型）',
         s2: '领域哈基米与跨职能大队',
         s3: '关闭 → 智能 → 强力协作 → 极核零耗',
-        s4: 'Skills / MCP / Workflows / Tools',
-        modTitle: '🧩 六大核心模块',
-        m1t: '1. 执行控制台', m1d: '哈基米匹配 → 只读会诊 → 沙箱执行，支持 autoHeal 换模型自愈、🐝 一键生成 /swarm 三段式编排指令与 📌 沉淀避坑规则。',
-        m2t: '2. 模型与协作', m2d: '外接渠道测速与移除不通模型、按系列/前缀分组挂载到 IDE 菜单、13 角色跨渠道容灾、⚡ 一键智能分配模型与智能省流账本。',
-        m3t: '3. 哈基米与规则', m3d: '442 位领域哈基米（含 A/B/C/F 行为纪律评分）× 7 大团队，支持独立多轮会话与 .agy/rules/rules.json 避坑规则注入。',
-        m4t: '4. Skills 市场', m4d: '多源聚合四大生态、S/A/B 评级筛选、弹窗选模型精译、红心收藏、GitHub 自定义导入及全局/项目一键装卸。',
-        m5t: '5. 提示词优化', m5d: '同源内置 Prompt Optimizer + Gemini / Antigravity 特调模板 + 双栏 A/B 对比试跑沙盒，一键送入执行或存为规则。',
-        m6t: '6. 保障与回放', m6d: '内置断点续跑、/compact 压缩后续跑、安全工具 Auto-Confirm 拦截、Trace 因果回放与 20 项底层能力直通台。',
+        s4: 'MCP 能力直通台（四生态 Skills）',
+        painTitle: '💡 3 个常见痛点 → 我们怎么解决',
+        p1t: '额度一下午烧光？',
+        p1d: '长命令自动保鲜缓存 + 重复读文件自动拦截 + 大输出 JSON 自动压短（只留异常，完整日志本地可查）。',
+        p1n: '缓存保鲜与钩子改写在 Antigravity 宿主环境启用，行为取决于宿主钩子能力。',
+        p2t: 'AI 乱改文件、假装测试通过？',
+        p2d: '并行任务各有独立临时副本（worktree），做完自动合入；没配验证或验证没过，绝不标绿。',
+        p2n: '写代码任务开启隔离副本与验证命令，同时防止多任务互相踩文件。',
+        p3t: '好技能散在别的工具里？',
+        p3d: '把 Cursor / Claude / Codex 的 Skill 一键转换进来，按项目挂载，不污染 Git 仓库。',
+        p3n: '先预览转换结果再导入插件池，支持按项目一键挂载 / 卸载 / 移除。',
+        modTitle: '🧩 七大核心模块',
+        m1t: '1. 💬 哈基米聊天室',
+        m1d: '多模型群聊与纯聊空间：13 张双语人格卡（含 Gemini 猫娘）、首轮盲答防附和、互相 @ 追麦、L2/L3 长期记忆、平行宇宙分叉与投票。',
+        m2t: '2. 🚀 执行控制台',
+        m2d: '自动找专家 → 先出只读方案 → 隔离沙箱执行；失败自动换模型重试，支持交叉审计、/swarm 编排指令与避坑规则沉淀。',
+        m3t: '3. ⚡ 模型与协作',
+        m3d: '接入便宜的外接模型渠道，一键测速并挂载到 IDE 菜单，多角色自动容灾；四档协作强度、实时省流账本与预算硬熔断。',
+        m4t: '4. 🎓 哈基米与规则',
+        m4d: '442 位领域哈基米 × 7 大跨职能团队，支持独立多轮会话与一键召唤；避坑经验沉淀为规则，按会话注入。',
+        m5t: '5. 🛒 Skills 市场',
+        m5d: '聚合三源 × 四生态，S/A/B 质量评级与详情页 README / 更新记录；支持按需翻译、本地收藏、GitHub 导入及一键转换挂载。',
+        m6t: '6. ✨ 提示词优化',
+        m6d: '内置 Prompt Optimizer 与 Gemini / Antigravity 专属模板，双栏 A/B 对比试跑，一键送入执行或存为避坑规则。',
+        m7t: '7. 🛡️ 保障与回放',
+        m7d: '断点续跑、/compact 压缩后续跑、安全工具自动确认、Fake-green 假绿守卫、预算硬熔断、Trace 因果回放与 MCP 能力直通台。',
         shotTitle: '📸 插件界面实景预览',
-        shotSub: '以下为哈基米工程队（HaGemi Crew）六大核心模块真实运行截图，点击任意图片可放大查看细节。',
-        s1t: '1. 执行控制台（Cockpit）', s1d: '三步协同流、autoHeal 自愈、🐝 生成 /swarm 编排指令与 📌 沉淀避坑规则。',
-        s2t: '2. 模型与协作（智能省流账本）', s2d: '外接渠道测速、13 角色自动容灾、时间段筛选、周参考额度估算与 SVG 省流走势图。',
-        s3t: '3. 哈基米与规则', s3d: '442 位领域哈基米（A/B/C/F 评分）× 7 大团队、独立对话与避坑规则库。',
-        s4t: '4. Skills 市场', s4d: '四大生态多源检索、S/A/B 评级筛选、红心收藏与自定义 GitHub 仓库导入。',
-        s5t: '5. 提示词优化', s5d: '同源内置 Prompt Optimizer、Gemini 特调模板与双栏 A/B 对比试跑沙盒。',
-        s6t: '6. 保障与回放', s6d: '断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。',
-        tierTitle: '🔥 四档协作强度（PreInvocation 自动派单）',
+        shotSub: '以下为哈基米工程队（HaGemi Crew）核心模块真实运行截图（哈基米聊天室等新模块截图持续补充中），点击任意图片可放大查看细节。',
+        g1t: '1. 执行控制台（Cockpit）', g1d: '三步协同流、失败自动换模型、生成 /swarm 编排指令与沉淀避坑规则。',
+        g2t: '2. 模型与协作（智能省流账本）', g2d: '外接渠道测速、多角色自动容灾、时间段筛选、宿主额度卡片与省流走势图。',
+        g3t: '3. 哈基米与规则', g3d: '442 位领域哈基米 × 7 大团队、独立对话与避坑规则库。',
+        g4t: '4. Skills 市场', g4d: '三源四生态检索、S/A/B 评级筛选、红心收藏、一键转换与自定义 GitHub 仓库导入。',
+        g5t: '5. 提示词优化', g5d: '内置 Prompt Optimizer、Gemini 专属模板与双栏 A/B 对比试跑沙盒。',
+        g6t: '6. 保障与回放', g6d: '断点续跑、/compact 压缩后续跑、安全工具自动确认与 Trace 因果回放。',
+        tierTitle: '🔥 四档协作强度（自动派单）',
         t0t: '协作关闭', t0d: '完全静默，由主会话自行决策。',
         t1t: '智能按需', t1d: '跳过闲聊，仅复杂任务触发派单提醒。',
         t2t: '强力协作', t2d: '主脑定方案与抽查，编码、多文件扫描与审计全外派（回传 ≤25 行）。',
         t3t: '极核零耗', t3d: '零手写零通读，外派闭环 + ≤20 行硬压缩回传。',
-        footL: '© 2026 HaGemi Crew (哈基米工程队) · MIT Open Source · Built for Google Antigravity'
+        quickTitle: '🚀 3 步开始用',
+        q1t: '安装插件', q1d: '在 AGY Market 搜索「哈基米工程队」一键安装；或从 Releases 下载 hagemi-crew.tar.gz 解压到插件目录 hagemi-crew。',
+        q2t: '填入便宜的外接模型 API', q2d: '打开「模型与协作」添加渠道，点击一键测速确认可用，再按需设置默认角色与容灾。',
+        q3t: '选协作档位直接开聊', q3d: '推荐 Tier 2 强力协作（方案主脑定、干活外派）或 Tier 3 极核零耗（零手写零通读）；也可打开哈基米聊天室开房讨论。',
+        footL: '© 2026 HaGemi Crew (哈基米工程队) · MIT Open Source · Built for Google Antigravity',
+        lnkReadme: 'README', lnkGlama: 'Glama', lnkModelScope: 'ModelScope', lnkIssues: 'GitHub Issues', lnkMail: '✉ 反馈邮箱'
       },
       en: {
         brand: 'HaGemi Crew',
-        heroTitle: 'HaGemi Crew · Multi-Model Orchestration & Quota-Saving Workbench',
-        heroSub: 'Unifies Google Antigravity orchestration with external cost-effective models, 442 HaGemi specialists, 4-ecosystem Skills Market, Prompt Optimization, and Auto-Resume Causal Replay.',
-        ctaRel: '⬇ Download Release (v2.3.3)',
+        heroTitle: 'HaGemi Crew · Cheaper, Steadier, Smarter Antigravity',
+        heroSub: 'Spend expensive primary-model quota only on thinking: coding, research, and tests can be delegated to cheaper external models, returning compact results.',
+        ctaRel: '⬇ Download Latest Release',
+        ctaStart: '🚀 Quick Start in 3 Minutes',
         ctaRepo: 'View on GitHub',
-        ctaMail: '📧 Feedback & Contact',
-        s1: 'Primary Quota Saved on Heavy Tasks',
+        s1: 'Primary Quota Saved on Heavy Tasks (needs external models)',
         s2: 'Domain HaGemi & Cross-Functional Squads',
         s3: 'OFF -> Smart -> Strong Collab -> Zero-Burn',
-        s4: 'Skills / MCP / Workflows / Tools',
-        modTitle: '🧩 Six Core Modules',
-        m1t: '1. Execution Cockpit', m1d: 'HaGemi Match -> Read-Only Plan -> Sandbox Execution with autoHeal failover, 🐝 /swarm generator & 📌 Distill Rule.',
-        m2t: '2. Models & Collaboration', m2d: 'Channel speed tests & pruning, grouped IDE menu mounting, 13-role failover, ⚡ Auto-Assign Models & Smart Token Ledger with SVG charts.',
-        m3t: '3. HaGemi & Rules', m3d: '442 specialists (with A/B/C/F discipline grades) × 7 squads, standalone multi-turn chat, and .agy/rules/rules.json guardrails.',
-        m4t: '4. Skills Market', m4d: 'Multi-source 4-ecosystem search, S/A/B grading, model-selected AI translation, favorites, custom GitHub import & local scan.',
-        m5t: '5. Prompt Optimization', m5d: 'Built-in Prompt Optimizer + Gemini/Antigravity presets + side-by-side A/B Test Sandbox with 1-click export.',
-        m6t: '6. Safeguards & Replay', m6d: 'Auto-Resume, post-/compact resume, Safe-Tool Auto-Confirm, Causal Trace Replay & 20 low-level tools.',
+        s4: 'MCP Power Tools (4-Ecosystem Skills)',
+        painTitle: '💡 3 Common Pain Points -> How We Solve Them',
+        p1t: 'Quota burned in an afternoon?',
+        p1d: 'Cache keep-alive on long commands + duplicate-read blocking + compact JSON tool output (keep anomalies, full log saved locally).',
+        p1n: 'Cache keep-alive and hook rewrites run in the Antigravity host and depend on host hook support.',
+        p2t: 'AI edits files recklessly or fakes passing tests?',
+        p2d: 'Concurrent tasks run in isolated temporary worktrees and merge patches back; missing or failed verification is never marked green.',
+        p2n: 'Enable isolated worktrees and verify commands for edit tasks to prevent collisions.',
+        p3t: 'Good skills scattered across other tools?',
+        p3d: 'One-click convert Skills from Cursor / Claude / Codex, mount per project, and keep Git clean.',
+        p3n: 'Preview conversions first, import into the plugin pool, then mount / unmount / remove per project.',
+        modTitle: '🧩 Seven Core Modules',
+        m1t: '1. 💬 HaGemi Chatroom',
+        m1d: 'Multi-model group chat and lounge: 13 bilingual personas (including Gemini Catgirl), blind first round against sycophancy, @ mentions, L2/L3 memory, parallel universes & voting.',
+        m2t: '2. 🚀 Execution Cockpit',
+        m2d: 'Auto-match specialists -> read-only plan -> sandboxed execution; auto model failover, cross-audit, /swarm generator & rule distillation.',
+        m3t: '3. ⚡ Models & Collaboration',
+        m3d: 'Connect affordable external models, speed test & mount into IDE menus, multi-role failover; 4-tier collaboration, live token ledger & hard budget breaker.',
+        m4t: '4. 🎓 HaGemi & Rules',
+        m4d: '442 domain HaGemi × 7 cross-functional squads with standalone multi-turn chat; distill guardrails and inject per session.',
+        m5t: '5. 🛒 Skills Market',
+        m5d: '3 sources × 4 ecosystems, S/A/B grading, README / release notes in detail view; on-demand translation, favorites, GitHub import & one-click conversion.',
+        m6t: '6. ✨ Prompt Optimization',
+        m6d: 'Built-in Prompt Optimizer with Gemini / Antigravity presets and side-by-side A/B sandbox; send to cockpit or save as rule.',
+        m7t: '7. 🛡️ Safeguards & Replay',
+        m7d: 'Auto-resume, post-/compact resume, safe-tool auto-confirm, Fake-green guard, hard budget breaker, causal trace replay & MCP tools.',
         shotTitle: '📸 Live Plugin UI Preview',
-        shotSub: 'Real screenshots captured from all six core modules of HaGemi Crew. Click any card to zoom in.',
-        s1t: '1. Execution Cockpit', s1d: '3-step workflow, autoHeal failover, 🐝 /swarm generator & 📌 Distill Rule.',
-        s2t: '2. Models & Collaboration (Smart Ledger)', s2d: 'Channel speed tests, 13-role failover, time filters, weekly quota % & SVG trend chart.',
-        s3t: '3. HaGemi & Rules', s3d: '442 domain HaGemi (A/B/C/F grades) × 7 squads, standalone chat & guardrails.',
-        s4t: '4. Skills Market', s4d: '4-ecosystem multi-source search, S/A/B grading, favorites & custom GitHub import.',
-        s5t: '5. Prompt Optimization', s5d: 'Built-in Prompt Optimizer, Gemini presets & side-by-side A/B Test Sandbox.',
-        s6t: '6. Safeguards & Replay', s6d: 'Auto-Resume, post-/compact resume, Safe-Tool Auto-Confirm & Causal Replay.',
-        tierTitle: '🔥 Four-Tier Collaboration Intensity (PreInvocation)',
+        shotSub: 'Real screenshots captured from core modules of HaGemi Crew (new modules such as Chatroom will be added); click any card to zoom in.',
+        g1t: '1. Execution Cockpit', g1d: '3-step workflow, auto model failover, /swarm generator & rule distillation.',
+        g2t: '2. Models & Collaboration (Smart Ledger)', g2d: 'Channel speed tests, multi-role failover, time filters, host quota card & SVG trend chart.',
+        g3t: '3. HaGemi & Rules', g3d: '442 domain HaGemi × 7 squads, standalone chat & guardrails.',
+        g4t: '4. Skills Market', g4d: '3 sources × 4 ecosystems, S/A/B grading, favorites, one-click conversion & custom GitHub import.',
+        g5t: '5. Prompt Optimization', g5d: 'Built-in Prompt Optimizer, Gemini presets & side-by-side A/B Test Sandbox.',
+        g6t: '6. Safeguards & Replay', g6d: 'Auto-resume, post-/compact resume, safe-tool auto-confirm & causal replay.',
+        tierTitle: '🔥 Four-Tier Collaboration Intensity (Auto Dispatch)',
         t0t: 'Collab OFF', t0d: 'Silent mode; primary model decides everything.',
         t1t: 'Smart', t1d: 'Skips casual chat; triggers on complex tasks.',
         t2t: 'Strong Collab', t2d: 'Primary plans & spot-checks; coding, multi-file scans & audits delegated (<=25-line return).',
         t3t: 'Zero-Burn', t3d: 'Zero hand-edits/bulk-reads; full worker loop + compact <=20-line return.',
-        footL: '© 2026 HaGemi Crew · MIT Open Source · Built for Google Antigravity'
+        quickTitle: '🚀 Quick Start in 3 Steps',
+        q1t: 'Install the Plugin', q1d: 'Install from AGY Market, or download hagemi-crew.tar.gz from Releases and extract into the hagemi-crew plugin directory.',
+        q2t: 'Add an Affordable External Model', q2d: 'Open Models & Collaboration, add a provider, run the speed test, then configure default roles and failover.',
+        q3t: 'Pick a Tier and Start Chatting', q3d: 'Try Tier 2 Strong Collab (primary plans, workers execute) or Tier 3 Zero-Burn; or open the Chatroom for group discussion.',
+        footL: '© 2026 HaGemi Crew · MIT Open Source · Built for Google Antigravity',
+        lnkReadme: 'README', lnkGlama: 'Glama', lnkModelScope: 'ModelScope', lnkIssues: 'GitHub Issues', lnkMail: '✉ Contact'
       }
     };
     let lang = 'zh';

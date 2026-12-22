@@ -110,7 +110,7 @@
 ## 📦 Installation & One-Click Updates
 
 - **Requirements**: Google Antigravity Desktop / IDE + Node.js `>= 22.5` (Node.js 24+ recommended; built-in `node:sqlite` for long-term memory index, zero external npm runtime dependencies)
-- **Install**: Download `hagemi-crew.tar.gz` from [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases) and extract into `%USERPROFILE%\.gemini\config\plugins\stitu-o-workbench` (Windows) or `~/.gemini/config/plugins/stitu-o-workbench` (macOS/Linux), then restart Antigravity.
+- **Install**: Install from **AGY Market** (`hagemi-crew`), or download `hagemi-crew.tar.gz` from [**Releases**](https://github.com/ClearloveUzi7/hagemi-crew/releases/latest) and extract into `%USERPROFILE%\.gemini\config\plugins\hagemi-crew` (Windows) or `~/.gemini/config/plugins/hagemi-crew` (macOS/Linux), then restart Antigravity.
 - **Updates**: Open **⚙ Settings** or **Guide** to auto-check versions and run **⬇ Update Now**.
 
 ---
