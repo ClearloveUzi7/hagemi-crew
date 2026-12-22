@@ -26,65 +26,89 @@
 
 ---
 
-## 🎯 What It Is
+## What Is This, in Plain English?
 
-**HaGemi Crew** is an all-in-one multi-model collaboration, quota-saving orchestration, and multi-persona chatroom workbench built natively for **Google Antigravity** — engineered both for serious software delivery and relaxed late-night conversations.
+Using Google Antigravity every day usually runs into three annoyances: **your main model quota burns too fast**, **long tasks stall or die halfway**, and **a single AI tends to just agree with you**.
 
-- **Save 50%–80% Primary-Model Quota**: Offload heavy file reads/writes, multi-file refactors, log diagnostics, and iterative trial-and-error to your own cost-effective external models while the primary session stays focused on planning and verification.
-- **Not Just a Tool — A Living Crew**: Bundles **442 domain HaGemi specialists across 7 cross-functional squads** + the new **💬 HaGemi Chatroom** (blind Round-1 anti-sycophancy, heterogeneous cross-model debate, 13 built-in bilingual personas including **🐱 Gemini Catgirl**, L2/L3 room memory & cross-room persona memory).
-- **Production Safeguards Built In**: Heterogeneous adversarial code audit (Hakimi Hiss Duel), Fake-green guard, hard budget circuit breaker, auto-resume, self-healing CDP auto-confirm, and one-click full backup/migration.
+**HaGemi Crew** gives Antigravity a friendly sidekick team that saves money, gets real work done, and hangs out when you just want to chat:
 
-> 📋 **Changelog**: Version history has moved to [CHANGELOG.md](./CHANGELOG.md). For published release notes, see [GitHub Releases](https://github.com/ClearloveUzi7/hagemi-crew/releases) (AGY Market's Changelog tab only renders release notes when an update is available).
+- **Smart models think; cheaper models do the heavy lifting**: Send repetitive file reading, repo scanning, scoped edits, test runs, and log digging to your own affordable external models (DeepSeek, OpenRouter, or local Ollama). Your main model focuses on planning and reviewing. Typical quota savings: **50%–80%** (depends on your external model and chosen tier).
+- **Serious for coding, fun after hours**: Includes **442 specialized AI roles across 7 squads** plus the **HaGemi Chatroom** — a group chat where different models debate without echoing each other, or unwind in the **Midnight Lounge** with **🐱 Gemini Catgirl**. Memories stay intact even if you switch models.
+- **Built to stay safe and predictable**: Budget caps stop runaway spending, interrupted runs can resume, parallel edits can run in isolated Git worktrees, and everything packs into a single backup file when you switch computers.
 
 ---
 
-## 🧩 Seven Core Modules
+## Seven Modules at a Glance
 
-| Module | Highlights |
+| Module | What It Does |
 | :--- | :--- |
-| **💬 HaGemi Chatroom** *(NEW)* | Heterogeneous multi-model group chat & casual lounge: 6 one-click templates (incl. **🛋️ Midnight Lounge**), **13 built-in bilingual personas (incl. 🐱 Gemini Catgirl)**, **8,000-char** custom persona editor, orthogonal **442 HaGemi × Persona** pairing, blind Round-1 + auto cross-debate + **mutual `@` relay** + **🔥 Auto-Chat ×3**, 3-tier reply length, privacy-sanitized file attachments, live member online probes, room pinning & unread dots, **L2/L3 room memory + cross-room persona memory**, 3-layer eval & **🎯 5-Slot Smart Seating**, **🌿 parallel-universe fork**, **🗳️ structured all-member voting**, lightweight lorebook, **🎧 Listen-to-Roundtable podcast**, workspace file/`git diff` slices, room token budget bar & hard stop, speaker trigger-reason tags, one-click consensus → Execution Cockpit / red-team opinion → guardrail library, and `so_room_*` MCP linkage |
-| **🚀 Execution Cockpit** | 3-step workflow (HaGemi intent matching → read-only consultation → sandbox dispatch), `autoHeal` failover retries, adversarial cross-audit findings board, `🐝 Generate Swarm Plan`, and `📌 Distill Guardrail Rule` |
-| **⚡ Models & Collaboration** | External provider management, one-click model speed testing & unreachable pruning, grouped mounting into the IDE model menu, 13 routing roles with cross-channel failover, `⚡ Auto-Assign Models`, **4-tier collaboration intensity (0–3 with bilingual hover tooltips)**, and a live-refreshing Smart Token-Saving Ledger |
-| **🎓 HaGemi & Rules** | **442 domain HaGemi specialists** (with A/B/C/F behavioral discipline scores) × **7 cross-functional squads**; one-click summon, standalone chat, session mounting, and `.agy/rules/rules.json` guardrail library |
-| **🛒 Skills Market** | Aggregates 3 sources (skills.sh / SkillForge / custom GitHub) × 4 ecosystems (Skills / MCP Servers / Workflows / Tools), `S/A/B` quality grading, layered card layout with **one-click copy repo URL**, detail modal with **homepage README and Releases/commit updates** (no built-in auto-translation; on-demand model translation button), model-selectable translation, local favorites, custom GitHub repo import, and one-click local install/uninstall |
-| **✨ Prompt Optimization** | Built-in Prompt Optimizer (dark/light + ZH/EN), Gemini/Antigravity presets, and a side-by-side A/B sandbox — send directly to Cockpit or save as a rule |
-| **🛡️ Safeguards & Replay** | Auto-resume, post-`/compact` resume, safe-tool auto-confirm (auto-reinstalls within 2s after CDP reload), Fake-green guard, budget circuit breaker, Trace causal replay, and 26 MCP tools |
+| **💬 HaGemi Chatroom** | A group chat for multiple AI models: 6 starter templates (including **🛋️ Midnight Lounge**), **13 built-in bilingual personas** (like 🐱 Gemini Catgirl and friendly critics), custom long personas, `@` mentions, blind Round-1 debates to stop echo chambers, long-term memory, and one-click send-to-Cockpit when you reach a decision |
+| **🚀 Execution Cockpit** | Your task hub: pick an expert, draft a plan, and dispatch the work. Failed tasks can auto-retry on another model, two different models can review each other's fixes, and lessons learned can be saved as reusable rules |
+| **⚡ Models & Collaboration** | Manage your external model providers, speed-test and prune dead endpoints, pick a **0–3 collaboration tier**, inspect your **live token-saving ledger** (comparing host models and external models side by side), and set hourly budget caps |
+| **🎓 HaGemi & Rules** | **442 role specialists × 7 squads** (coding, debugging, design, writing, review, and more) ready to summon in one click, plus your project's guardrail rules library |
+| **🛒 Skills Market** | Browse community skills, MCP tools, and workflows from multiple sources: quality ratings, README and update history, one-click copy repo URL, optional on-demand translation using your chosen model, and one-click local install/uninstall |
+| **✨ Prompt Optimization** | Rewrite rough prompts into clearer instructions, test two versions side by side in an A/B sandbox, and send the winner straight to the Cockpit |
+| **🛡️ Safeguards & Replay** | Safety net and history: resume interrupted runs, catch fake-passing tests, replay step-by-step traces, and access **26 MCP tools** directly |
 
 ---
 
-## 🔥 Five Signature Strengths
+## 🐣 5-Minute Quickstart for Beginners
 
-### 1. 💬 HaGemi Chatroom: Heterogeneous Multi-Model Debate & Casual Lounge
-- **Anti-Sycophancy Engine**: `debate` & `warroom` run **Blind Round 1 → Reveal → Auto Cross-Discussion**, preventing echo-chamber agreement; supports `[PASS]` convergence and per-member failover.
-- **True IM Feel**: Left/right bubbles with reserved `avatarUrl` slots, `Enter` instant optimistic send (incoming replies never interrupt typing), `@All` & `@` autocomplete popup, **mutual `@` follow-up relay**, **🔥 Auto-Chat ×3**, 3-tier reply length (`Short / Medium / Detailed`), **📎 file attachments**, room pinning, and unread red dots.
-- **Model-Independent Long-Term Memory**: L3 shared room facts, per-member private notebooks, cross-room persona memory (`persona-memory.json`), and L2 past episodes — **switching a member's underlying model never loses their memory**.
-- **Main-Session MCP Linkage**: 5 `so_room_*` tools — `so_room_list`, `so_room_create`, `so_room_discuss`, `so_room_summary`, and `so_room_say` — strictly enforce a **≤ 1,500-char compact summary** return contract so raw transcripts never bloat the primary context.
+No need to learn every button on day one — just follow these **4 steps**:
 
-### 2. 🎛️ Four-Tier Collaboration Intensity (0–3)
-- `0 · Off` → `1 · Smart (default)` → `2 · Strong Collab` → `3 · Zero-Burn` — typically saving **50%–80%** of primary-model quota. (Legacy 6-tier configs auto-migrate: `always/dual → collab`, `invincible/zero-burn → supreme`.) The hook fixes two silent failures (missing injection and inverted external-model check) and hard-truncates worker returns in the backend (tier 2 ≤25 lines / tier 3 ≤20 lines, full logs saved under `run-logs/`).
+### Step 1: Install and open
+Follow the Installation section below, restart Antigravity, and open **HaGemi Crew** from the sidebar.
+- On your first run (with no external provider added yet), a **30-second setup wizard** opens automatically.
+- Press **`Ctrl+K` (`⌘K` on macOS)** anytime to jump to any tab, switch themes/languages, or reopen the setup wizard.
 
-### 3. 📊 Live Smart Token-Saving Ledger & Budget Hard Breaker
-- Lightweight live refresh about every 3.5s (ledger & main-session summary) with a full refresh about every 14s; supports `24h / 7d / 30d / all` and custom date ranges;
-- Persistent hourly analytics ledger (`analytics-ledger.json`): old hourly trends and cumulative totals survive run-index rotation past the 200-entry cap;
-- The "record main-session external models" toggle now probes the desktop runtime patch and tells you to re-run the patch script if `main-session-usage.jsonl` recording is not installed;
-- Smart chatroom accounting: **debate/warroom** counts as primary offload savings, while **casual lounge** records external usage only;
-- Built-in **hourly token hard caps + consecutive-failure breaker** stop spending automatically.
+### Step 2: Add one affordable external model (key step)
+1. Open **Models & Collaboration** and add any OpenAI-compatible provider (DeepSeek, OpenRouter, or local Ollama work great).
+2. Click **Test / Speed Test** to confirm it responds and remove any unreachable models.
+3. *Good to know*: You can still use the **specialist library, Prompt Optimizer, and Skills Market** without an external API key — you only need one to unlock quota-saving offloading.
 
-### 4. ⚔️ Adversarial Cross-Audit (Hakimi Hiss Duel)
-- Multiple heterogeneous models audit against a shared findings board (±5-line fingerprint dedup + file soft-locks), cross-fix, and undergo independent challenger verification (`PASS` / `REJECT_WITH_HISS`).
+### Step 3: Pick a collaboration tier
+Switch anytime at the top of **Models & Collaboration**:
 
-### 5. 💾 One-Click Full Backup & Cross-PC Migration
-- Export `stitu-full-config-*.json` (with or without API keys) to migrate **model providers, guardrail rules, preferences, all chatrooms, custom long personas, user identity, and L2/L3/cross-room memories** in one click.
+| Tier | Name | Best for |
+| :---: | :--- | :--- |
+| `0` | **Off** | Stay completely silent — Antigravity's main model handles everything |
+| `1` | **Smart (default for beginners)** | Ignores casual chat; suggests offloading only on multi-file edits, debugging, or bigger tasks |
+| `2` | **Strong Collab** | Main model plans & reviews; coding, scanning, and cross-checks go to external models with short summaries |
+| `3` | **Zero-Burn** | Maximum savings: main model only plans, dispatches, and verifies while external workers do the rest |
 
-### 6. 🩺 Provider Health Scoring & 3-Tier Gray Degradation
-- Each external provider keeps a 20-sample sliding-window health score (0–100; success rate, latency, consecutive failures) across **healthy / degraded (25% gray probation) / quarantined (90s cooldown)** states;
-- Model routing and candidate selection prefer healthy providers and promote degraded ones via 25% gray probing so unstable channels stop getting hit; provider cards show an inline **SVG latency sparkline** and a reset button (`GET /api/orch/health`, `POST /api/orch/health/reset`).
+### Step 4: Pick something fun to try
+- **Save quota while coding**: Chat in Antigravity normally or dispatch from **Execution Cockpit**; track progress, steps, and token usage live on the board.
+- **Stress-test an idea**: Open **HaGemi Chatroom** with a debate template and blind Round 1 so models give independent opinions instead of flattering each other.
+- **Just unwind**: Hop into **Midnight Lounge** with 🐱 Gemini Catgirl or a witty critic.
+- **Share a recap**: Export a **Weekly PNG Poster** from the Cockpit (rendered locally on Canvas — nothing is uploaded).
 
-### 7. ⌘K Command Palette, 30s Onboarding, Swimlane & Weekly PNG Poster
-- **Global `Ctrl+K` / `⌘K` command palette**: bilingual fuzzy search with recent-commands pinning, jump to any of the 7 views, switch collaboration tiers 0–3, theme, language, or reopen the wizard;
-- **30s first-run onboarding wizard**: auto-opens only when onboarding is incomplete and no external provider exists (DeepSeek / OpenRouter / Ollama presets → collaboration tier → quick starts), reopenable anytime from the palette;
-- **Multi-role task swimlane** in the Execution Cockpit: SVG timeline lanes per role/provider over recent and historical runs (click a bar to select that run);
-- **One-click weekly PNG poster**: generated locally via Canvas (zero cloud upload), themes aware, summarizing dispatched runs, offloaded compute, estimated savings, and provider health ranking.
+### FAQ
+- **Q: How do I move everything to a new computer?**  
+  Open **Guide** or **⚙ Settings** to export a single backup file (choose whether to include API keys or sanitize them), then import it on the new machine — providers, rules, chatrooms, and memories all come along.
+- **Q: Why do TTFT and average latency show `—` for host models?**  
+  Antigravity's own `transcript.jsonl` logs don't record TTFT or request duration fields. We only show real recorded tokens rather than guessing; external workers show full measured timing.
+- **Q: How do I prevent runaway token bills?**  
+  Set an hourly token hard cap and consecutive-failure limit in **Models & Collaboration** — it automatically stops when hit.
+- **Q: Will it spam extra prompts into every message?**  
+  Reminders are deduplicated per session and skipped for short confirmations. Switch to tier `0` (Off) anytime for zero prompts.
+
+---
+
+<details>
+<summary><b>🔧 Technical Details for Power Users (click to expand)</b></summary>
+
+- **Adversarial Cross-Audit (Hakimi Hiss Duel)**: Multiple heterogeneous models audit against a shared findings board (±5-line fingerprint dedup + file soft-locks), cross-fix, and undergo independent challenger verification (`PASS` / `REJECT_WITH_HISS`).
+- **Isolated Worktrees & Dependency Chains**: External edits support `useWorktree` (isolated Git worktree from HEAD, patch applied back) and `dependsOn` guards; backend responses hard-truncate (tier 2 ≤25 lines / tier 3 ≤20 lines) with full logs saved under `run-logs/`.
+- **Why external-model sessions prefer `so_worker_execute` over native `invoke_subagent`**: When multiple hook plugins are installed, native subagent routing markers can be pushed out of the initial user message — causing HTTP 409 or silent fallback to the host default model. `so_worker_execute` calls your configured external provider directly and logs accurately to the savings ledger.
+- **Provider Health Scoring & Gray Degradation**: 20-sample sliding-window score (0–100) across **healthy / degraded (25% gray probation) / quarantined (90s cooldown)** states with inline SVG latency sparklines and a reset button.
+- **Persistent Hourly Ledger**: `analytics-ledger.json` keeps hourly trends and totals even after the 200-entry run index rotates; debate/warroom chatrooms count toward offload savings while casual lounges track external spend only.
+- **Model-Independent Memory**: L2 episode recaps, L3 shared room facts, private notebooks, and cross-room persona memory (`persona-memory.json`) survive model switches.
+- **Main-Session MCP Linkage**: 5 `so_room_*` tools (`list / create / discuss / summary / say`) enforce a ≤1,500-char compact summary contract.
+- **Safeguards**: Auto-resume, post-`/compact` resume, Fake-green guard, self-healing CDP auto-confirm (re-injects within 2s after reload), and 26 canonical MCP tools.
+
+</details>
+
+> 📋 Version history lives in [CHANGELOG.md](./CHANGELOG.md). Release notes are published on GitHub Releases.
 
 ---
 
