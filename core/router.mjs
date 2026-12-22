@@ -24,6 +24,7 @@ import { createRunner } from './hook-runner.mjs';
 import { createGate } from './safety-gate.mjs';
 import { createDegradation } from './degradation.mjs';
 import { selectReachableCandidate, recordHealth, cacheKey } from './model-probe.mjs';
+import { getSharedMemoryIndex, recallProjectMemory } from './worker-memory-recall.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -215,6 +216,17 @@ export function createRouter(options = {}) {
               }
               preflightTriedKeys = (preRes._preflight?.tried || []).map(t => `${t.providerId}::${t.model}`);
               args = { ...args, provider: preRes.provider, model: preRes.model };
+            }
+            if (toolName === 'so_worker_execute' && args?.task) {
+              const rec = recallProjectMemory(getSharedMemoryIndex(), {
+                cwd: args?.cwd,
+                task: args.task,
+                noMemoryRecall: Boolean(args?.noMemoryRecall),
+              });
+              if (rec.hitCount > 0) {
+                args = { ...args, task: rec.appendedTask };
+                if (bus?.traceNode) bus.traceNode(tid, 'memory', '记忆召回', `命中 ${rec.hitCount} 条项目约束`, tid);
+              }
             }
           }
           let rpcTimeoutMs = 30000;
