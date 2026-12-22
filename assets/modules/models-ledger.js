@@ -913,21 +913,86 @@ async function refreshModelsHub() {
       renderLedgerSessions();
       window._renderLedgerSessions = renderLedgerSessions;
       if ($('#orch-analytics-table')) {
-        const rows = an.byModel || [];
-        const pricingByProv = {};
-        provs.forEach(p => { if (p.pricing) pricingByProv[p.id] = p.pricing; });
-        $('#orch-analytics-table').innerHTML = rows.length
-          ? `<div style="display:grid;gap:6px">${rows.map(m => {
-              const pid = String(m.key || '').split(':')[0];
-              const pr = pricingByProv[pid];
-              const estCost = pr ? (((m.tokens || 0) / 1e6) * (Number(pr.inputPer1M ?? pr.input ?? 0) + Number(pr.outputPer1M ?? pr.output ?? 0)) / 2).toFixed(4) + ' ' + (pr.currency || 'CNY') : '-';
-              const savedTok = Math.round(Number(m.tokens || 0) * 0.75);
-              return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg)">
-                <span style="font-family:var(--mono);font-size:12px">${esc(m.key)}</span>
-                <span class="dim" style="font-size:12px">调用 <b>${m.count}</b> 次 · 成功 <b>${m.ok}</b> (${Math.round(m.ok * 100 / Math.max(1, m.count))}%) · 均耗时 <b>${Math.round(m.totalMs / Math.max(1, m.count))}ms</b> · Token <b>${fmtTok(m.tokens)}</b> · 省主脑 <b>${fmtTok(savedTok)}</b> · 估算 <b>${esc(estCost)}</b></span>
-              </div>`;
-            }).join('')}</div>`
-          : '<div class="muted">暂无调用消费统计</div>';
+        let cmpFilter = 'all';
+        let cmpSort = 'totalTokens';
+        const renderModelCompare = () => {
+          const box = $('#orch-analytics-table');
+          if (!box) return;
+          const allRows = Array.isArray(an.byModel) ? an.byModel : [];
+          const rows = allRows
+            .filter(m => cmpFilter === 'all' || m.source === cmpFilter)
+            .slice()
+            .sort((a, b) => {
+              const getV = (x) => {
+                if (cmpSort === 'estCost') return x.estCost?.amount ?? -1;
+                const v = x[cmpSort];
+                return Number.isFinite(v) ? v : -1;
+              };
+              return getV(b) - getV(a);
+            });
+          const cov = an.hostModelCoverage;
+          const covHint = cov && cov.plannerRows > 0
+            ? `主模型 token 覆盖：${cov.tokenRows} / ${cov.plannerRows} 步`
+            : '暂未扫到主模型 transcript token 记录';
+          const controls = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px">
+            <div style="display:flex;gap:4px">
+              ${[['all','全部'],['external','仅外接'],['host','仅主模型']].map(([k,l]) =>
+                `<button class="btn ghost${cmpFilter===k?' active':''}" style="padding:2px 8px;font-size:11px" data-cmp-filter="${k}">${l}</button>`
+              ).join('')}
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span class="dim">${esc(covHint)} · 首字仅在有真实流式 TTFT 时显示，否则为 —</span>
+              <select class="inp" style="padding:2px 6px;font-size:11px" data-cmp-sort>
+                ${[['totalTokens','按总 Token'],['cacheHitRatePct','按缓存命中'],['avgMs','按均耗时'],['p95Ms','按 P95'],['successRatePct','按成功率'],['estCost','按估算成本']].map(([k,l]) =>
+                  `<option value="${k}"${cmpSort===k?' selected':''}>${l}</option>`
+                ).join('')}
+              </select>
+            </div>
+          </div>`;
+          const body = rows.length
+            ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
+                <thead><tr style="text-align:left;border-bottom:1px solid var(--border);color:var(--dim)">
+                  <th style="padding:6px 8px">模型</th>
+                  <th style="padding:6px 8px">调用 / 成功率</th>
+                  <th style="padding:6px 8px">输入 / 缓存 / 输出</th>
+                  <th style="padding:6px 8px">缓存命中</th>
+                  <th style="padding:6px 8px">首字 / 均耗时 / P95 / tok/s</th>
+                  <th style="padding:6px 8px">省主脑 / 估算</th>
+                </tr></thead>
+                <tbody>${rows.map(m => {
+                  const badge = m.source === 'host'
+                    ? '<span class="tag ice" style="font-size:10px;margin-left:4px">主模型</span>'
+                    : '<span class="tag" style="font-size:10px;margin-left:4px">外接</span>';
+                  const hit = m.cacheHitRatePct === null || m.cacheHitRatePct === undefined ? '—' : `${m.cacheHitRatePct}%`;
+                  const ttft = m.avgTtftMs === null || m.avgTtftMs === undefined ? '—' : `${m.avgTtftMs}ms`;
+                  const avg = m.avgMs === null || m.avgMs === undefined ? '—' : `${m.avgMs}ms`;
+                  const p95 = m.p95Ms === null || m.p95Ms === undefined ? '—' : `${m.p95Ms}ms`;
+                  const tps = m.avgTps === null || m.avgTps === undefined ? '—' : `${m.avgTps}`;
+                  const saved = m.source === 'host' ? '—' : fmtTok(m.savedMainTokens || 0);
+                  const cost = m.estCost ? `${Number(m.estCost.amount).toFixed(4)} ${esc(m.estCost.currency)}` : '—';
+                  const rate = Number.isFinite(m.successRatePct) ? m.successRatePct : Math.round((m.ok || 0) * 100 / Math.max(1, m.count || 0));
+                  return `<tr style="border-bottom:1px solid var(--border)">
+                    <td style="padding:7px 8px;font-family:var(--mono)">${esc(m.model || m.key)}${badge}<div class="dim" style="font-size:10.5px">${esc(m.providerId || '')}</div></td>
+                    <td style="padding:7px 8px">${m.count || 0} / <b>${rate}%</b></td>
+                    <td style="padding:7px 8px">${fmtTok(m.promptTokens || 0)} / ${fmtTok(m.cachedTokens || 0)} / ${fmtTok(m.completionTokens || 0)}</td>
+                    <td style="padding:7px 8px"><b>${hit}</b></td>
+                    <td style="padding:7px 8px">${ttft} / ${avg} / ${p95} / ${tps}</td>
+                    <td style="padding:7px 8px">${saved} / ${cost}</td>
+                  </tr>`;
+                }).join('')}</tbody>
+              </table></div>`
+            : '<div class="muted">暂无模型调用统计</div>';
+          box.innerHTML = controls + body;
+          box.querySelectorAll('[data-cmp-filter]').forEach(btn => btn.addEventListener('click', () => {
+            cmpFilter = btn.dataset.cmpFilter;
+            renderModelCompare();
+          }));
+          box.querySelector('[data-cmp-sort]')?.addEventListener('change', (ev) => {
+            cmpSort = ev.target.value;
+            renderModelCompare();
+          });
+        };
+        renderModelCompare();
       }
       if ($('#orch-pricing-list')) {
         $('#orch-pricing-list').innerHTML = provs.map(p => {

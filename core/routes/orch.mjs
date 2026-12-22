@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { recordExternalUsage } from '../usage-recorder.mjs';
 import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.mjs';
 import { parseSpec } from '../model-probe.mjs';
+import { buildModelComparison, readHostTranscriptModels } from '../model-compare.mjs';
 
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
@@ -212,15 +213,17 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
             const archivedRuns = orchStore.listRuns(100, { archived: true });
             const breakers = orchStore.getBreakerStates();
-            const byModel = {};
-            for (const r of [...runs, ...archivedRuns]) {
-              const key = `${r.providerId || r.provider || 'unknown'} / ${r.model || 'default'}`;
-              if (!byModel[key]) byModel[key] = { key, count: 0, ok: 0, totalMs: 0, tokens: 0 };
-              byModel[key].count++;
-              if (r.ok || r.status === 'completed' || r.status === 'success') byModel[key].ok++;
-              byModel[key].totalMs += Number(r.durationMs || 0);
-              byModel[key].tokens += Number(r.totalTokens || r.tokens || 0);
+            const cfgProviders = Array.isArray(cfg?.providers) ? cfg.providers : [];
+            const pricingByProvider = {};
+            for (const p of cfgProviders) {
+              if (p && p.id && p.pricing) pricingByProvider[p.id] = p.pricing;
             }
+            const hostStats = readHostTranscriptModels({ cacheFile: join(orchStore.dataDir, 'host-model-cache.json') });
+            const byModelRows = buildModelComparison({
+              externalRuns: [...runs, ...archivedRuns],
+              hostModels: hostStats.models,
+              pricingByProvider,
+            });
             const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
             const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
             const mainEntries = readMainSessionTimeline(orchStore.dataDir);
@@ -232,7 +235,8 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               okRuns: runs.filter(r => r.ok || r.status === 'completed' || r.status === 'success').length,
               failRuns: runs.filter(r => r.ok === false || r.status === 'failed' || r.status === 'error').length,
               archivedCount: archivedRuns.length,
-              byModel: Object.values(byModel).sort((a, b) => b.count - a.count),
+              byModel: byModelRows,
+              hostModelCoverage: hostStats.coverage,
               totals: storeAnalytics.totals || {},
               channels: storeAnalytics.channels || [],
               byProject: storeAnalytics.byProject || [],
