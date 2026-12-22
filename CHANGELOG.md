@@ -1,0 +1,66 @@
+# 更新日志 / Changelog
+
+本文档记录 **哈基米工程队 (HaGemi Crew)** 的版本变更；AGY Market 插件详情页的「更新日志」Tab 仅在检测到新版本时读取 GitHub Releases 正文，因此发版时请同步将对应版本节粘贴至 [GitHub Releases](https://github.com/ClearloveUzi7/hagemi-crew/releases)。
+
+---
+
+## Unreleased
+
+### 🔧 子代理路由 409 误判与重试放大修复
+- **核心修复**（`vendor/azure-orbit/runtime/dist/proxy/subagentRouting.js`）：新增 `stripAllMarkers()`，静默剥离非首条 `user` 消息、正文引用、压缩摘要、多标记及同会话尾部引用中的 `[antigravity-subagent-route:<uuid>]` 字面量；仅对「首条 `user` + 单标记 + 严格末尾 + `intent.scope !== context.scope`」执行实时路由校验，未知/过期子代理首轮末尾标记仍 fail-closed 返回 409。
+- **止损分类**（`vendor/auto-continue/lib/engine.mjs`）：`isTransientFailure()` 的 `permanent` 正则纳入 `/subagent.*(routing|route)|ambiguous\s+subagent/i`，路由 409 直接判为永久错误，不再连试 3 次。
+- **回归测试**：新增 `vendor/azure-orbit/tests/subagent-routing-markers.test.mjs`（7/7 通过）。
+
+### ✨ 进度卡信息透出、模型横向对比与官网同步门禁
+- **批次 A**（进度卡）：新增派发来源、完整任务折叠、思考过程按需懒加载 + `stepsLog` 兜底、变更文件折叠清单。
+- **批次 B**（模型对比）：升级 `analytics.byModel` 与 `#orch-analytics-table`，新增反重力主模型（Gemini / Claude）transcript 增量统计、筛选与多列排序，修复 `estCost` 估算口径（含 `cachedInputPer1M`）。
+- **方案 1**（官网与门禁）：重写 `index.html` 对齐 v2.4.2 七大核心模块，新增 `scripts/check-site-sync.mjs` 并注册进 `scripts/verify-all.mjs`。
+- **方案 3**（外接模型派单指引）：经真机探针确认后，在 `pre-invocation.mjs` 三档提示中明确外接模型主会话禁用原生 `invoke_subagent`，统一走 `so_worker_execute`（路线 B）。
+
+---
+
+## v2.4.2 — AGY Market 页面与发行包完善
+
+### 中文
+- 发行包（`plugin/` 与 `hagemi-crew.tar.gz`）补入 `README.md` / `README.zh-CN.md`、`agy-market.json`、`mcp_config.json`、`sidecars/` 与 `hooks.json`，让 AGY Market 可正确抓取中英文概览、侧边栏与 MCP 能力徽章；
+- `agy-market.json` 扩充为 10 个分类与 21 个标签（目录展示 8 个标签与 6 张截图），Logo 仍为 `assets/logo.png`；
+- 本机插件目录按新规范安装为 `hagemi-crew`（含 `.agy-market-receipt.json`），旧 `stitu-o-workbench` v1.9.0 已备份移出。
+
+### English
+- The release bundle (`plugin/` and `hagemi-crew.tar.gz`) now ships `README.md` / `README.zh-CN.md`, `agy-market.json`, `mcp_config.json`, `sidecars/`, and `hooks.json` so AGY Market can fetch bilingual docs plus Sidebar / MCP capability badges.
+- `agy-market.json` now declares 10 categories, 21 tags (8 shown in the catalog), and 6 screenshots; the logo remains `assets/logo.png`.
+- Local installs now use the canonical `hagemi-crew` plugin directory with `.agy-market-receipt.json`; the legacy `stitu-o-workbench` v1.9.0 wrapper has been backed up and moved out.
+
+---
+
+## v2.4.1 — 交叉审计加固 / Cross-Audit Hardening
+
+### 中文
+- 对 v2.3.8 → v2.4.0 全部 69 个改动文件（8 大模块）完成交叉审计与两轮独立复审，8 个模块终态均达成 2 名审计员 `APPROVED`；
+- **要点修复**：Skills 插件池重挂载去重与 symlink 安全回滚；worktree 沙箱 POSIX 路径归一（保留前导 `/`，正确处理 `./` 与 `/`）；JSON crusher 严格守住 `maxBytes`（计入 `badLines` 后缀与数组包装字节）；`mcp-server` 补齐 `#!/usr/bin/env node` 与 `plugin.json` 版本兜底；并补齐宿主额度、hooks、证据链 / 依赖 / 进度 UI、审计脚本等边界修复与回归用例；
+- **发版门禁**：`npm run verify:release` → 单测 376/376、无头 E2E、`agy plugin validate --strict` 全部通过。
+
+### English
+- Cross-audited all 69 changed files from v2.3.8 to v2.4.0 across 8 modules with two independent review rounds; every module reached 2 `APPROVED` verdicts in its final state.
+- **Key fixes**: stale same-slot cleanup and symlink-safe rollback in the Skill Pool; POSIX-safe path normalization in the worktree sandbox (leading `/` preserved, `./` and `/` handled); strict `maxBytes` enforcement in the JSON crusher (`badLines` suffix and array wrapper bytes included); `#!/usr/bin/env node` shebang and `plugin.json` version fallback in `mcp-server`; plus boundary fixes and regression tests for host quota, hooks, evidence / dependency / progress UI, and audit scripts.
+- **Release gate**: `npm run verify:release` → 376/376 unit tests, headless E2E, and `agy plugin validate --strict` all pass.
+
+---
+
+## v2.4.0 — 新增能力 / New Features
+
+### 中文
+- **宿主 5 小时 / 每周额度卡片**（「模型与协作」）：默认只读本地快照，点 **「↻ 刷新宿主额度」** 才实时调用 `agy usage --json`，回填 `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly` 等额度桶；
+- **Skills 市场 → 项目插件池**：把 Cursor `.mdc`、规则目录、Claude `SKILL.md`、Codex `AGENTS.md`、Antigravity 技能目录先预览转换、再导入插件池，并可对目标项目一键挂载 / 卸载 / 移除（落到 `.agy/skills`）；
+- **派单层升级**：`so_worker_execute` 新增可选 `useWorktree`（从 HEAD 建独立 Git worktree 执行后回贴 patch）与 `dependsOn`（依赖未成功即拦截并返回 `blockedBy`）；运行卡片新增依赖行与证据链行；命令执行留存脱敏证据日志并校验 sha256 / 大小 / 路径边界；
+- **长回包自动压缩**：大 JSON 数组 / JSONL 工具回包压到 8,800 B 内并优先保留异常项，元数据带 `fullLogPath` 指向完整落盘原文；
+- **后台 hooks 加固**：`cache-guard` 默认改写 `NotificationTimeoutSeconds`（长步骤压到 210s，`>=1800s` 自动置 `IsDaemon:true`）；`read-dedup-guard` 同时匹配 `read_file|view_file`；`idle-wakeup-guard` 默认仅识别记录空转唤醒并零注入放行（`{}`），仅在设置 `HAGEMI_IDLE_BLOCK_VERIFIED=1` 时输出 `block`。
+- **离线配额审计**：`node scripts/audit-quota.mjs [transcript.jsonl]` 只读统计缓存命中率与长间隔次数。
+
+### English
+- **Host 5-hour / weekly quota card** (Models & Collaboration): read-only local snapshot by default; **↻ Refresh host quota** runs `agy usage --json` on demand and fills buckets such as `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly`.
+- **Skills Market → Project Skill Pool**: preview and convert Cursor `.mdc`, rule directories, Claude `SKILL.md`, Codex `AGENTS.md`, and Antigravity skill directories into unified skills, import them into the pool, then mount / unmount / remove per target project (into `.agy/skills`).
+- **Dispatch-layer upgrades**: `so_worker_execute` accepts `useWorktree` (runs in an isolated Git worktree created from HEAD, then applies the patch back) and `dependsOn` (blocked dispatch returns `blockedBy`); run cards gain dependency and evidence rows; command executions keep sanitized evidence logs verified by sha256 / size / path boundaries.
+- **Automatic compact return**: large JSON array / JSONL tool results are crushed under 8,800 B with anomalies preserved first, and metadata includes `fullLogPath` pointing to the complete persisted log.
+- **Hardened background hooks**: `cache-guard` now rewrites `NotificationTimeoutSeconds` by default (long steps capped at 210s, `>=1800s` auto-sets `IsDaemon:true`); `read-dedup-guard` matches `read_file|view_file`; `idle-wakeup-guard` detects and logs idle wakeups with zero injection (`{}`) by default (only emits `block` when `HAGEMI_IDLE_BLOCK_VERIFIED=1`).
+- **Offline quota audit**: `node scripts/audit-quota.mjs [transcript.jsonl]` reports cache hit rate and long-gap counts read-only.

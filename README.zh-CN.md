@@ -34,26 +34,7 @@
 - **不止是工具，更是活生生的团队**：内置 **442 位领域哈基米 × 7 大跨职能大队** + **全新多模型「💬 哈基米聊天室」**（首轮盲答防附和、异构模型互相 `@` 交锋、13 张双语人格卡含 **🐱 Gemini 猫娘**、L2/L3 长期记忆与跨房间角色记忆）；
 - **安全与工程底座拉满**：异构交叉对抗审计（Hakimi Hiss Duel）、Fake-green 假绿守卫、预算硬熔断、断点续跑、安全工具自动确认（CDP 丢脚本 2 秒自愈）、一键全量备份迁移。
 
-### 📦 v2.4.2 AGY Market 页面与发行包完善
-
-- 发行包（`plugin/` 与 `hagemi-crew.tar.gz`）补入 `README.md` / `README.zh-CN.md`、`agy-market.json`、`mcp_config.json`、`sidecars/` 与 `hooks.json`，让 AGY Market 可正确抓取来取中英文概览、侧边栏与 MCP 能力徽章；
-- `agy-market.json` 扩充为 10 个分类与 21 个标签（目录展示 8 个标签与 6 张截图），Logo 仍为 `assets/logo.png`；
-- 本机插件目录按新规范安装为 `hagemi-crew`（含 `.agy-market-receipt.json`），旧 `stitu-o-workbench` v1.9.0 已备份移出。
-
-### 🛡️ v2.4.1 交叉审计加固
-
-- 对 v2.3.8 → v2.4.0 全部 69 个改动文件（8 大模块）完成交叉审计与两轮独立复审，8 个模块终态均达成 2 名审计员 `APPROVED`；
-- **要点修复**：Skills 插件池重挂载去重与 symlink 安全回滚；worktree 沙箱 POSIX 路径归一（保留前导 `/`，正确处理 `./` 与 `/`）；JSON crusher 严格守住 `maxBytes`（计入 `badLines` 后缀与数组包装字节）；`mcp-server` 补齐 `#!/usr/bin/env node` 与 `plugin.json` 版本兜底；并补齐宿主额度、hooks、证据链 / 依赖 / 进度 UI、审计脚本等边界修复与回归用例；
-- **发版门禁**：`npm run verify:release` → 单测 376/376、无头 E2E、`agy plugin validate --strict` 全部通过。
-
-### 🆕 v2.4.0 新增能力
-
-- **宿主 5 小时 / 每周额度卡片**（「模型与协作」）：默认只读本地快照，点 **「↻ 刷新宿主额度」** 才实时调用 `agy usage --json`，回填 `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly` 等额度桶；
-- **Skills 市场 → 项目插件池**：把 Cursor `.mdc`、规则目录、Claude `SKILL.md`、Codex `AGENTS.md`、Antigravity 技能目录先预览转换、再导入插件池，并可对目标项目一键挂载 / 卸载 / 移除（落到 `.agy/skills`）；
-- **派单层升级**：`so_worker_execute` 新增可选 `useWorktree`（从 HEAD 建独立 Git worktree 执行后回贴 patch）与 `dependsOn`（依赖未成功即拦截并返回 `blockedBy`）；运行卡片新增依赖行与证据链行；命令执行留存脱敏证据日志并校验 sha256 / 大小 / 路径边界；
-- **长回包自动压缩**：大 JSON 数组 / JSONL 工具回包压到 8,800 B 内并优先保留异常项，元数据带 `fullLogPath` 指向完整落盘原文；
-- **后台 hooks 加固**：`cache-guard` 默认改写 `NotificationTimeoutSeconds`（长步骤压到 210s，`>=1800s` 自动置 `IsDaemon:true`）；`read-dedup-guard` 同时匹配 `read_file|view_file`；`idle-wakeup-guard` 默认仅识别记录空转唤醒并零注入放行（`{}`），仅在设置 `HAGEMI_IDLE_BLOCK_VERIFIED=1` 时输出 `block`。
-- **离线配额审计**：`node scripts/audit-quota.mjs [transcript.jsonl]` 只读统计缓存命中率与长间隔次数。
+> 📋 **更新日志**：历次版本变更已迁移至 [CHANGELOG.md](./CHANGELOG.md)；各发行版更新说明见 [GitHub Releases](https://github.com/ClearloveUzi7/hagemi-crew/releases)（AGY Market「更新日志」页仅在检测到新版本时展示 Release 正文）。
 
 ---
 

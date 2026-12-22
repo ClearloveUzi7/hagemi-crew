@@ -34,26 +34,7 @@
 - **Not Just a Tool — A Living Crew**: Bundles **442 domain HaGemi specialists across 7 cross-functional squads** + the new **💬 HaGemi Chatroom** (blind Round-1 anti-sycophancy, heterogeneous cross-model debate, 13 built-in bilingual personas including **🐱 Gemini Catgirl**, L2/L3 room memory & cross-room persona memory).
 - **Production Safeguards Built In**: Heterogeneous adversarial code audit (Hakimi Hiss Duel), Fake-green guard, hard budget circuit breaker, auto-resume, self-healing CDP auto-confirm, and one-click full backup/migration.
 
-### 📦 v2.4.2 AGY Market Packaging & Marketplace Metadata
-
-- The release bundle (`plugin/` and `hagemi-crew.tar.gz`) now ships `README.md` / `README.zh-CN.md`, `agy-market.json`, `mcp_config.json`, `sidecars/`, and `hooks.json` so AGY Market can fetch bilingual docs plus Sidebar / MCP capability badges.
-- `agy-market.json` now declares 10 categories, 21 tags (8 shown in the catalog), and 6 screenshots; the logo remains `assets/logo.png`.
-- Local installs now use the canonical `hagemi-crew` plugin directory with `.agy-market-receipt.json`; the legacy `stitu-o-workbench` v1.9.0 wrapper has been backed up and moved out.
-
-### 🛡️ v2.4.1 Cross-Audit Hardening
-
-- Cross-audited all 69 changed files from v2.3.8 to v2.4.0 across 8 modules with two independent review rounds; every module reached 2 `APPROVED` verdicts in its final state.
-- **Key fixes**: stale same-slot cleanup and symlink-safe rollback in the Skill Pool; POSIX-safe path normalization in the worktree sandbox (leading `/` preserved, `./` and `/` handled); strict `maxBytes` enforcement in the JSON crusher (`badLines` suffix and array wrapper bytes included); `#!/usr/bin/env node` shebang and `plugin.json` version fallback in `mcp-server`; plus boundary fixes and regression tests for host quota, hooks, evidence / dependency / progress UI, and audit scripts.
-- **Release gate**: `npm run verify:release` → 376/376 unit tests, headless E2E, and `agy plugin validate --strict` all pass.
-
-### 🆕 New in v2.4.0
-
-- **Host 5-hour / weekly quota card** (Models & Collaboration): read-only local snapshot by default; **↻ Refresh host quota** runs `agy usage --json` on demand and fills buckets such as `gemini-5h / 3p-5h / gemini-weekly / 3p-weekly`.
-- **Skills Market → Project Skill Pool**: preview and convert Cursor `.mdc`, rule directories, Claude `SKILL.md`, Codex `AGENTS.md`, and Antigravity skill directories into unified skills, import them into the pool, then mount / unmount / remove per target project (into `.agy/skills`).
-- **Dispatch-layer upgrades**: `so_worker_execute` accepts `useWorktree` (runs in an isolated Git worktree created from HEAD, then applies the patch back) and `dependsOn` (blocked dispatch returns `blockedBy`); run cards gain dependency and evidence rows; command executions keep sanitized evidence logs verified by sha256 / size / path boundaries.
-- **Automatic compact return**: large JSON array / JSONL tool results are crushed under 8,800 B with anomalies preserved first, and metadata includes `fullLogPath` pointing to the complete persisted log.
-- **Hardened background hooks**: `cache-guard` now rewrites `NotificationTimeoutSeconds` by default (long steps capped at 210s, `>=1800s` auto-sets `IsDaemon:true`); `read-dedup-guard` matches `read_file|view_file`; `idle-wakeup-guard` detects and logs idle wakeups with zero injection (`{}`) by default (only emits `block` when `HAGEMI_IDLE_BLOCK_VERIFIED=1`).
-- **Offline quota audit**: `node scripts/audit-quota.mjs [transcript.jsonl]` reports cache hit rate and long-gap counts read-only.
+> 📋 **Changelog**: Version history has moved to [CHANGELOG.md](./CHANGELOG.md). For published release notes, see [GitHub Releases](https://github.com/ClearloveUzi7/hagemi-crew/releases) (AGY Market's Changelog tab only renders release notes when an update is available).
 
 ---
 
