@@ -72,6 +72,27 @@ test("3 档 supreme：原生模型与外接模型均注入（含主脑定案/终
   }
 });
 
+test("路线 B 提示：三档均禁用外接模型原生 invoke_subagent 并引导 worker_execute", () => {
+  for (const mode of ["supreme", "collab", "smart"]) {
+    const { dir } = setupStore(mode);
+    try {
+      const res = runHook(dir, {
+        conversationId: `c-${mode}`, initialNumSteps: 1, modelName: "auto",
+        lastUserInput: "修复聊天室样式错位并跑测试"
+      });
+      assert.equal(res.injectSteps?.length, 1, mode);
+      const txt = res.injectSteps[0].systemMessage.systemMessage;
+      assert.match(txt, /禁用原生 invoke_subagent/, mode);
+      assert.match(txt, /so_worker_execute/, mode);
+      assert.match(txt, /409\/SubagentRoutingError/, mode);
+      assert.match(txt, /不在原生子代理面板/, mode);
+      assert.match(txt, /串行或拆分文件/, mode);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("Compact Return：supreme 档自动截断超长输出并落盘完整日志", () => {
   const { dir, store } = setupStore("supreme");
   try {

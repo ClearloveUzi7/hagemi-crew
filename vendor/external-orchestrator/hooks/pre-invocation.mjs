@@ -144,6 +144,12 @@ function isSoftTrivialForSmart(userText) {
   return shortNoAction || !hasComplexIntent;
 }
 
+const WORKER_ROUTE_HINT =
+  `外接模型主会话禁用原生 invoke_subagent（实测经 azure-orbit 会 409：A subagent routing marker must belong to the initial child prompt）；` +
+  `并发/审计/改码/依赖链统一走 so_worker_execute（并发 background:true、只读审计 mode:"readonly"+review:true、改码 useWorktree:true+mode:"edit"、依赖 dependsOn、自检 verifyCommand）；` +
+  `遇 409/SubagentRoutingError 立即改走 worker，禁止重试循环。` +
+  `局限：worker 结果在控制台/看板，不在原生子代理面板；多 worktree 并发写同一批文件仍需串行或拆分文件；worker 不是嵌套代理层级。`;
+
 function buildTierMessage(mode, names, extra) {
   const ch = `${names}${extra}`;
   if (mode === "supreme") {
@@ -153,20 +159,23 @@ function buildTierMessage(mode, names, extra) {
       `② 陌生代码先派 bulk-scan 呈报地图，整包派发「编码+自测+异构初审」两轮闭环（大任务 background:true 防超时）；` +
       `③ 回传硬限 ≤20 行（文件/diff要点/退出码/真实行号，禁贴全文），主脑可定向抽查 ≤80 行复核，FAIL 与通过并存即打回；` +
       `④ 扫描/文档类优先低价或免费外接模型，编码/评审才用高阶外接；` +
-      `⑤ 死红线：内置子代理或外派受阻时严禁静默降级为主脑自改，必须改走 so_worker_execute/so_worker_generate；外接渠道全挂则立即停下向用户报障，禁止私自调编辑工具兜底（本档已挂 PreToolUse 硬闸门，edit/write 会被直接拦截）。`
+      `⑤ 死红线：内置子代理或外派受阻时严禁静默降级为主脑自改，必须改走 so_worker_execute/so_worker_generate；外接渠道全挂则立即停下向用户报障，禁止私自调编辑工具兜底（本档已挂 PreToolUse 硬闸门，edit/write 会被直接拦截）；` +
+      `⑥ ${WORKER_ROUTE_HINT}`
     );
   }
   if (mode === "collab") {
     return (
       `[哈基米 · 强力协作] 外接渠道：${ch}。` +
       `禁主脑大段写代码或通读多文件/>150行单文件！由主脑定方案拆解目标，通过 so_worker_execute / so_worker_generate 全量外派检索、修改、测试并派异构模型交叉审计；` +
-      `要求外派回传 ≤25 行摘要（文件清单+diff要点+退出码），主脑精准抽查拍板验收。`
+      `要求外派回传 ≤25 行摘要（文件清单+diff要点+退出码），主脑精准抽查拍板验收。` +
+      WORKER_ROUTE_HINT
     );
   }
   // mode === "smart"
   return (
     `[哈基米 · 智能按需] 外接渠道：${ch}。` +
-    `涉及多文件读写、重构、排错、审计或长文时，优先用 so_worker_execute / so_worker_generate 外派执行，主脑抽查验收。`
+    `涉及多文件读写、重构、排错、审计或长文时，优先用 so_worker_execute / so_worker_generate 外派执行，主脑抽查验收。` +
+    WORKER_ROUTE_HINT
   );
 }
 
