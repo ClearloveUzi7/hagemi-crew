@@ -913,22 +913,68 @@ async function refreshModelsHub() {
       renderLedgerSessions();
       window._renderLedgerSessions = renderLedgerSessions;
       if ($('#orch-analytics-table')) {
-        let cmpFilter = 'all';
-        let cmpSort = 'totalTokens';
+        const loadCmpState = () => {
+          if (window._cmpState) return window._cmpState;
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('hg_cmp_state') || '{}') || {}; } catch {}
+          window._cmpState = {
+            filter: ['all', 'external', 'host'].includes(saved.filter) ? saved.filter : 'all',
+            sortKey: typeof saved.sortKey === 'string' && saved.sortKey ? saved.sortKey : 'totalTokens',
+            sortDir: saved.sortDir === 'asc' ? 'asc' : 'desc',
+          };
+          return window._cmpState;
+        };
+        const saveCmpState = (st) => {
+          try { localStorage.setItem('hg_cmp_state', JSON.stringify(st)); } catch {}
+        };
+        const CMP_COLS = [
+          { key: 'model', label: '模型', defaultDir: 'asc' },
+          { key: 'count', label: '调用', defaultDir: 'desc' },
+          { key: 'successRatePct', label: '成功率', defaultDir: 'desc' },
+          { key: 'totalTokens', label: '总 Token', defaultDir: 'desc' },
+          { key: 'cacheHitRatePct', label: '缓存命中', defaultDir: 'desc' },
+          { key: 'avgTtftMs', label: '首字', defaultDir: 'desc' },
+          { key: 'avgMs', label: '均耗时', defaultDir: 'desc' },
+          { key: 'p95Ms', label: 'P95', defaultDir: 'desc' },
+          { key: 'avgTps', label: 'tok/s', defaultDir: 'desc' },
+          { key: 'savedMainTokens', label: '省主脑', defaultDir: 'desc' },
+          { key: 'estCost', label: '估算', defaultDir: 'desc' },
+        ];
+        const getCmpVal = (x, key) => {
+          if (key === 'model') return String(x.model || x.key || '').toLowerCase();
+          if (key === 'estCost') return Number.isFinite(x.estCost?.amount) ? x.estCost.amount : null;
+          if (key === 'successRatePct') {
+            if (Number.isFinite(x.successRatePct)) return x.successRatePct;
+            return x.count ? Math.round((x.ok || 0) * 100 / Math.max(1, x.count)) : null;
+          }
+          if (key === 'savedMainTokens') return x.source === 'host' ? null : (Number.isFinite(x.savedMainTokens) ? x.savedMainTokens : 0);
+          if (key === 'totalTokens') {
+            const tv = x.totalTokens ?? x.tokens;
+            return Number.isFinite(tv) ? tv : null;
+          }
+          const v = x[key];
+          return Number.isFinite(v) ? v : null;
+        };
         const renderModelCompare = () => {
           const box = $('#orch-analytics-table');
           if (!box) return;
+          const st = loadCmpState();
           const allRows = Array.isArray(an.byModel) ? an.byModel : [];
           const rows = allRows
-            .filter(m => cmpFilter === 'all' || m.source === cmpFilter)
+            .filter(m => st.filter === 'all' || m.source === st.filter)
             .slice()
             .sort((a, b) => {
-              const getV = (x) => {
-                if (cmpSort === 'estCost') return x.estCost?.amount ?? -1;
-                const v = x[cmpSort];
-                return Number.isFinite(v) ? v : -1;
-              };
-              return getV(b) - getV(a);
+              const av = getCmpVal(a, st.sortKey);
+              const bv = getCmpVal(b, st.sortKey);
+              const aNull = av === null || av === undefined || av === '';
+              const bNull = bv === null || bv === undefined || bv === '';
+              if (aNull && bNull) return 0;
+              if (aNull) return 1;
+              if (bNull) return -1;
+              if (typeof av === 'string' && typeof bv === 'string') {
+                return st.sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+              }
+              return st.sortDir === 'asc' ? av - bv : bv - av;
             });
           const cov = an.hostModelCoverage;
           const covHint = cov && cov.plannerRows > 0
@@ -937,28 +983,19 @@ async function refreshModelsHub() {
           const controls = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px">
             <div style="display:flex;gap:4px">
               ${[['all','全部'],['external','仅外接'],['host','仅主模型']].map(([k,l]) =>
-                `<button class="btn ghost${cmpFilter===k?' active':''}" style="padding:2px 8px;font-size:11px" data-cmp-filter="${k}">${l}</button>`
+                `<button class="btn ghost${st.filter===k?' active':''}" style="padding:2px 8px;font-size:11px" data-cmp-filter="${k}">${l}</button>`
               ).join('')}
             </div>
-            <div style="display:flex;gap:6px;align-items:center">
-              <span class="dim">${esc(covHint)} · 首字仅在有真实流式 TTFT 时显示，否则为 —</span>
-              <select class="inp" style="padding:2px 6px;font-size:11px" data-cmp-sort>
-                ${[['totalTokens','按总 Token'],['cacheHitRatePct','按缓存命中'],['avgMs','按均耗时'],['p95Ms','按 P95'],['successRatePct','按成功率'],['estCost','按估算成本']].map(([k,l]) =>
-                  `<option value="${k}"${cmpSort===k?' selected':''}>${l}</option>`
-                ).join('')}
-              </select>
-            </div>
+            <div class="dim">${esc(covHint)} · 宿主日志不含首字/耗时，仅外接模型有实测值</div>
           </div>`;
+          const headHtml = CMP_COLS.map(col => {
+            const active = st.sortKey === col.key;
+            const arrow = active ? (st.sortDir === 'asc' ? ' ▲' : ' ▼') : '';
+            return `<th style="padding:6px 8px;cursor:pointer;user-select:none;white-space:nowrap${active ? ';color:var(--txt,#fff)' : ''}" data-cmp-col="${col.key}">${col.label}${arrow}</th>`;
+          }).join('');
           const body = rows.length
             ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
-                <thead><tr style="text-align:left;border-bottom:1px solid var(--border);color:var(--dim)">
-                  <th style="padding:6px 8px">模型</th>
-                  <th style="padding:6px 8px">调用 / 成功率</th>
-                  <th style="padding:6px 8px">输入 / 缓存 / 输出</th>
-                  <th style="padding:6px 8px">缓存命中</th>
-                  <th style="padding:6px 8px">首字 / 均耗时 / P95 / tok/s</th>
-                  <th style="padding:6px 8px">省主脑 / 估算</th>
-                </tr></thead>
+                <thead><tr style="text-align:left;border-bottom:1px solid var(--border);color:var(--dim)">${headHtml}</tr></thead>
                 <tbody>${rows.map(m => {
                   const badge = m.source === 'host'
                     ? '<span class="tag ice" style="font-size:10px;margin-left:4px">主模型</span>'
@@ -971,26 +1008,37 @@ async function refreshModelsHub() {
                   const saved = m.source === 'host' ? '—' : fmtTok(m.savedMainTokens || 0);
                   const cost = m.estCost ? `${Number(m.estCost.amount).toFixed(4)} ${esc(m.estCost.currency)}` : '—';
                   const rate = Number.isFinite(m.successRatePct) ? m.successRatePct : Math.round((m.ok || 0) * 100 / Math.max(1, m.count || 0));
+                  const tot = m.totalTokens ?? m.tokens ?? 0;
                   return `<tr style="border-bottom:1px solid var(--border)">
                     <td style="padding:7px 8px;font-family:var(--mono)">${esc(m.model || m.key)}${badge}<div class="dim" style="font-size:10.5px">${esc(m.providerId || '')}</div></td>
-                    <td style="padding:7px 8px">${m.count || 0} / <b>${rate}%</b></td>
-                    <td style="padding:7px 8px">${fmtTok(m.promptTokens || 0)} / ${fmtTok(m.cachedTokens || 0)} / ${fmtTok(m.completionTokens || 0)}</td>
-                    <td style="padding:7px 8px"><b>${hit}</b></td>
-                    <td style="padding:7px 8px">${ttft} / ${avg} / ${p95} / ${tps}</td>
-                    <td style="padding:7px 8px">${saved} / ${cost}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${m.count || 0}</td>
+                    <td style="padding:7px 8px;white-space:nowrap"><b>${rate}%</b></td>
+                    <td style="padding:7px 8px;white-space:nowrap"><b>${fmtTok(tot)}</b><div class="dim" style="font-size:10.5px">${fmtTok(m.promptTokens || 0)} / ${fmtTok(m.cachedTokens || 0)} / ${fmtTok(m.completionTokens || 0)}</div></td>
+                    <td style="padding:7px 8px;white-space:nowrap"><b>${hit}</b></td>
+                    <td style="padding:7px 8px;white-space:nowrap">${ttft}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${avg}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${p95}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${tps}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${saved}</td>
+                    <td style="padding:7px 8px;white-space:nowrap">${cost}</td>
                   </tr>`;
                 }).join('')}</tbody>
               </table></div>`
             : '<div class="muted">暂无模型调用统计</div>';
           box.innerHTML = controls + body;
           box.querySelectorAll('[data-cmp-filter]').forEach(btn => btn.addEventListener('click', () => {
-            cmpFilter = btn.dataset.cmpFilter;
+            st.filter = btn.dataset.cmpFilter;
+            saveCmpState(st);
             renderModelCompare();
           }));
-          box.querySelector('[data-cmp-sort]')?.addEventListener('change', (ev) => {
-            cmpSort = ev.target.value;
+          box.querySelectorAll('[data-cmp-col]').forEach(th => th.addEventListener('click', () => {
+            const key = th.dataset.cmpCol;
+            const col = CMP_COLS.find(c => c.key === key);
+            if (st.sortKey === key) st.sortDir = st.sortDir === 'asc' ? 'desc' : 'asc';
+            else { st.sortKey = key; st.sortDir = col ? col.defaultDir : 'desc'; }
+            saveCmpState(st);
             renderModelCompare();
-          });
+          }));
         };
         renderModelCompare();
       }
@@ -2650,23 +2698,44 @@ $('#btn-test-provider').addEventListener('click', async () => {
   var lastRuns = [];
   var openDetails = {};
   var reasoningCache = {};
+  var verifyCache = {};
+  var boardFilter = "all";
+  var boardShowAll = false;
   function progressOf(run){ var steps = Number(run.steps || run.stepsTaken || (run.usage && run.usage.steps) || 0); var max = Number(run.maxSteps || run.maxStepsLimit || 100); var tokens = Number((run.usage && (run.usage.totalTokens || run.usage.tokens)) || run.tokens || 0); return { steps: steps, max: max, tokens: tokens }; }
+  function statusBucket(st){
+    var s = String(st || "").toLowerCase();
+    if (s === "running" || s === "pending" || s === "queued" || s === "in_progress") return "running";
+    if (s === "failed" || s === "error" || s === "aborted" || s === "timeout" || s === "cancelled" || s === "budget_exhausted") return "failed";
+    return "completed";
+  }
+  function statusPill(st){
+    var b = statusBucket(st);
+    if (b === "running") return '<span class="tag ice" style="font-size:10.5px;flex-shrink:0">' + esc(T("运行中", "Running")) + '</span>';
+    if (b === "failed") return '<span class="tag warn" style="font-size:10.5px;flex-shrink:0">' + esc(st || T("失败", "Failed")) + '</span>';
+    return '<span class="tag ok" style="font-size:10.5px;flex-shrink:0">' + esc(T("已完成", "Done")) + '</span>';
+  }
+  function fmtShortTok(n){
+    n = Number(n || 0);
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+    return String(n);
+  }
   function renderCard(run, idx){
     var id = run.runId || run.id || ("run-" + idx);
+    var shortId = String(id).slice(-6);
     var st = run.status || run.state || "unknown";
     var p = progressOf(run);
     var pct = p.max > 0 ? Math.min(100, Math.round(p.steps / p.max * 100)) : 0;
-    var digestVal = run.digest || run.progressDigest || (run.buildProgressDigest && (run.buildProgressDigest.text || run.buildProgressDigest.summary)) || run.summary || run.lastAction || T("等待首个动作", "Awaiting first action");
-    var titleText = run.taskTitle || String(run.task || run.title || run.name || id).split(/\r?\n/)[0].slice(0, 60);
+    var digestRaw = String(run.digest || run.progressDigest || (run.buildProgressDigest && (run.buildProgressDigest.text || run.buildProgressDigest.summary)) || run.summary || run.lastAction || T("等待首个动作", "Awaiting first action"));
+    var digestOneLine = digestRaw.replace(/\s+/g, " ").trim();
+    var titleRaw = String(run.taskTitle || run.task || run.title || run.name || id).replace(/\s+/g, " ").trim();
+    var titleText = titleRaw.length > 60 ? titleRaw.slice(0, 60) + "…" : titleRaw;
     var fullTask = String(run.task || run.taskPreview || "");
     var srcLabel = (run.dispatchSource && run.dispatchSource.label) || T("主会话", "Main session");
-    var fallbackTag = run.fallbackUsed ? ' <span class="tag warn" style="font-size:10px">' + esc(T("已自动回退", "Fallback")) + '</span>' : '';
-    var taskOpen = openDetails[id + ":task"] ? " open" : "";
+    var fallbackTag = run.fallbackUsed ? ' <span class="tag warn" style="font-size:10px">' + esc(T("已回退", "Fallback")) + '</span>' : '';
+    var isOpen = Boolean(openDetails[id + ":row"]);
     var reasonOpen = openDetails[id + ":reason"] ? " open" : "";
     var filesOpen = openDetails[id + ":files"] ? " open" : "";
-    var taskHtml = fullTask
-      ? '<details data-lb-role="task" data-run-id="' + esc(id) + '"' + taskOpen + '><summary class="dim" style="cursor:pointer;font-size:11px">' + esc(T("完整任务", "Full task")) + '</summary><pre class="dim" style="white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:180px;overflow:auto">' + esc(fullTask) + '</pre></details>'
-      : '';
     var stepsWithDetail = Array.isArray(run.stepsLog) ? run.stepsLog.filter(function(s){ return s && s.detail; }) : [];
     var hasReason = Boolean(run.hasReasoning);
     var cached = reasoningCache[id];
@@ -2676,10 +2745,10 @@ $('#btn-test-provider').addEventListener('click', async () => {
     } else if (cached && cached.error) {
       reasonBody = '<div class="dim" style="font-size:11px;padding-top:4px">' + esc(T("加载失败：", "Load failed: ") + cached.error) + '</div>';
     } else if (cached && cached.content) {
-      reasonBody = '<pre class="dim" style="white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:220px;overflow:auto">' + esc(cached.content) + (cached.truncated ? '\n…（已截断）' : '') + '</pre>';
+      reasonBody = '<pre class="dim" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;font-size:11px;max-height:220px;overflow:auto">' + esc(cached.content) + (cached.truncated ? '\n…（已截断）' : '') + '</pre>';
     } else if (!hasReason && stepsWithDetail.length) {
       reasonBody = '<div style="margin-top:4px;display:flex;flex-direction:column;gap:3px;max-height:180px;overflow:auto">'
-        + stepsWithDetail.map(function(s){ return '<div class="dim" style="font-size:11px;word-break:break-word"><b>Step ' + esc(s.step) + (s.action ? ' · ' + esc(s.action) : '') + '：</b>' + esc(s.detail) + '</div>'; }).join('')
+        + stepsWithDetail.map(function(s){ return '<div class="dim" style="font-size:11px;overflow-wrap:anywhere"><b>Step ' + esc(s.step) + (s.action ? ' · ' + esc(s.action) : '') + '：</b>' + esc(s.detail) + '</div>'; }).join('')
         + '</div>';
     } else if (hasReason) {
       reasonBody = '<div class="dim" style="font-size:11px;padding-top:4px">' + esc(T("展开时按需加载思考过程…", "Expand to load reasoning...")) + '</div>';
@@ -2692,23 +2761,80 @@ $('#btn-test-provider').addEventListener('click', async () => {
     var totalFiles = modFiles.length + creFiles.length;
     var filesHtml = totalFiles > 0
       ? '<details data-lb-role="files" data-run-id="' + esc(id) + '"' + filesOpen + '><summary class="dim" style="cursor:pointer;font-size:11px">' + esc(T("变更文件", "Changed files") + " (" + totalFiles + ")") + '</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;max-height:140px;overflow:auto">'
-        + modFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);word-break:break-all">M ' + esc(f) + '</div>'; }).join('')
-        + creFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);word-break:break-all">A ' + esc(f) + '</div>'; }).join('')
+        + modFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);overflow-wrap:anywhere">M ' + esc(f) + '</div>'; }).join('')
+        + creFiles.map(function(f){ return '<div class="dim" style="font-family:var(--mono);overflow-wrap:anywhere">A ' + esc(f) + '</div>'; }).join('')
         + '</div></details>'
       : '';
-    return '<div class="metric-box" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">'
-      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12.5px;word-break:break-all">' + esc(titleText) + '</b><span class="tag">' + esc(st) + '</span></div>'
-      + '<div class="dim" style="font-size:11px">' + esc(T("派发：", "Dispatch: ") + srcLabel) + fallbackTag + '</div>'
-      + '<div class="dim" style="font-size:11.5px">' + esc(id) + (run.model ? " · " + esc(run.model) : "") + '</div>'
-      + '<div class="dim" style="font-size:11.5px">' + T("步数", "Steps") + ": " + p.steps + " / " + p.max + " · Token: " + p.tokens + '</div>'
-      + '<div style="height:6px;border-radius:99px;background:var(--border);overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent,#818cf8)"></div></div>'
-      + '<div class="dim" style="font-size:11.5px;word-break:break-all">' + esc(T("0-LLM 进度摘要", "0-LLM Progress Digest") + ": " + digestVal) + '</div>'
-      + taskHtml + reasonHtml + filesHtml
-      + '<div><button class="btn ghost btn-orch-verify-one" data-run-id="' + esc(id) + '" style="padding:3px 9px;font-size:11px">' + esc(T("一键引用校验", "Verify Citations")) + '</button></div>'
+    var vcHtml = verifyCache[id] ? '<div data-lb-verify-out="' + esc(id) + '" style="margin-top:6px;padding:6px 8px;border:1px dashed var(--border);border-radius:6px;font-size:11px">' + verifyCache[id] + '</div>' : '<div data-lb-verify-out="' + esc(id) + '" style="display:none"></div>';
+    var durText = Number.isFinite(Number(run.durationMs)) && Number(run.durationMs) > 0 ? (Math.round(Number(run.durationMs) / 100) / 10) + "s" : "";
+    var detailHtml = isOpen
+      ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px">'
+        + '<div class="dim" style="font-size:11px;overflow-wrap:anywhere"><b>' + esc(T("派发：", "Dispatch: ")) + '</b>' + esc(srcLabel) + fallbackTag + ' · <b>ID:</b> ' + esc(id) + (durText ? ' · <b>' + esc(T("耗时：", "Duration: ")) + '</b>' + esc(durText) : '') + '</div>'
+        + (fullTask ? '<div><div class="dim" style="font-size:11px;margin-bottom:2px"><b>' + esc(T("完整任务", "Full task")) + '</b></div><pre class="dim" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:11px;max-height:180px;overflow:auto">' + esc(fullTask) + '</pre></div>' : '')
+        + '<div><div class="dim" style="font-size:11px;margin-bottom:2px"><b>' + esc(T("摘要", "Summary")) + '</b></div><div class="dim" style="font-size:11.5px;overflow-wrap:anywhere;white-space:pre-wrap">' + esc(digestRaw) + '</div></div>'
+        + reasonHtml + filesHtml + vcHtml
+        + '</div>'
+      : '';
+    return '<div class="metric-box" style="padding:8px 12px;display:flex;flex-direction:column;gap:4px">'
+      + '<div style="display:flex;align-items:center;gap:8px;min-width:0">'
+        + statusPill(st)
+        + '<b style="font-size:12.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(titleRaw) + '">' + esc(titleText) + '</b>'
+        + '<div style="display:flex;gap:4px;flex-shrink:0">'
+          + '<button class="btn ghost btn-orch-toggle-row" data-run-id="' + esc(id) + '" style="padding:2px 8px;font-size:11px">' + esc(isOpen ? T("收起", "Collapse") : T("展开", "Expand")) + '</button>'
+          + '<button class="btn ghost btn-orch-verify-one" data-run-id="' + esc(id) + '" style="padding:2px 8px;font-size:11px">' + esc(T("校验引用", "Verify")) + '</button>'
+        + '</div>'
+      + '</div>'
+      + '<div class="dim" style="display:flex;align-items:center;gap:8px;font-size:11px;min-width:0;white-space:nowrap;overflow:hidden">'
+        + (run.model ? '<span style="font-family:var(--mono);flex-shrink:0">' + esc(run.model) + '</span><span>·</span>' : '')
+        + '<span style="flex-shrink:0">' + T("步数", "Steps") + ' ' + p.steps + '/' + p.max + '</span>'
+        + '<span>·</span><span style="flex-shrink:0">' + fmtShortTok(p.tokens) + ' tok</span>'
+        + '<div style="width:90px;height:5px;border-radius:99px;background:var(--border);overflow:hidden;flex-shrink:0"><div style="height:100%;width:' + pct + '%;background:var(--accent,#818cf8)"></div></div>'
+        + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere" title="' + esc(digestOneLine) + '">' + esc(digestOneLine) + '</span>'
+        + '<span style="font-family:var(--mono);opacity:.7;flex-shrink:0">#' + esc(shortId) + '</span>'
+      + '</div>'
+      + detailHtml
       + '</div>';
+  }
+  function renderLiveBoardList(){
+    var box = $id("orch-live-board-cards"); if (!box) return;
+    if (!lastRuns.length) {
+      box.innerHTML = '<div class="dim">' + esc(T("暂无并发或近期运行记录", "No active or recent runs")) + "</div>";
+      return;
+    }
+    var counts = { all: lastRuns.length, running: 0, failed: 0, completed: 0 };
+    lastRuns.forEach(function(r){ counts[statusBucket(r.status || r.state)]++; });
+    var filtered = boardFilter === "all" ? lastRuns : lastRuns.filter(function(r){ return statusBucket(r.status || r.state) === boardFilter; });
+    var limit = boardShowAll ? filtered.length : 6;
+    var visible = filtered.slice(0, limit);
+    var filterBar = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">'
+      + '<div style="display:flex;gap:4px;flex-wrap:wrap">'
+      + [['all', T("全部", "All")], ['running', T("运行中", "Running")], ['failed', T("失败", "Failed")], ['completed', T("已完成", "Done")]].map(function(it){
+          var act = boardFilter === it[0] ? ' active' : '';
+          return '<button class="btn ghost btn-lb-filter' + act + '" data-lb-filter="' + it[0] + '" style="padding:2px 8px;font-size:11px">' + esc(it[1] + ' (' + counts[it[0]] + ')') + '</button>';
+        }).join('')
+      + '</div>'
+      + (filtered.length > 6 ? '<button class="btn ghost btn-lb-showall" style="padding:2px 8px;font-size:11px">' + esc(boardShowAll ? T("仅看最近 6 条", "Show latest 6") : T("查看全部 (" + filtered.length + ")", "View all (" + filtered.length + ")")) + '</button>' : '')
+      + '</div>';
+    box.innerHTML = filterBar + (visible.length ? visible.map(renderCard).join("") : '<div class="dim" style="padding:8px 0">' + esc(T("当前筛选下无任务", "No runs match filter")) + '</div>');
+    bindBoardDetails(box);
   }
   function bindBoardDetails(box){
     if (!box) return;
+    box.querySelectorAll(".btn-lb-filter").forEach(function(b){
+      b.addEventListener("click", function(){ boardFilter = b.getAttribute("data-lb-filter") || "all"; renderLiveBoardList(); });
+    });
+    box.querySelectorAll(".btn-lb-showall").forEach(function(b){
+      b.addEventListener("click", function(){ boardShowAll = !boardShowAll; renderLiveBoardList(); });
+    });
+    box.querySelectorAll(".btn-orch-toggle-row").forEach(function(b){
+      b.addEventListener("click", function(){
+        var rid = b.getAttribute("data-run-id") || "";
+        if (!rid) return;
+        if (openDetails[rid + ":row"]) delete openDetails[rid + ":row"];
+        else openDetails[rid + ":row"] = true;
+        renderLiveBoardList();
+      });
+    });
     box.querySelectorAll("details[data-lb-role]").forEach(function(el){
       el.addEventListener("toggle", function(){
         var rid = el.getAttribute("data-run-id") || "";
@@ -2722,23 +2848,10 @@ $('#btn-test-provider').addEventListener('click', async () => {
           if (bodyEl) bodyEl.textContent = T("加载思考过程中…", "Loading reasoning...");
           jf("/api/orch/run-reasoning?runId=" + encodeURIComponent(rid)).then(function(res){
             reasoningCache[rid] = { content: res.reasoningContent || "", truncated: Boolean(res.reasoningTruncated) };
-            var target = box.querySelector('details[data-lb-role="reason"][data-run-id="' + (window.CSS && CSS.escape ? CSS.escape(rid) : rid) + '"]');
-            if (target) {
-              var old = target.querySelector("div, pre");
-              var pre = document.createElement("pre");
-              pre.className = "dim";
-              pre.style.cssText = "white-space:pre-wrap;word-break:break-word;margin:4px 0 0;font-size:11px;max-height:220px;overflow:auto";
-              pre.textContent = (res.reasoningContent || T("（无思考内容）", "(Empty)")) + (res.reasoningTruncated ? "\n…（已截断）" : "");
-              if (old) old.replaceWith(pre);
-              else target.appendChild(pre);
-            }
+            renderLiveBoardList();
           }).catch(function(err){
             reasoningCache[rid] = { error: err.message || String(err) };
-            var target = box.querySelector('details[data-lb-role="reason"][data-run-id="' + (window.CSS && CSS.escape ? CSS.escape(rid) : rid) + '"]');
-            if (target) {
-              var old = target.querySelector("div, pre");
-              if (old) old.textContent = T("加载失败：", "Load failed: ") + (err.message || err);
-            }
+            renderLiveBoardList();
           });
         }
       });
@@ -2763,8 +2876,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
       if (window.HaGemiSwimlane) {
         try { window.HaGemiSwimlane.render($id("orch-swimlane-box"), list); } catch (e) {}
       }
-      if (!list.length) box.innerHTML = '<div class="dim">' + esc(T("暂无并发或近期运行记录", "No active or recent runs")) + "</div>";
-      else { box.innerHTML = list.slice(0, 12).map(renderCard).join(""); bindBoardDetails(box); }
+      renderLiveBoardList();
       var meta = $id("orch-live-board-meta"); if (meta) meta.textContent = T("并发 ", "Active ") + active.length + T(" · 近期 ", " · Recent ") + recent.length + (d.budgetGuard ? " · GUARD" : "");
       var up = $id("orch-live-board-updated"); if (up) up.textContent = T("刷新于 ", "Updated ") + new Date().toLocaleTimeString();
     }).catch(function(e){ box.innerHTML = '<div class="dim">' + esc(T("实时看板加载失败：", "Live board load failed: ") + e.message) + "</div>"; });
@@ -2799,19 +2911,52 @@ $('#btn-test-provider').addEventListener('click', async () => {
     var st = $id("orch-budget-status");
     return jf("/api/orch/budget/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(function(d){ if (st) st.textContent = T("预算熔断已重置", "Budget breaker reset") + (d && d.fallback ? " (" + T("回退熔断器", "fallback breaker") + ")" : ""); loadLiveBoard(); }).catch(function(e){ if (st) st.textContent = T("重置失败：", "Reset failed: ") + e.message; });
   }
-  function verifyCitations(runId){
-    var out = $id("orch-verify-out"); if (!out) return;
-    var sel = $id("orch-verify-run-select"); var rid = runId || (sel && sel.value) || "";
-    out.textContent = T("正在校验引用…", "Verifying citations...");
-    var body = rid ? { runId: rid } : {};
-    return jf("/api/orch/verify-citations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function(d){
-      var items = Array.isArray(d.results) ? d.results : Array.isArray(d.citations) ? d.citations : Array.isArray(d.items) ? d.items : [];
-      var summary = (d.summary && (typeof d.summary === "string" ? d.summary : JSON.stringify(d.summary))) || (d.ok ? T("校验完成", "Verification complete") : T("校验异常", "Verification issue"));
-      var html = '<div style="margin-bottom:6px"><b>' + esc(summary) + "</b></div>";
-      if (items.length) html += items.map(function(it){ var st2 = it.status || it.result || (it.ok ? "ok" : "invalid"); var ref = it.raw || it.citation || it.ref || ""; var note = it.reason || it.detail || it.message || it.file || ""; return '<div style="padding:4px 0;border-bottom:1px dashed var(--border)"><span class="tag">' + esc(st2) + "</span> " + esc(ref) + ' <span class="dim">' + esc(note) + "</span></div>"; }).join("");
-      else html += '<div class="dim">' + esc(T("未发现需校验的引用条目", "No citation entries to verify")) + "</div>";
-      out.innerHTML = html;
-    }).catch(function(e){ out.textContent = T("引用校验失败：", "Citation verification failed: ") + e.message; });
+  function verifyCitations(runId, inlineMode){
+    var out = $id("orch-verify-out");
+    var sel = $id("orch-verify-run-select");
+    var rid = runId || (sel && sel.value) || "";
+    if (!rid) {
+      if (typeof toast === "function") toast(T("请先选择一条运行记录", "Select a run first"), "err");
+      if (out) out.textContent = T("请先选择一条运行记录", "Select a run first");
+      return;
+    }
+    if (inlineMode) {
+      openDetails[rid + ":row"] = true;
+      verifyCache[rid] = '<span class="dim">' + esc(T("正在校验引用…", "Verifying citations...")) + '</span>';
+      renderLiveBoardList();
+    }
+    if (out) out.textContent = T("正在校验引用…", "Verifying citations...");
+    return jf("/api/orch/verify-citations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId: rid }) }).then(function(d){
+      var res = d && d.result && typeof d.result === "object" ? d.result : (d || {});
+      var invalid = Array.isArray(res.invalidCitations) ? res.invalidCitations : (Array.isArray(d.results) ? d.results : Array.isArray(d.citations) ? d.citations : []);
+      var warnings = Array.isArray(res.warnings) ? res.warnings : [];
+      var total = Number.isFinite(res.totalChecked) ? res.totalChecked : invalid.length;
+      var valid = Number.isFinite(res.validCount) ? res.validCount : 0;
+      var summary = res.error
+        ? T("校验失败：", "Verification error: ") + res.error
+        : T("引用校验完成：共 " + total + " 条，有效 " + valid + " 条，无效 " + invalid.length + " 条", "Checked " + total + " citations: " + valid + " valid, " + invalid.length + " invalid");
+      var html = '<div style="margin-bottom:4px"><b>' + esc(summary) + '</b></div>';
+      if (invalid.length) {
+        html += invalid.map(function(it){
+          var ref = it.raw || it.file || it.citation || "";
+          var note = it.reason || it.detail || it.message || "";
+          return '<div style="padding:3px 0;border-bottom:1px dashed var(--border)"><span class="tag warn">invalid</span> ' + esc(ref) + ' <span class="dim">' + esc(note) + '</span></div>';
+        }).join('');
+      }
+      if (warnings.length) {
+        html += warnings.map(function(w){
+          return '<div class="dim" style="padding:2px 0">⚠ ' + esc(w) + '</div>';
+        }).join('');
+      }
+      if (out) out.innerHTML = html;
+      if (inlineMode) { verifyCache[rid] = html; renderLiveBoardList(); }
+      if (typeof toast === "function") toast(summary, invalid.length ? "err" : "ok");
+    }).catch(function(e){
+      var errHtml = '<span class="tag warn">error</span> ' + esc(T("引用校验失败：", "Citation verification failed: ") + e.message);
+      if (out) out.textContent = T("引用校验失败：", "Citation verification failed: ") + e.message;
+      if (inlineMode) { verifyCache[rid] = errHtml; renderLiveBoardList(); }
+      if (typeof toast === "function") toast(T("引用校验失败：", "Citation verification failed: ") + e.message, "err");
+    });
   }
   function init(){
     var rb = $id("btn-orch-live-board-refresh");
@@ -2828,7 +2973,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
       if (window.HaGemiPoster && typeof window.HaGemiPoster.exportWeeklyPng === "function") window.HaGemiPoster.exportWeeklyPng();
     });
     var bv = $id("btn-orch-verify-citations"); if (bv) bv.addEventListener("click", function(){ verifyCitations(""); });
-    var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null; if (b) verifyCitations(b.getAttribute("data-run-id") || ""); });
+    var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null; if (b) verifyCitations(b.getAttribute("data-run-id") || "", true); });
     var panel = $id("orch-live-board-panel");
     if (panel) panel.addEventListener("toggle", function(){ if (panel.open) loadLiveBoard(); });
     try {

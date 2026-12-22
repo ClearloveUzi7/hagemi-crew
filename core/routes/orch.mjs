@@ -433,7 +433,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             }
             const text = inlineText || String(run?.summary || '').trim();
             if (!text) { send(400, { ok: false, error: 'no text provided and run.summary is empty' }); return true; }
-            const cwd = String(body.cwd || run.cwd || spaDir);
+            const cwd = String(body.cwd || run?.cwd || spaDir);
             const citeMod = await safeImport('citation-verify.mjs');
             if (!citeMod || typeof citeMod.verifyCitations !== 'function') {
               { send(501, { ok: false, error: 'verifyCitations not available: module lib/citation-verify.mjs 加载失败（动态加载失败已兼容）' }); return true; }

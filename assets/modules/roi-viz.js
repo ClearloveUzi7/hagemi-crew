@@ -165,7 +165,7 @@
 
       host.classList.toggle('viz-collapsed', roiCollapsed);
       host.innerHTML = `
-        <div class="viz-card-head">
+        <div class="viz-card-head" style="cursor:pointer" title="${en ? 'Click header to expand/collapse' : '点击标题栏展开/收起'}">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <div class="viz-card-title">📊 ${en ? 'Model ROI Cockpit' : '模型 ROI 驾驶舱'}</div>
             <span class="viz-pill ok">${en ? 'Sweet Spot' : '甜点主力'}: ${totals.sweetSpotCount ?? 0}</span>
@@ -196,12 +196,17 @@
           </details>
         </div>`;
 
-      host.querySelector('#roi-btn-toggle')?.addEventListener('click', () => {
+      const toggleRoiCollapse = () => {
         roiCollapsed = !roiCollapsed;
         host.classList.toggle('viz-collapsed', roiCollapsed);
         const btn = host.querySelector('#roi-btn-toggle');
         if (btn) btn.textContent = roiCollapsed ? (en ? 'Expand ▾' : '展开 ▾') : (en ? 'Collapse ▴' : '收起 ▴');
+      };
+      host.querySelector('.viz-card-head')?.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, label')) return;
+        toggleRoiCollapse();
       });
+      host.querySelector('#roi-btn-toggle')?.addEventListener('click', toggleRoiCollapse);
 
       host.querySelector('#roi-btn-refresh')?.addEventListener('click', () => renderRoiCockpit());
       host.querySelector('#roi-btn-apply')?.addEventListener('click', () => {
@@ -327,7 +332,7 @@
 
       host.innerHTML = `
         <div class="viz-card" style="margin-bottom:0">
-          <div class="viz-card-head">
+          <div class="viz-card-head" style="cursor:pointer" title="${en ? 'Click header to expand/collapse' : '点击标题栏展开/收起'}">
             <div class="viz-card-title">🩺 ${en ? 'Context & Budget' : '上下文与预算'}</div>
             <span class="viz-pill ${budgetTripped ? 'err' : 'ok'}">${budgetTripped ? (en ? 'FUSED' : '已熔断') : (en ? 'HEALTHY' : '正常')}</span>
           </div>
@@ -355,7 +360,7 @@
           </div>
         </div>
         <div class="viz-card" style="margin-bottom:0">
-          <div class="viz-card-head">
+          <div class="viz-card-head" style="cursor:pointer" title="${en ? 'Click header to expand/collapse' : '点击标题栏展开/收起'}">
             <div class="viz-card-title">⏱️ ${en ? 'Model Latency Waterfall' : '调用链路耗时瀑布图'}</div>
             <button type="button" class="btn ghost" id="guard-viz-refresh" style="padding:3px 9px;font-size:11px">🔄</button>
           </div>

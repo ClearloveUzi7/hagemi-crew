@@ -185,7 +185,7 @@
       : `<span class="viz-pill">${en ? 'Idle' : '就绪'}</span>`;
 
     host.innerHTML = `
-      <div class="viz-card-head">
+      <div class="viz-card-head" style="cursor:pointer" title="${en ? 'Click header to expand/collapse' : '点击标题栏展开/收起'}">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <div class="viz-card-title">🤖 ${en ? 'Auto Review → Dispatch → Hiss Audit Pipeline' : '全自动评审 → 派工 → 哈气审计流水线'}</div>
           ${statusBadge}
@@ -212,12 +212,17 @@
           </div>` : ''}
       </div>`;
 
-    host.querySelector('#pipe-btn-toggle')?.addEventListener('click', () => {
+    const togglePipeCollapse = () => {
       uiState.collapsed = !uiState.collapsed;
       host.classList.toggle('viz-collapsed', uiState.collapsed);
       const btn = host.querySelector('#pipe-btn-toggle');
       if (btn) btn.textContent = uiState.collapsed ? (en ? 'Expand ▾' : '展开 ▾') : (en ? 'Collapse ▴' : '收起 ▴');
+    };
+    host.querySelector('.viz-card-head')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('button, a, input, select, label')) return;
+      togglePipeCollapse();
     });
+    host.querySelector('#pipe-btn-toggle')?.addEventListener('click', togglePipeCollapse);
 
     host.querySelectorAll('[data-pipe-stage]').forEach((el) => {
       el.addEventListener('click', () => {
