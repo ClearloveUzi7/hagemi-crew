@@ -218,10 +218,15 @@ export function createRouter(options = {}) {
               args = { ...args, provider: preRes.provider, model: preRes.model };
             }
             if (toolName === 'so_worker_execute' && args?.task) {
+              const noRecall = Boolean(args?.noMemoryRecall);
+              if (args && 'noMemoryRecall' in args) {
+                args = { ...args };
+                delete args.noMemoryRecall;
+              }
               const rec = recallProjectMemory(getSharedMemoryIndex(), {
                 cwd: args?.cwd,
                 task: args.task,
-                noMemoryRecall: Boolean(args?.noMemoryRecall),
+                noMemoryRecall: noRecall,
               });
               if (rec.hitCount > 0) {
                 args = { ...args, task: rec.appendedTask };

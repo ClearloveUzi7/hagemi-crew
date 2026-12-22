@@ -72,6 +72,7 @@ const steps = [
       "core/model-compare.test.mjs",
 "core/skills-sources.test.mjs",
 "core/worker-memory-recall.test.mjs",
+"core/context-xray.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

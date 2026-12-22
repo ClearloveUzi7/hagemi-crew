@@ -3083,3 +3083,67 @@ try {
     try { if (typeof refreshModelsHub === 'function') refreshModelsHub(); } catch {}
   });
 } catch {}
+
+// ===== 会话 Token X 光体检（懒加载：仅在用户展开面板时拉取） =====
+(function () {
+  let loadedSessions = false;
+  function fmtBytes(b) {
+    const n = Number(b) || 0;
+    return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+  }
+  async function loadXraySessions() {
+    const sel = document.getElementById('orch-xray-session');
+    if (!sel) return;
+    try {
+      const r = await API.j('/api/orch/xray/sessions?limit=12');
+      const list = Array.isArray(r?.sessions) ? r.sessions : [];
+      if (!list.length) { sel.innerHTML = '<option value="">未找到本地会话日志</option>'; return; }
+      sel.innerHTML = list.map(s => `<option value="${esc(s.id)}">${esc(s.id.slice(0, 8))} · ${fmtBytes(s.size)} · ${new Date(s.mtimeMs).toLocaleString()}</option>`).join('');
+      loadedSessions = true;
+    } catch (e) {
+      sel.innerHTML = `<option value="">加载失败：${esc(e?.message || e)}</option>`;
+    }
+  }
+  async function runXray() {
+    const sel = document.getElementById('orch-xray-session');
+    const body = document.getElementById('orch-xray-body');
+    if (!sel || !body) return;
+    const id = sel.value;
+    if (!id) return;
+    body.innerHTML = '<span class="dim">正在流式扫描会话日志…</span>';
+    try {
+      const d = await API.j('/api/orch/xray?sessionId=' + encodeURIComponent(id));
+      const bd = d.breakdown || {};
+      const bar = `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--border);margin:6px 0 10px">
+        <div title="钩子注入 ${bd.hookPct || 0}%" style="width:${bd.hookPct || 0}%;background:#818cf8"></div>
+        <div title="重复读文件 ${bd.dupReadPct || 0}%" style="width:${bd.dupReadPct || 0}%;background:#f59e0b"></div>
+        <div title="超大回包 ${bd.oversizedPct || 0}%" style="width:${bd.oversizedPct || 0}%;background:#ef4444"></div>
+        <div title="正常对话 ${bd.dialogPct || 0}%" style="width:${bd.dialogPct || 0}%;background:#10b981"></div>
+      </div>
+      <div class="dim" style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;margin-bottom:10px">
+        <span><b style="color:#818cf8">■</b> 钩子注入 ${bd.hookPct || 0}%</span>
+        <span><b style="color:#f59e0b">■</b> 重复读 ${bd.dupReadPct || 0}%</span>
+        <span><b style="color:#ef4444">■</b> 大回包 ${bd.oversizedPct || 0}%</span>
+        <span><b style="color:#10b981">■</b> 正常对话 ${bd.dialogPct || 0}%</span>
+        <span>· ${d.lines || 0} 行 · ${d.cached ? '命中缓存' : '实时扫描'}</span>
+      </div>`;
+      const hooks = (d.hookSources || []).length
+        ? `<table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:10px">
+            <thead><tr style="border-bottom:1px solid var(--border);color:var(--dim);text-align:left"><th style="padding:4px 6px">注入来源</th><th style="padding:4px 6px">次数</th><th style="padding:4px 6px">体积</th><th style="padding:4px 6px">估算 Token</th></tr></thead>
+            <tbody>${d.hookSources.map(h => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;font-family:var(--mono)">${esc(h.source)}</td><td style="padding:4px 6px">${h.count}</td><td style="padding:4px 6px">${fmtBytes(h.chars)}</td><td style="padding:4px 6px">${Number(h.estTokens || 0).toLocaleString()}</td></tr>`).join('')}</tbody>
+          </table>`
+        : '<div class="dim" style="margin-bottom:8px">未检测到钩子系统注入。</div>';
+      const tips = (d.suggestions || []).map(t => `<div style="padding:6px 10px;border-left:3px solid var(--indigo,#818cf8);background:var(--input-bg);border-radius:4px;margin-top:6px">${esc(t)}</div>`).join('');
+      const meta = `<div class="dim" style="font-size:11px;margin-bottom:6px">重复读：${d.dupReads?.extraReads || 0} 次（${d.dupReads?.uniqueDupFiles || 0} 文件，${esc(d.dupReads?.note || '下界估算')}） · >8KB 大回包：${d.oversized?.count || 0} 条 · 缓存断崖：${(d.cacheDrops || []).length} 处</div>`;
+      body.innerHTML = bar + meta + hooks + tips;
+    } catch (e) {
+      body.innerHTML = `<span style="color:var(--err,#f87171)">体检失败：${esc(e?.message || e)}</span>`;
+    }
+  }
+  const initXray = () => {
+    const p = document.getElementById('orch-xray-panel');
+    if (p) p.addEventListener('toggle', () => { if (p.open && !loadedSessions) loadXraySessions(); });
+    document.getElementById('btn-orch-xray-run')?.addEventListener('click', runXray);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initXray); else initXray();
+})();

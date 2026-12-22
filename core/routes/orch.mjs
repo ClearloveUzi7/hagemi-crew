@@ -5,6 +5,7 @@ import { recordExternalUsage } from '../usage-recorder.mjs';
 import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.mjs';
 import { parseSpec } from '../model-probe.mjs';
 import { buildModelComparison, readHostTranscriptModels } from '../model-compare.mjs';
+import { listXraySessions, analyzeSessionXray } from '../context-xray.mjs';
 
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
@@ -413,6 +414,22 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               try { budgetGuard = orchStore.checkBudgetGuard(); } catch (e) { budgetGuard = { error: e.message }; }
             }
             { send(200, { ok: true, activeRuns: activeRunsHydrated.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
+          }
+          // GET /api/orch/xray/sessions — 枚举最近会话（仅 statSync，不扫描正文）
+          if (sub === '/xray/sessions' && req.method === 'GET') {
+            const limit = Math.max(1, Math.min(30, Number(new URL(url, 'http://127.0.0.1').searchParams.get('limit')) || 10));
+            const sessions = listXraySessions({ limit });
+            { send(200, { ok: true, sessions }); return true; }
+          }
+          // GET /api/orch/xray?sessionId=... — 会话 Token X 光体检（按 size+mtimeMs 缓存）
+          if (sub === '/xray' && req.method === 'GET') {
+            const sp = new URL(url, 'http://127.0.0.1').searchParams;
+            const sessionId = String(sp.get('sessionId') || sp.get('file') || '').trim();
+            if (!sessionId) { send(400, { ok: false, error: 'sessionId required' }); return true; }
+            const cacheFile = join(orchStore.dataDir, 'xray-cache.json');
+            const data = await analyzeSessionXray(sessionId, { cacheFile });
+            if (!data) { send(404, { ok: false, error: `session not found: ${sessionId}` }); return true; }
+            { send(200, { ok: true, ...data }); return true; }
           }
           // GET /api/orch/run-reasoning?runId=... — 按需懒加载单次运行的思考过程（不放进 15s 轮询）
           if (sub === '/run-reasoning' && req.method === 'GET') {

@@ -52,7 +52,7 @@ export function buildRecallQuery(cwd, task) {
 }
 
 export function formatRecallBlock(items) {
-  if (!Array.isArray(items) || !items.length) return '';
+  if (!Array.isArray(items) || !items.length) return { block: '', usedCount: 0 };
   const header = `${RECALL_MARKER}\n`;
   let body = '';
   let usedCount = 0;
@@ -66,16 +66,20 @@ export function formatRecallBlock(items) {
     if (candidate.length > RECALL_MAX_CHARS || Buffer.byteLength(candidate, 'utf8') > RECALL_MAX_UTF8_BYTES) {
       if (usedCount === 0) {
         const roomChars = Math.max(0, RECALL_MAX_CHARS - header.length - 1);
-        const roomBytes = Math.max(0, RECALL_MAX_UTF8_BYTES - Buffer.byteLength(header, 'utf8') - 1);
+        const roomBytes = Math.max(0, RECALL_MAX_UTF8_BYTES - Buffer.byteLength(header, 'utf8') - 3);
         body = truncateUtf8Safe(line.trimEnd(), roomChars, roomBytes) + '…';
+        usedCount = 1;
       }
       break;
     }
     body += line;
     usedCount++;
   }
-  if (!body.trim()) return '';
-  return truncateUtf8Safe(`${header}${body.trimEnd()}`, RECALL_MAX_CHARS, RECALL_MAX_UTF8_BYTES);
+  if (!body.trim()) return { block: '', usedCount: 0 };
+  return {
+    block: truncateUtf8Safe(`${header}${body.trimEnd()}`, RECALL_MAX_CHARS, RECALL_MAX_UTF8_BYTES),
+    usedCount,
+  };
 }
 
 export function recallProjectMemory(memIndex, { cwd = '', task = '', noMemoryRecall = false, limit = 5 } = {}) {
@@ -101,11 +105,11 @@ export function recallProjectMemory(memIndex, { cwd = '', task = '', noMemoryRec
 
   const hits = rows.filter(r => isAllowedRecallItem(r, projectName)).slice(0, limit);
   if (!hits.length) return { appendedTask: rawTask, hitCount: 0, block: '', skipped: 'no-hits' };
-  const block = formatRecallBlock(hits);
-  if (!block) return { appendedTask: rawTask, hitCount: 0, block: '', skipped: 'empty-block' };
+  const { block, usedCount } = formatRecallBlock(hits);
+  if (!block || !usedCount) return { appendedTask: rawTask, hitCount: 0, block: '', skipped: 'empty-block' };
   return {
     appendedTask: `${rawTask}\n\n${block}`,
-    hitCount: hits.length,
+    hitCount: usedCount,
     block,
     skipped: '',
   };
