@@ -1161,21 +1161,30 @@ async function refreshModelsHub() {
           if (r.status === 'failed' || r.status === 'error') return '<span class="tag err">执行失败</span>';
           return `<span class="tag err">${esc(r.status || '异常')}</span>`;
         };
+        const shortTaskTitle = (r) => {
+          const explicit = String(r.taskTitle || '').trim();
+          if (explicit) return explicit;
+          const first = String(r.task || r.prompt || r.id || '').split(/\r?\n/).find(l => l.trim()) || '';
+          const clean = first.trim().replace(/\s+/g, ' ');
+          return clean.length > 60 ? clean.slice(0, 60) + '…' : clean;
+        };
         $('#orch-runs-list').innerHTML = allRuns.length
           ? allRuns.slice(0, 30).map(r => `<div style="padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer" data-run-inspect="${esc(r.id)}">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <div style="font-size:12px;display:flex;align-items:center;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0">
+                <div style="font-size:12.5px;display:flex;align-items:center;gap:6px;min-width:0;flex:1">
                   ${batchMode ? `<input type="checkbox" class="orch-run-chk" value="${esc(r.id)}" onclick="event.stopPropagation()" />` : ''}
                   ${runStatusBadge(r)}
-                  <b>${esc(r.providerId || 'gateway')} : ${esc(r.model || 'default')}</b>
-                  ${r.effectiveReasoningEffort ? `<span class="tag ice" style="font-size:10.5px;padding:1px 6px">思考:${esc(effortShortLabel(r.effectiveReasoningEffort))}</span>` : ''}
-                  ${r.matchedConstraint ? `<span class="tag violet" style="font-size:10.5px;padding:1px 6px" title="派单自动装配的哈基米与 Skill 约束">${esc(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(r.matchedConstraint) : '已装配约束')}</span>` : ''}
-                  ${r.stepsCount ? `<span class="dim"> · ${r.stepsCount}${r.maxSteps ? '/' + r.maxSteps : ''}步</span>` : ''}
-                  ${r.totalTokens ? `<span class="dim"> · ${r.totalTokens} Tokens</span>` : ''}
+                  <b style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.task || r.prompt || r.id || '')}">${esc(shortTaskTitle(r))}</b>
                 </div>
-                <button class="btn ghost" style="padding:2px 7px;font-size:11px" data-run-arch="${esc(r.id)}" onclick="event.stopPropagation()">归档</button>
+                <button class="btn ghost" style="padding:2px 7px;font-size:11px;flex-shrink:0" data-run-arch="${esc(r.id)}" onclick="event.stopPropagation()">归档</button>
               </div>
-              <div class="dim" style="font-size:11.5px;margin-top:3px">${esc((r.task || r.prompt || r.id || '').slice(0, 95))}</div>
+              <div class="dim" style="font-size:11px;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span style="font-family:var(--mono)">${esc(r.providerId || 'gateway')} : ${esc(r.model || 'default')}</span>
+                ${r.effectiveReasoningEffort ? `<span class="tag ice" style="font-size:10px;padding:0 5px">思考:${esc(effortShortLabel(r.effectiveReasoningEffort))}</span>` : ''}
+                ${r.matchedConstraint ? `<span class="tag violet" style="font-size:10px;padding:0 5px" title="派单自动装配的哈基米与 Skill 约束">${esc(window.__fmtMatchedConstraint ? window.__fmtMatchedConstraint(r.matchedConstraint) : '已装配约束')}</span>` : ''}
+                ${r.stepsCount ? `<span>· ${r.stepsCount}${r.maxSteps ? '/' + r.maxSteps : ''}步</span>` : ''}
+                ${r.totalTokens ? `<span>· ${r.totalTokens} Tokens</span>` : ''}
+              </div>
             </div>`).join('')
           : '<div class="muted" style="padding:8px">暂无匹配运行记录</div>';
         $$('[data-run-inspect]').forEach(row => row.addEventListener('click', async () => {
@@ -2849,7 +2858,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
     var durText = Number.isFinite(Number(run.durationMs)) && Number(run.durationMs) > 0 ? (Math.round(Number(run.durationMs) / 100) / 10) + "s" : "";
     var detailHtml = isOpen
       ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px">'
-        + '<div class="dim" style="font-size:11px;overflow-wrap:anywhere"><b>' + esc(T("派发：", "Dispatch: ")) + '</b>' + esc(srcLabel) + fallbackTag + ' · <b>ID:</b> ' + esc(id) + (durText ? ' · <b>' + esc(T("耗时：", "Duration: ")) + '</b>' + esc(durText) : '') + '</div>'
+        + '<div class="dim" style="font-size:11px;overflow-wrap:anywhere"><b>' + esc(T("来源：", "Source: ")) + '</b>' + esc(srcLabel) + fallbackTag + ' · <b>ID:</b> ' + esc(id) + (durText ? ' · <b>' + esc(T("耗时：", "Duration: ")) + '</b>' + esc(durText) : '') + '</div>'
         + (fullTask ? '<div><div class="dim" style="font-size:11px;margin-bottom:2px"><b>' + esc(T("完整任务", "Full task")) + '</b></div><pre class="dim" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:11px;max-height:180px;overflow:auto">' + esc(fullTask) + '</pre></div>' : '')
         + '<div><div class="dim" style="font-size:11px;margin-bottom:2px"><b>' + esc(T("摘要", "Summary")) + '</b></div><div class="dim" style="font-size:11.5px;overflow-wrap:anywhere;white-space:pre-wrap">' + esc(digestRaw) + '</div></div>'
         + reasonHtml + filesHtml + vcHtml

@@ -649,13 +649,17 @@
           <span class="panel-title">🩺 会话 Token X 光体检</span>
           <span class="dim" style="font-weight:400;font-size:11.5px">只读流式分析最近会话：定位钩子注入、重复读文件、超大回包与缓存断崖</span>
         </summary>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0">
-          <select class="inp" id="orch-xray-session" style="flex:1;min-width:220px;font-family:var(--mono);font-size:12px">
-            <option value="">展开后自动加载最近会话…</option>
-          </select>
-          <button class="btn primary" type="button" id="btn-orch-xray-run">开始体检</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 8px">
+          <input type="search" class="inp" id="orch-xray-search" placeholder="按项目名、会话名或 ID 搜索…" style="flex:1;min-width:220px;font-size:12px" />
+          <label class="dim" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;white-space:nowrap">
+            <input type="checkbox" id="orch-xray-include-sub" style="margin:0" /> 含子代理
+          </label>
+          <button class="btn ghost" type="button" id="btn-orch-xray-refresh" style="padding:5px 10px;font-size:12px">↻ 刷新</button>
         </div>
-        <div id="orch-xray-body" class="muted" style="font-size:12px">选择会话后点击「开始体检」。</div>
+        <div id="orch-xray-groups" style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:10px">
+          <div class="dim" style="font-size:12px;padding:4px 6px">展开后自动按项目加载会话…</div>
+        </div>
+        <div id="orch-xray-body" class="muted" style="font-size:12px">点开项目并点击具体会话即可开始体检。</div>
       </details>
       </div>
 

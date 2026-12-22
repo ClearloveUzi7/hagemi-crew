@@ -1,8 +1,11 @@
 // context-xray.mjs — Batch 2: Streaming, read-only Token X-Ray analyzer for Antigravity transcript.jsonl
+import { createRequire } from 'node:module';
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import readline from 'node:readline';
+
+const require = createRequire(import.meta.url);
 
 const HOOK_SIGNATURES = [
   ['hagemi-crew', /哈基米|hagemi-crew|auto-continue|Fake-green|极核零耗|强力协作|智能按需|已注入会话规则/i],
@@ -16,6 +19,9 @@ const HOOK_SIGNATURES = [
 
 const OVERSIZED_BYTES = 8 * 1024;
 const DEFAULT_BRAIN_DIR = join(homedir(), '.gemini', 'antigravity', 'brain');
+const DEFAULT_ANNOTATIONS_DIR = join(homedir(), '.gemini', 'antigravity', 'annotations');
+const DEFAULT_SUMMARIES_DB = join(homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
+const UNASSIGNED_PROJECT = '未归类';
 
 function classifyHookSource(text) {
   const s = String(text || '');
@@ -62,10 +68,140 @@ function readSessionTitle(fp) {
   return '';
 }
 
+function unescapePbtxtString(raw) {
+  return String(raw || '')
+    .replace(/\\"/g, '"')
+    .replace(/\\n/g, ' ')
+    .replace(/\\t/g, ' ')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+export function readAnnotationTitle(sessionId, annotationsDir = DEFAULT_ANNOTATIONS_DIR) {
+  if (!annotationsDir || !sessionId || sessionId === '.' || sessionId === '..' || !/^[a-zA-Z0-9._-]+$/.test(sessionId)) return '';
+  const fp = join(annotationsDir, `${sessionId}.pbtxt`);
+  if (!existsSync(fp)) return '';
+  try {
+    const txt = readFileSync(fp, 'utf8');
+    const m = txt.match(/(?:^|\s)title:\s*"((?:\\.|[^"\\])*)"/);
+    return m ? unescapePbtxtString(m[1]) : '';
+  } catch {
+    return '';
+  }
+}
+
+function decodeWorkspaceProject(workspaceUris) {
+  if (!workspaceUris) return '';
+  try {
+    const arr = typeof workspaceUris === 'string' ? JSON.parse(workspaceUris) : workspaceUris;
+    const first = Array.isArray(arr) ? String(arr[0] || '') : '';
+    if (!first) return '';
+    const cleaned = decodeURIComponent(first).replace(/\/+$/, '');
+    const parts = cleaned.split('/').filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  } catch {
+    return '';
+  }
+}
+
+function parseTimestampMs(val) {
+  if (typeof val === 'bigint') {
+    const n = Number(val / 1000000n);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    if (val > 1e15) return Math.round(val / 1e6);
+    if (val > 1e12) return Math.round(val);
+    return Math.round(val * 1000);
+  }
+  const s = String(val || '').trim();
+  if (/^\d{15,}$/.test(s)) return Math.round(Number(s.slice(0, -6)));
+  if (/^\d{12,14}$/.test(s)) return Math.round(Number(s));
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+export function loadSummariesMetadata(dbPath = DEFAULT_SUMMARIES_DB) {
+  const map = new Map();
+  if (!dbPath || !existsSync(dbPath)) return map;
+  let db;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const ftsRows = db.prepare(
+        'SELECT conversation_id, title, project, CAST(last_modified_time AS TEXT) AS last_modified_time, archived FROM conversations_fts WHERE chunk_index = -1'
+      ).all();
+      for (const r of ftsRows) {
+        const id = String(r?.conversation_id || '').trim();
+        if (!id) continue;
+        map.set(id, {
+          title: String(r?.title || '').trim(),
+          project: String(r?.project || '').trim(),
+          lastModifiedMs: parseTimestampMs(r?.last_modified_time),
+          archived: Boolean(r?.archived),
+          nestingDepth: 0,
+        });
+      }
+    } catch {}
+    try {
+      const sumRows = db.prepare(
+        'SELECT conversation_id, title, workspace_uris, last_modified_time, nesting_depth FROM conversation_summaries'
+      ).all();
+      for (const r of sumRows) {
+        const id = String(r?.conversation_id || '').trim();
+        if (!id) continue;
+        const prev = map.get(id) || { title: '', project: '', lastModifiedMs: 0, archived: false, nestingDepth: 0 };
+        const sumTitle = String(r?.title || '').trim();
+        const sumProject = prev.project || decodeWorkspaceProject(r?.workspace_uris);
+        const sumMs = parseTimestampMs(r?.last_modified_time);
+        map.set(id, {
+          title: prev.title || sumTitle,
+          project: sumProject,
+          lastModifiedMs: Math.max(prev.lastModifiedMs || 0, sumMs),
+          archived: prev.archived,
+          nestingDepth: Number(r?.nesting_depth) || 0,
+        });
+      }
+    } catch {}
+  } catch {
+    return map;
+  } finally {
+    if (db) try { db.close(); } catch {}
+  }
+  return map;
+}
+
+export function groupXraySessions(sessions) {
+  const buckets = new Map();
+  for (const s of Array.isArray(sessions) ? sessions : []) {
+    const project = String(s?.project || '').trim() || UNASSIGNED_PROJECT;
+    const cur = buckets.get(project) || { project, count: 0, totalBytes: 0, latestMtimeMs: 0, sessions: [] };
+    cur.count++;
+    cur.totalBytes += Number(s.size) || 0;
+    if ((Number(s.mtimeMs) || 0) > cur.latestMtimeMs) cur.latestMtimeMs = Number(s.mtimeMs) || 0;
+    cur.sessions.push(s);
+    buckets.set(project, cur);
+  }
+  const groups = [...buckets.values()];
+  for (const g of groups) {
+    g.sessions.sort((a, b) => (Number(b.mtimeMs) || 0) - (Number(a.mtimeMs) || 0));
+  }
+  groups.sort((a, b) => b.latestMtimeMs - a.latestMtimeMs);
+  return groups;
+}
+
 /**
- * List recent Antigravity sessions using statSync + first 16KB title sniff (never scans full bodies).
+ * List Antigravity sessions with read-only DB/annotation metadata, search, and project grouping.
  */
-export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = {}) {
+export function listXraySessions({
+  brainDir = DEFAULT_BRAIN_DIR,
+  annotationsDir = DEFAULT_ANNOTATIONS_DIR,
+  summariesDbPath = DEFAULT_SUMMARIES_DB,
+  limit = 10,
+  q = '',
+  includeSubagents = false,
+} = {}) {
   if (!brainDir || !existsSync(brainDir)) return [];
   let entries = [];
   try {
@@ -73,25 +209,49 @@ export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = 
   } catch {
     return [];
   }
-  const sessions = [];
+  const query = String(q || '').trim().toLowerCase();
+  const maxItems = Math.max(1, Math.min(300, Number(limit) || 10));
+  const metaMap = loadSummariesMetadata(summariesDbPath);
+  const candidates = [];
+
   for (const ent of entries) {
     if (!ent.isDirectory() || ent.name === '.' || ent.name === '..' || !/^[a-zA-Z0-9._-]+$/.test(ent.name)) continue;
     const fp = join(brainDir, ent.name, '.system_generated', 'logs', 'transcript.jsonl');
+    let st;
     try {
-      const st = statSync(fp);
+      st = statSync(fp);
       if (!st.isFile() || st.size === 0) continue;
-      sessions.push({
-        id: ent.name,
-        fp,
-        size: st.size,
-        mtimeMs: Math.round(st.mtimeMs),
-      });
-    } catch {}
+    } catch {
+      continue;
+    }
+    const meta = metaMap.get(ent.name);
+    if (!includeSubagents && meta && meta.nestingDepth > 0 && !(query && ent.name.toLowerCase().includes(query))) {
+      continue;
+    }
+    const annTitle = readAnnotationTitle(ent.name, annotationsDir);
+    const title = annTitle || meta?.title || '';
+    const project = meta?.project || UNASSIGNED_PROJECT;
+    const mtimeMs = Math.max(Math.round(st.mtimeMs), meta?.lastModifiedMs || 0);
+    if (query) {
+      const hay = `${ent.name}\n${title}\n${project}`.toLowerCase();
+      if (!hay.includes(query)) continue;
+    }
+    candidates.push({
+      id: ent.name,
+      fp,
+      size: st.size,
+      mtimeMs,
+      title,
+      project,
+      archived: Boolean(meta?.archived),
+      isSubagent: Boolean(meta && meta.nestingDepth > 0),
+    });
   }
-  sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return sessions.slice(0, Math.max(1, Math.min(50, Number(limit) || 10))).map(({ fp, ...rest }) => ({
+
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return candidates.slice(0, maxItems).map(({ fp, title, ...rest }) => ({
     ...rest,
-    title: readSessionTitle(fp),
+    title: title || readSessionTitle(fp),
   }));
 }
 

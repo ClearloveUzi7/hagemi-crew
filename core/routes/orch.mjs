@@ -5,7 +5,7 @@ import { recordExternalUsage } from '../usage-recorder.mjs';
 import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.mjs';
 import { parseSpec } from '../model-probe.mjs';
 import { buildModelComparison, readHostTranscriptModels } from '../model-compare.mjs';
-import { listXraySessions, analyzeSessionXray } from '../context-xray.mjs';
+import { listXraySessions, groupXraySessions, analyzeSessionXray } from '../context-xray.mjs';
 
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
@@ -207,12 +207,39 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             return health;
           };
 
+          const extractBoardTaskTitle = (task) => {
+            const firstLine = String(task || '').split(/\r?\n/).find((l) => l.trim()) || '';
+            const clean = firstLine.trim().replace(/\s+/g, ' ');
+            return clean.length > 60 ? `${clean.slice(0, 60)}…` : clean;
+          };
+          const deriveBoardDispatchSource = (run) => {
+            if (run && run.dispatchSource && typeof run.dispatchSource === 'object' && run.dispatchSource.label) {
+              return run.dispatchSource;
+            }
+            const resumeId = String(run?.resumeRunId || run?.resumedFrom || '').trim();
+            if (resumeId) return { kind: 'resume', refRunId: resumeId, label: `续聊自 ${resumeId.slice(0, 8)}` };
+            const deps = Array.isArray(run?.dependsOn) ? run.dependsOn.filter(Boolean) : [];
+            const blocked = Array.isArray(run?.blockedBy) ? run.blockedBy.filter(Boolean) : [];
+            if (blocked.length > 0) return { kind: 'dependency', refRunId: blocked[0], label: `等待 ${blocked.length} 项前置依赖` };
+            if (deps.length > 0) return { kind: 'dependency', refRunId: deps[0], label: `主会话（含 ${deps.length} 项依赖）` };
+            return { kind: 'session', label: '主会话（未识别调用者）' };
+          };
+          const attachRunDisplayMeta = (r) => {
+            if (!r) return r;
+            const taskTxt = String(r.task || r.taskPreview || r.prompt || '');
+            return {
+              ...r,
+              taskTitle: r.taskTitle || extractBoardTaskTitle(taskTxt),
+              dispatchSource: deriveBoardDispatchSource(r),
+            };
+          };
+
           if (sub === '/state' && req.method === 'GET') {
             const cfg = orchStore.getPublicConfig();
-            const runs = orchStore.listRuns(80, { includeArchived: false });
+            const runs = orchStore.listRuns(80, { includeArchived: false }).map(attachRunDisplayMeta);
             const rawActive = typeof orchStore.listProgressRuns === 'function' ? orchStore.listProgressRuns(20) : [];
-            const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt);
-            const archivedRuns = orchStore.listRuns(100, { archived: true });
+            const activeRuns = rawActive.filter(r => r && r.status === 'running' && !r.finishedAt && !r.endedAt).map(attachRunDisplayMeta);
+            const archivedRuns = orchStore.listRuns(100, { archived: true }).map(attachRunDisplayMeta);
             const breakers = orchStore.getBreakerStates();
             const cfgProviders = Array.isArray(cfg?.providers) ? cfg.providers : [];
             const pricingByProvider = {};
@@ -361,23 +388,6 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               }
               return entry;
             };
-            const extractBoardTaskTitle = (task) => {
-              const firstLine = String(task || '').split(/\r?\n/).find((l) => l.trim()) || '';
-              const clean = firstLine.trim().replace(/\s+/g, ' ');
-              return clean.length > 60 ? `${clean.slice(0, 60)}…` : clean;
-            };
-            const deriveBoardDispatchSource = (run) => {
-              if (run && run.dispatchSource && typeof run.dispatchSource === 'object' && run.dispatchSource.label) {
-                return run.dispatchSource;
-              }
-              const resumeId = String(run?.resumeRunId || run?.resumedFrom || '').trim();
-              if (resumeId) return { kind: 'resume', refRunId: resumeId, label: `续聊自 ${resumeId.slice(0, 8)}` };
-              const deps = Array.isArray(run?.dependsOn) ? run.dependsOn.filter(Boolean) : [];
-              const blocked = Array.isArray(run?.blockedBy) ? run.blockedBy.filter(Boolean) : [];
-              if (blocked.length > 0) return { kind: 'dependency', refRunId: blocked[0], label: `等待 ${blocked.length} 项前置依赖` };
-              if (deps.length > 0) return { kind: 'dependency', refRunId: deps[0], label: `主会话（含 ${deps.length} 项依赖）` };
-              return { kind: 'session', label: '主会话（未识别调用者）' };
-            };
             const decorate = (run) => {
               let digest = null;
               if (digestFn) { try { digest = digestFn(run); } catch { digest = null; } }
@@ -415,11 +425,15 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             }
             { send(200, { ok: true, activeRuns: activeRunsHydrated.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
           }
-          // GET /api/orch/xray/sessions — 枚举最近会话（仅 statSync，不扫描正文）
+          // GET /api/orch/xray/sessions — 枚举并按项目分组会话（只读 DB + annotations + statSync，支持 ?q= 搜索）
           if (sub === '/xray/sessions' && req.method === 'GET') {
-            const limit = Math.max(1, Math.min(30, Number(new URL(url, 'http://127.0.0.1').searchParams.get('limit')) || 10));
-            const sessions = listXraySessions({ limit });
-            { send(200, { ok: true, sessions }); return true; }
+            const sp = new URL(url, 'http://127.0.0.1').searchParams;
+            const limit = Math.max(1, Math.min(300, Number(sp.get('limit')) || 150));
+            const q = String(sp.get('q') || '').trim();
+            const includeSubagents = sp.get('includeSubagents') === '1' || sp.get('includeSubagents') === 'true';
+            const sessions = listXraySessions({ limit, q, includeSubagents });
+            const groups = groupXraySessions(sessions);
+            { send(200, { ok: true, sessions, groups, total: sessions.length, query: q }); return true; }
           }
           // GET /api/orch/xray?sessionId=... — 会话 Token X 光体检（按 size+mtimeMs 缓存）
           if (sub === '/xray' && req.method === 'GET') {

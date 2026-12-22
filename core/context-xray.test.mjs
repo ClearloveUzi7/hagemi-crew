@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { analyzeTranscriptStream, analyzeSessionXray, listXraySessions } from './context-xray.mjs';
+import { analyzeTranscriptStream, analyzeSessionXray, groupXraySessions, listXraySessions, readAnnotationTitle } from './context-xray.mjs';
 
 test('attributes <SYSTEM_MESSAGE> blocks, dup reads, oversized outputs, and cache drops', async () => {
   const rows = [
@@ -78,5 +78,51 @@ test('listXraySessions and analyzeSessionXray cache by mtimeMs + size and block 
     assert.equal(second.hookSources[0].source, 'agy-fast');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reads renamed annotation titles, filters by q (id/title/project), and groups by latest mtimeMs', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-xray-grp-'));
+  const brainDir = path.join(root, 'brain');
+  const annDir = path.join(root, 'annotations');
+  fs.mkdirSync(annDir, { recursive: true });
+  const mk = (id, text, mtimeSec) => {
+    const ld = path.join(brainDir, id, '.system_generated', 'logs');
+    fs.mkdirSync(ld, { recursive: true });
+    const fp = path.join(ld, 'transcript.jsonl');
+    fs.writeFileSync(fp, JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: `<USER_REQUEST>${text}</USER_REQUEST>` }) + '\n', 'utf8');
+    fs.utimesSync(fp, mtimeSec, mtimeSec);
+  };
+  try {
+    mk('sess-111', '原始提问一', 1700000100);
+    mk('sess-222', '原始提问二', 1700000200);
+    fs.writeFileSync(path.join(annDir, 'sess-111.pbtxt'), 'title:"哈基米工程队" last_user_view_time:{seconds:1700000100}\n', 'utf8');
+    assert.equal(readAnnotationTitle('sess-111', annDir), '哈基米工程队');
+
+    const all = listXraySessions({ brainDir, annotationsDir: annDir, summariesDbPath: path.join(root, 'none.db'), limit: 10 });
+    assert.equal(all.length, 2);
+    assert.equal(all[0].id, 'sess-222');
+    assert.equal(all[1].title, '哈基米工程队');
+
+    const byTitle = listXraySessions({ brainDir, annotationsDir: annDir, summariesDbPath: path.join(root, 'none.db'), limit: 10, q: '哈基米' });
+    assert.equal(byTitle.length, 1);
+    assert.equal(byTitle[0].id, 'sess-111');
+
+    const byId = listXraySessions({ brainDir, annotationsDir: annDir, summariesDbPath: path.join(root, 'none.db'), limit: 10, q: '222' });
+    assert.equal(byId.length, 1);
+    assert.equal(byId[0].id, 'sess-222');
+
+    const groups = groupXraySessions([
+      { id: 'a', project: 'ProjOld', size: 10, mtimeMs: 100 },
+      { id: 'b', project: 'ProjNew', size: 20, mtimeMs: 500 },
+      { id: 'c', project: 'ProjOld', size: 30, mtimeMs: 200 },
+    ]);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].project, 'ProjNew');
+    assert.equal(groups[1].project, 'ProjOld');
+    assert.equal(groups[1].totalBytes, 40);
+    assert.equal(groups[1].sessions[0].id, 'c');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
