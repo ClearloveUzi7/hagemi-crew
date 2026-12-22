@@ -4,6 +4,19 @@
 
 ---
 
+## v2.4.7 — 执行监控标题对齐、X 光按项目分栏/缓存曲线、记忆候选与安全阻断 (2026-12-22)
+
+### ✨ 体验与闭环升级
+- **执行监控 & 实时执行看板统一**（`core/routes/orch.mjs` + `assets/modules/models-ledger.js`）：`/state` 与 `/live-board` 共用 `taskTitle` 提取逻辑，两边主标题均显示任务名（`providerId : model` 移至副行）；历史详情里的 `派发：` 改为 `来源：`，避免误看成正在派单。
+- **Token X 光项目分栏、改名标题、搜索与曲线图**（`core/context-xray.mjs` + `assets/modules/orch-xray.js`）：
+  - 只读读取 `conversation_summaries.db`（`node:sqlite` `{ readOnly: true }`，修复纳秒时间戳溢出 `CAST(... AS TEXT)`）与 `annotations/*.pbtxt` 改名标题，按项目折叠分栏（如 `反重力工作区`、`思图黑体`、`临时`），与客户端项目顺序一致；
+  - 支持 `?q=` 后端检索（按项目名 / 会话名 / ID），旧后端进程自动前端兜底分组；
+  - 新增 `cacheCurve` 内联 SVG 双折线图（上下文 Token、缓存命中率 % 与断崖红点标注）。
+- **批次 1 收尾 · 失败经验沉淀与规则升级**（`core/worker-memory-recall.mjs` + `core/router.mjs`）：`so_worker_execute` 失败自动沉淀去重后的低权重 `episodic` 候选经验；控制台新增「派单避坑记忆与失败候选」面板（自动召回开关 + 一键升级为 `anchor` 项目规则）。
+- **批次 4 收尾 · 高危阻断与内联卸载**（`assets/modules/skills.js`）：转换预览展示 `securityAudit` 风险徽章与命中行明细，高危项须勾选二次确认才允许导入插件池；预算条 Top 5 芯片新增内联 `×` 卸载按钮。
+
+---
+
 ## v2.4.6 — 项目记忆召回、Token X 光体检、动态路由与 Skill 预算/安全体检 (2026-12-22)
 
 ### ✨ 五批次架构与体验升级

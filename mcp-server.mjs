@@ -26,7 +26,7 @@ function readServerInfo() {
     const pkg = JSON.parse(raw);
     return {
       name: String(pkg?.name || 'hagemi-crew'),
-      version: String(pkg?.version || '2.4.6'),
+      version: String(pkg?.version || '2.4.7'),
     };
   } catch {
     try {
@@ -34,7 +34,7 @@ function readServerInfo() {
       const pj = JSON.parse(raw);
       if (pj?.name && pj?.version) return { name: String(pj.name), version: String(pj.version) };
     } catch { /* ignore fallback error */ }
-    return { name: 'hagemi-crew', version: '2.4.6' };
+    return { name: 'hagemi-crew', version: '2.4.7' };
   }
 }
 const SERVER_INFO = readServerInfo();
