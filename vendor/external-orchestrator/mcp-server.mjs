@@ -319,7 +319,14 @@ async function dispatchTool(name, args = {}) {
       }
       if (action === "detail") {
         const runId = String(payload.runId || "");
-        return { run: runId ? store.getProgressRunDetail(runId) : null };
+        return {
+          run: runId
+            ? store.getProgressRunDetail(runId, {
+                includeReasoning: Boolean(payload.includeReasoning),
+                ...(payload.reasoningMaxBytes !== undefined ? { reasoningMaxBytes: payload.reasoningMaxBytes } : {})
+              })
+            : null
+        };
       }
       throw new Error(`Unsupported worker_progress_api action: ${action}`);
     }

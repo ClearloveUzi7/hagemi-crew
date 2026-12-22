@@ -91,6 +91,25 @@ export function maskApiKey(key) {
   return "****";
 }
 
+export function extractTaskTitle(task) {
+  const firstLine = String(task || "").split(/\r?\n/).find((l) => l.trim()) || "";
+  const clean = firstLine.trim().replace(/\s+/g, " ");
+  return clean.length > 60 ? clean.slice(0, 60) + "…" : clean;
+}
+
+export function deriveDispatchSource(run) {
+  if (run && run.dispatchSource && typeof run.dispatchSource === "object" && run.dispatchSource.label) {
+    return run.dispatchSource;
+  }
+  const resumeId = String(run?.resumeRunId || run?.resumedFrom || "").trim();
+  if (resumeId) return { kind: "resume", refRunId: resumeId, label: `续聊自 ${resumeId.slice(0, 8)}` };
+  const deps = Array.isArray(run?.dependsOn) ? run.dependsOn.filter(Boolean) : [];
+  const blocked = Array.isArray(run?.blockedBy) ? run.blockedBy.filter(Boolean) : [];
+  if (blocked.length > 0) return { kind: "dependency", refRunId: blocked[0], label: `等待 ${blocked.length} 项前置依赖` };
+  if (deps.length > 0) return { kind: "dependency", refRunId: deps[0], label: `主会话（含 ${deps.length} 项依赖）` };
+  return { kind: "session", label: "主会话（未识别调用者）" };
+}
+
 export const BUILTIN_PROFILE_KEYS = ["default", "coder", "fast", "reasoner"];
 
 const BUILTIN_PROFILE_DEFAULTS = {
@@ -1665,15 +1684,24 @@ export class OrchestratorStore {
   /**
    * 返回单条任务的完整进度详情（优先 active-runs，其次 history 全量记录）。
    */
-  getProgressRunDetail(runId) {
+  getProgressRunDetail(runId, opts = {}) {
     const id = String(runId || "").trim();
     if (!id || /[\\/]/.test(id)) return null;
     const active = this._readActiveRunsRaw().find((item) => item.runId === id);
     const full = this.getRun(id);
     if (!active && !full) return null;
+    const includeReasoning = Boolean(opts && opts.includeReasoning);
+    const maxReasonBytes = Math.max(512, Math.min(32768, Number(opts?.reasoningMaxBytes) || 12000));
     if (!full) {
+      const taskText = String(active.task || active.taskPreview || "");
       return {
         ...active,
+        task: taskText,
+        taskTitle: extractTaskTitle(taskText),
+        dispatchSource: deriveDispatchSource(active),
+        hasReasoning: false,
+        reasoningContent: "",
+        reasoningTruncated: false,
         modifiedCount: active.modifiedFiles.length,
         createdCount: active.createdFiles.length,
         dependsOn: Array.isArray(active.dependsOn) ? active.dependsOn : [],
@@ -1706,8 +1734,30 @@ export class OrchestratorStore {
       createdFiles: full.createdFiles,
       error: full.error
     });
+    const rawReasoning = full && typeof full.reasoningContent === "string" ? full.reasoningContent : "";
+    let reasoningContent = "";
+    let reasoningTruncated = false;
+    if (includeReasoning && rawReasoning) {
+      const buf = Buffer.from(rawReasoning, "utf8");
+      if (buf.length > maxReasonBytes) {
+        reasoningContent = buf.subarray(0, maxReasonBytes).toString("utf8");
+        reasoningTruncated = true;
+      } else {
+        reasoningContent = rawReasoning;
+      }
+    }
+    const taskText = String(full?.task || base.taskPreview || "");
+    const modFiles = base.modifiedFiles.length > 0 ? base.modifiedFiles : (full.modifiedFiles || []);
+    const newFiles = base.createdFiles.length > 0 ? base.createdFiles : (full.createdFiles || []);
     return {
       ...base,
+      task: taskText,
+      taskTitle: extractTaskTitle(taskText),
+      dispatchSource: deriveDispatchSource(full || base),
+      hasReasoning: Boolean(rawReasoning),
+      reasoningContent,
+      reasoningTruncated,
+      fallbackUsed: Boolean(full?.fallbackUsed || base.fallbackUsed),
       stepsLog: base.stepsLog.length > 0 ? base.stepsLog : (Array.isArray(full.trace) ? full.trace.map((t) => ({
         step: t.step || 0,
         action: (t.tools || []).map((x) => `${x.tool || ""}`).filter(Boolean).join(", ") || "模型思考",
@@ -1718,13 +1768,13 @@ export class OrchestratorStore {
         at: full.startedAt || Date.now()
       })) : []),
       summary: base.summary || full.summary || "",
-      modifiedFiles: base.modifiedFiles.length > 0 ? base.modifiedFiles : (full.modifiedFiles || []),
-      createdFiles: base.createdFiles.length > 0 ? base.createdFiles : (full.createdFiles || []),
+      modifiedFiles: modFiles,
+      createdFiles: newFiles,
       error: base.error || full.error || "",
       trace: Array.isArray(full.trace) ? full.trace : [],
       usage: full.usage || null,
-      modifiedCount: (base.modifiedFiles.length > 0 ? base.modifiedFiles : (full.modifiedFiles || [])).length,
-      createdCount: (base.createdFiles.length > 0 ? base.createdFiles : (full.createdFiles || [])).length,
+      modifiedCount: modFiles.length,
+      createdCount: newFiles.length,
       evidence: Array.isArray(full.evidence) ? full.evidence : [],
       evidenceSummary: full.evidenceSummary && typeof full.evidenceSummary === "object"
         ? full.evidenceSummary

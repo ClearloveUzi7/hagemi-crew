@@ -8,6 +8,12 @@ import {
   formatDependencyLine,
   formatEvidenceLine
 } from "../lib/progress-ui.mjs";
+import {
+  OrchestratorStore,
+  extractTaskTitle,
+  deriveDispatchSource
+} from "../lib/store.mjs";
+import { mkTmp, rmTmp } from "./helpers.mjs";
 
 function extractScript(html) {
   const m = String(html).match(/<script>\s*([\s\S]*?)\s*<\/script>/);
@@ -219,4 +225,168 @@ test("inline card script keeps polling background run until terminal and ignores
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(appEl.innerHTML.includes("STALE_SUMMARY"), false, "stale out-of-order RPC must not overwrite newer UI");
   assert.ok(appEl.innerHTML.includes("FINAL_SUMMARY"));
+});
+
+test("extractTaskTitle and deriveDispatchSource handle normal, resume, dependency, blocked and explicit labels", () => {
+  assert.equal(extractTaskTitle("  \n 第一行标题\n第二行详细说明"), "第一行标题");
+  const longLine = "长任务".repeat(40);
+  const t = extractTaskTitle(longLine);
+  assert.ok(t.endsWith("…") && t.length <= 61);
+
+  assert.equal(deriveDispatchSource({}).label, "主会话（未识别调用者）");
+  assert.equal(deriveDispatchSource({ resumeRunId: "run_1234567890" }).label, "续聊自 run_1234");
+  assert.equal(deriveDispatchSource({ blockedBy: ["run_a", "run_b"] }).label, "等待 2 项前置依赖");
+  assert.equal(deriveDispatchSource({ dependsOn: ["run_a"] }).label, "主会话（含 1 项依赖）");
+  assert.deepEqual(
+    deriveDispatchSource({ dispatchSource: { kind: "custom", label: "自定义调用者" } }),
+    { kind: "custom", label: "自定义调用者" }
+  );
+});
+
+test("store getProgressRunDetail gates reasoningContent behind includeReasoning and keeps listProgressRuns lightweight", () => {
+  const dir = mkTmp("eo-progress-ui-");
+  try {
+    const store = new OrchestratorStore(dir);
+    const created = store.createRun({
+      kind: "execute",
+      task: "第一行任务标题\n这是第二行完整任务正文，不应该完整出现在列表摘要里。",
+      model: "deepseek-chat",
+      providerId: "deepseek",
+      dependsOn: ["run_dep_1"]
+    });
+    const longReasoning = "思考过程内容-".repeat(200);
+    store.updateRun(created.id, {
+      status: "completed",
+      summary: "已完成",
+      reasoningContent: longReasoning,
+      modifiedFiles: ["a.mjs"],
+      createdFiles: ["b.mjs"]
+    });
+
+    const listItem = store.listProgressRuns(10).find((r) => r.runId === created.id);
+    assert.ok(listItem);
+    assert.equal("reasoningContent" in listItem, false, "listProgressRuns must not expose reasoningContent");
+    assert.equal("task" in listItem, false, "listProgressRuns must not expose full task");
+
+    const defDetail = store.getProgressRunDetail(created.id);
+    assert.equal(defDetail.taskTitle, "第一行任务标题");
+    assert.ok(defDetail.task.includes("这是第二行完整任务正文"));
+    assert.equal(defDetail.dispatchSource.label, "主会话（含 1 项依赖）");
+    assert.equal(defDetail.hasReasoning, true);
+    assert.equal(defDetail.reasoningContent, "");
+    assert.equal(defDetail.reasoningTruncated, false);
+
+    const fullDetail = store.getProgressRunDetail(created.id, { includeReasoning: true, reasoningMaxBytes: 512 });
+    assert.equal(fullDetail.hasReasoning, true);
+    assert.ok(fullDetail.reasoningContent.length > 0);
+    assert.equal(fullDetail.reasoningTruncated, true);
+    assert.ok(Buffer.byteLength(fullDetail.reasoningContent, "utf8") <= 512);
+  } finally {
+    rmTmp(dir);
+  }
+});
+
+test("inline card script renders dispatch source, collapsible task/files, reasoning fallback and lazy fetch", async () => {
+  const html = buildInlineRunCardHtml({ runs: [] });
+  const script = extractScript(html);
+
+  const detailCalls = [];
+  let currentRun = {
+    runId: "run_r1",
+    status: "completed",
+    step: 2,
+    maxSteps: 2,
+    model: "m1",
+    taskTitle: "短标题",
+    task: "短标题\n完整任务正文",
+    dispatchSource: { kind: "resume", label: "续聊自 run_0000" },
+    fallbackUsed: true,
+    summary: "最终结论文本",
+    hasReasoning: true,
+    modifiedFiles: ["src/a.mjs"],
+    createdFiles: ["src/b.mjs"],
+    stepsLog: []
+  };
+
+  const listeners = new Map();
+  const appEl = {
+    innerHTML: "",
+    querySelectorAll() {
+      return this._details || [];
+    },
+    _details: []
+  };
+
+  const windowObj = {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    parent: {
+      postMessage(msg) {
+        if (msg.method === "ui/initialize") {
+          queueMicrotask(() => dispatchMsg({ jsonrpc: "2.0", id: msg.id, result: {} }));
+        } else if (msg.method === "tools/call") {
+          const { action, payload } = msg.params.arguments;
+          if (action === "list") {
+            queueMicrotask(() => dispatchMsg({ jsonrpc: "2.0", id: msg.id, result: { structuredContent: { runs: [currentRun] } } }));
+          } else {
+            detailCalls.push(payload);
+            const resp = payload.includeReasoning
+              ? { ...currentRun, reasoningContent: "懒加载的思考内容", reasoningTruncated: false }
+              : { ...currentRun, reasoningContent: "" };
+            queueMicrotask(() => dispatchMsg({ jsonrpc: "2.0", id: msg.id, result: { structuredContent: { run: resp } } }));
+          }
+        }
+      }
+    }
+  };
+  function dispatchMsg(data) {
+    for (const fn of listeners.get("message") || []) fn({ data });
+  }
+
+  const detListeners = {};
+  const reasoningDet = {
+    open: false,
+    getAttribute: (k) => (k === "data-role" ? "reasoning-detail" : ""),
+    addEventListener: (ev, fn) => { detListeners[ev] = fn; }
+  };
+  appEl._details = [reasoningDet];
+
+  const fn = new Function("window", "document", "setInterval", "clearInterval", "setTimeout", "clearTimeout", script);
+  fn(windowObj, { getElementById: () => appEl }, () => ({ cleared: false }), () => {}, setTimeout, clearTimeout);
+
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(appEl.innerHTML.includes("派发：续聊自 run_0000"));
+  assert.ok(appEl.innerHTML.includes("（已自动回退）"));
+  assert.ok(appEl.innerHTML.includes('data-role="task-detail"'));
+  assert.ok(appEl.innerHTML.includes("完整任务正文"));
+  assert.ok(appEl.innerHTML.includes('data-role="reasoning-detail"'));
+  assert.ok(appEl.innerHTML.includes('data-role="files-detail"'));
+  assert.ok(appEl.innerHTML.includes("[改] src/a.mjs"));
+  assert.equal(detailCalls.some((p) => p.includeReasoning), false, "2s polling must not request reasoningContent");
+
+  // 首次展开思考过程应按需发一次 includeReasoning: true
+  reasoningDet.open = true;
+  detListeners.toggle();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(detailCalls.filter((p) => p.includeReasoning).length, 1);
+  assert.ok(appEl.innerHTML.includes("懒加载的思考内容"));
+
+  // 验证无 hasReasoning 但有 stepsLog 兜底
+  currentRun = {
+    ...currentRun,
+    runId: "run_r2",
+    hasReasoning: false,
+    stepsLog: [{ step: 1, action: "read_file", detail: "检查配置" }]
+  };
+  dispatchMsg({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: { runId: "run_r2", status: "completed" } } });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(appEl.innerHTML.includes("Step 1 · read_file：检查配置"));
+
+  // 两者都空则不渲染思考块
+  currentRun = { ...currentRun, runId: "run_r3", hasReasoning: false, stepsLog: [] };
+  dispatchMsg({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: { runId: "run_r3", status: "completed" } } });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(appEl.innerHTML.includes('data-role="reasoning-detail"'), false);
 });

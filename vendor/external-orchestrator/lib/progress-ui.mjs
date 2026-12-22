@@ -133,6 +133,15 @@ const BASE_CSS = `
   }
   .btn:hover { background: rgba(56, 189, 248, 0.22); }
   .btn.active { background: rgba(56, 189, 248, 0.28); color: #fff; border-color: #38bdf8; }
+  details.fold { margin-top: 6px; }
+  details.fold > summary {
+    cursor: pointer; font-size: 11.5px; color: var(--muted);
+    user-select: none; list-style: none;
+  }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::before { content: "▸ "; }
+  details.fold[open] > summary::before { content: "▾ "; }
+  details.fold pre.subline { white-space: pre-wrap; max-height: 200px; overflow-y: auto; margin-top: 4px; }
 `;
 
 const MCP_BRIDGE_JS = `
@@ -197,6 +206,10 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
   let pollStopped = false;
   let pollTimer = null;
   let refreshSeq = 0;
+  let lastRenderedRun = null;
+  const openDetails = new Map();
+  const reasoningCache = new Map();
+  const reasoningLoading = new Set();
   const TERMINAL_STATUSES = new Set([
     "completed",
     "blocked",
@@ -220,22 +233,77 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
     return runs.find((r) => r.status === "running") || runs[0];
   }
 
+  function isDetailOpen(runId, role) {
+    return Boolean(openDetails.get(runId + ":" + role));
+  }
+
+  function bindDetails(el, run) {
+    if (!el || typeof el.querySelectorAll !== "function" || !run) return;
+    const nodes = el.querySelectorAll("details[data-role]");
+    for (const det of nodes) {
+      const role = det.getAttribute && det.getAttribute("data-role");
+      if (!role) continue;
+      det.addEventListener("toggle", () => {
+        openDetails.set(run.runId + ":" + role, Boolean(det.open));
+        if (role === "reasoning-detail" && det.open && run.hasReasoning && !reasoningCache.has(run.runId) && !reasoningLoading.has(run.runId)) {
+          reasoningLoading.add(run.runId);
+          renderRun(run);
+          callApi("detail", { runId: run.runId, includeReasoning: true })
+            .then((res) => {
+              const r = res && res.run;
+              reasoningCache.set(run.runId, {
+                text: r && typeof r.reasoningContent === "string" ? r.reasoningContent : "",
+                truncated: Boolean(r && r.reasoningTruncated)
+              });
+            })
+            .catch(() => {
+              reasoningCache.set(run.runId, { text: "", truncated: false, error: "加载失败" });
+            })
+            .finally(() => {
+              reasoningLoading.delete(run.runId);
+              if (lastRenderedRun && lastRenderedRun.runId === run.runId) {
+                renderRun(lastRenderedRun);
+              }
+            });
+        }
+      });
+    }
+  }
+
   function renderRun(run) {
     const el = document.getElementById("app");
     if (!run) {
+      lastRenderedRun = null;
       el.innerHTML = '<div class="row between"><span class="title">思图工作台 · 外部执行手</span><span class="badge">等待任务</span></div><div class="meta" style="margin-top:6px;">暂无正在执行的任务</div>';
       return;
     }
+    if (typeof el.querySelectorAll === "function" && lastRenderedRun && lastRenderedRun.runId === run.runId) {
+      for (const det of el.querySelectorAll("details[data-role]")) {
+        const role = det.getAttribute && det.getAttribute("data-role");
+        if (role) openDetails.set(run.runId + ":" + role, Boolean(det.open));
+      }
+    }
+    lastRenderedRun = run;
     const sm = statusMeta(run.status);
     const maxS = Math.max(1, Number(run.maxSteps) || 1);
     const step = Math.min(maxS, Number(run.step) || 0);
     const pct = run.status === "completed" ? 100 : Math.max(6, Math.round((step / maxS) * 100));
-    const modCount = Number(run.modifiedCount ?? (run.modifiedFiles?.length || 0));
-    const newCount = Number(run.createdCount ?? (run.createdFiles?.length || 0));
+    const modFiles = Array.isArray(run.modifiedFiles) ? run.modifiedFiles.filter(Boolean) : [];
+    const newFiles = Array.isArray(run.createdFiles) ? run.createdFiles.filter(Boolean) : [];
+    const modCount = Number(run.modifiedCount ?? modFiles.length);
+    const newCount = Number(run.createdCount ?? newFiles.length);
     const roleText = run.profileLabel && run.profile && run.profileLabel !== run.profile
       ? (run.profileLabel + " (" + run.profile + ")")
       : (run.profileLabel || run.profile || "");
     const titleText = [roleText ? ("[" + roleText + "]") : "", run.model || "外部执行手"].filter(Boolean).join(" ");
+    const dispatchLabel = (run.dispatchSource && run.dispatchSource.label) ? run.dispatchSource.label : "主会话";
+    const fallbackTag = run.fallbackUsed ? "（已自动回退）" : "";
+    const metaSubHtml = '<div class="meta" style="margin-top:3px;">派发：' + esc(dispatchLabel) + ' · 执行：' + esc(titleText) + esc(fallbackTag) + '</div>';
+    const taskTitle = String(run.taskTitle || run.taskPreview || "").trim() || "执行中";
+    const fullTask = String(run.task || run.taskPreview || "");
+    const taskDetailHtml = fullTask
+      ? '<details class="fold" data-role="task-detail"' + (isDetailOpen(run.runId, "task-detail") ? ' open' : '') + '><summary>完整任务</summary><pre class="subline" style="white-space:pre-wrap">' + esc(fullTask) + '</pre></details>'
+      : "";
     const depLine = formatDependencyLine(run);
     const evLine = formatEvidenceLine(run);
     const depHtml = depLine.text
@@ -244,21 +312,56 @@ export function buildInlineRunCardHtml(initialSnapshot = {}) {
     const evHtml = evLine.text
       ? '<div class="subline' + (evLine.warn ? ' warn' : '') + '">' + esc(evLine.text) + '</div>'
       : "";
+    const rawSummary = String(run.summary || "");
+    const summaryText = rawSummary.length > 600 ? (rawSummary.slice(0, 600) + "\\n…（已截断）") : rawSummary;
+    const summaryHtml = summaryText ? '<div class="summary">' + esc(summaryText) + '</div>' : "";
+
+    let reasoningHtml = "";
+    const stepThoughts = Array.isArray(run.stepsLog)
+      ? run.stepsLog.filter((s) => s && typeof s.detail === "string" && s.detail.trim())
+      : [];
+    if (run.hasReasoning) {
+      const cached = reasoningCache.get(run.runId);
+      const isLoading = reasoningLoading.has(run.runId);
+      let body = "";
+      if (isLoading) body = "加载思考过程中…";
+      else if (cached && cached.error) body = cached.error;
+      else if (cached) body = cached.text + (cached.truncated ? "\\n…（已截断）" : "");
+      else body = "展开后按需加载思考过程";
+      reasoningHtml = '<details class="fold" data-role="reasoning-detail"' + (isDetailOpen(run.runId, "reasoning-detail") ? ' open' : '') + '><summary>思考过程</summary><pre class="subline">' + esc(body) + '</pre></details>';
+    } else if (stepThoughts.length > 0) {
+      const lines = stepThoughts.map((s) => "Step " + (s.step || 0) + " · " + (s.action || "模型思考") + "：" + s.detail.trim()).join("\\n");
+      reasoningHtml = '<details class="fold" data-role="reasoning-detail"' + (isDetailOpen(run.runId, "reasoning-detail") ? ' open' : '') + '><summary>思考过程</summary><pre class="subline">' + esc(lines) + '</pre></details>';
+    }
+
+    let filesHtml = "";
+    if (modFiles.length > 0 || newFiles.length > 0) {
+      const fileLines = [];
+      for (const f of modFiles) fileLines.push("[改] " + f);
+      for (const f of newFiles) fileLines.push("[建] " + f);
+      filesHtml = '<details class="fold" data-role="files-detail"' + (isDetailOpen(run.runId, "files-detail") ? ' open' : '') + '><summary>变更文件清单（改 ' + modFiles.length + ' / 建 ' + newFiles.length + '）</summary><pre class="subline">' + esc(fileLines.join("\\n")) + '</pre></details>';
+    }
+
     el.innerHTML = \`
       <div class="row between">
         <span class="title">\${esc(titleText)}</span>
         <span class="badge \${sm.cls}"><span class="dot \${sm.pulse ? "pulse" : ""}"></span>\${sm.label} · \${step}/\${maxS} 步</span>
       </div>
+      \${metaSubHtml}
       <div class="bar-wrap"><div class="bar" style="width:\${pct}%"></div></div>
       <div class="row between meta">
-        <span>任务：\${esc((run.taskPreview || "").slice(0, 72) || "执行中")}</span>
+        <span>任务：\${esc(taskTitle)}</span>
         <span>改 \${modCount} / 建 \${newCount}</span>
       </div>
+      \${taskDetailHtml}
+      \${run.currentAction ? \`<div class="action">▶ \${esc(run.currentAction)}</div>\` : ""}
+      \${summaryHtml}
+      \${reasoningHtml}
       \${depHtml}
       \${evHtml}
-      \${run.currentAction ? \`<div class="action">▶ \${esc(run.currentAction)}</div>\` : ""}
-      \${run.summary ? \`<div class="summary">\${esc(run.summary.slice(0, 600))}</div>\` : ""}
+      \${filesHtml}
     \`;
+    bindDetails(el, run);
   }
 
   window.addEventListener("message", (ev) => {
