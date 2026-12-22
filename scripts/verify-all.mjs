@@ -88,6 +88,7 @@ const steps = [
       "vendor/external-orchestrator/test/review-verdict.test.mjs",
       "vendor/external-orchestrator/test/search-and-pool-hardening.test.mjs",
       "vendor/azure-orbit/tests/native-slots.test.mjs",
+      "vendor/azure-orbit/tests/subagent-routing-markers.test.mjs",
       "scripts/audit-quota.test.mjs"
     ]
   ],

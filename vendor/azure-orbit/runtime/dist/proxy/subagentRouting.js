@@ -34,6 +34,12 @@ function stripMarker(text, token) {
     const marker = `[antigravity-subagent-route:${token}]`;
     return text.split(`\n\n${marker}`).join('').split(marker).join('');
 }
+function stripAllMarkers(text) {
+    let result = text;
+    for (const token of new Set(tokens(result)))
+        result = stripMarker(result, token);
+    return result;
+}
 /**
  * Compaction can quote child snapshots as JSON inside an ordinary user message.
  * Their initialPrompt is history, not the current child's routing instruction.
@@ -257,14 +263,34 @@ class SubagentRoutingBridge {
                 if (typeof part.text !== 'string' || part.functionCall || part.functionResponse)
                     continue;
                 const text = stripHistoricalPromptMarkers(part.text);
-                part.text = text;
                 const issued = tokens(text);
-                for (const token of issued) {
-                    this.requireMarker(token);
-                    if (index !== firstUser)
-                        throw new SubagentRoutingError('A subagent routing marker must belong to the initial child prompt.');
-                    routingTokens.add(token);
-                    part.text = stripMarker(part.text, token);
+                if (!issued.length) {
+                    part.text = text;
+                    continue;
+                }
+                if (index !== firstUser) {
+                    // Markers in non-initial user messages are history, summaries, or quotes.
+                    part.text = stripAllMarkers(text);
+                    continue;
+                }
+                const tailMatch = /\n\n\[antigravity-subagent-route:([0-9a-f-]{36})\]\s*$/.exec(text);
+                if (issued.length === 1 && tailMatch && tailMatch[1] === issued[0]) {
+                    // Only a single marker appended at the end of the initial child prompt is a live route.
+                    const token = issued[0];
+                    const intent = this.markers.get(token);
+                    if (intent && context.stable && intent.scope === context.scope) {
+                        // The conversation quoted a marker it previously issued; treat it as plain text.
+                        part.text = stripAllMarkers(text);
+                    }
+                    else {
+                        this.requireMarker(token);
+                        routingTokens.add(token);
+                        part.text = stripMarker(text, token);
+                    }
+                }
+                else {
+                    // Quoted/historical markers inside a user message must not trigger 409.
+                    part.text = stripAllMarkers(text);
                 }
             }
         }
