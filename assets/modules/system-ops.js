@@ -459,18 +459,29 @@
         return;
       }
       if (r.hasUpdate) {
-        setBadges((isEn ? 'Update +' : '可更新 +') + r.behindCount, 'tag warn');
-        if (topApply) { topApply.style.display = 'inline-flex'; topApply.textContent = isEn ? '⬇ Update Now' : '⬇ 一键更新'; }
-        if (autoApply) {
+        window._sysLatestReleaseUrl = r.releaseUrl || '';
+        window._sysUpdateHasRepo = r.hasRepo !== false;
+        const verLabel = r.hasRepo === false && r.latestVersion ? ('v' + r.latestVersion) : ('+' + r.behindCount);
+        setBadges((isEn ? 'Update ' : '可更新 ') + verLabel, 'tag warn');
+        if (topApply) {
+          topApply.style.display = 'inline-flex';
+          topApply.textContent = r.hasRepo === false
+            ? (isEn ? '↗ View Release' : '↗ 查看新版')
+            : (isEn ? '⬇ Update Now' : '⬇ 一键更新');
+        }
+        if (autoApply && r.hasRepo !== false) {
           await applySystemUpdate();
         } else if (!silent && typeof toast === 'function') {
-          toast((isEn ? 'Update available: ' : '可更新：发现新版本 ') + r.remoteCommit + '（+' + r.behindCount + '）', 'ok');
+          toast((isEn ? 'Update available: ' : '可更新：发现新版本 ') + (r.latestVersion ? ('v' + r.latestVersion) : (r.remoteCommit + '（+' + r.behindCount + '）')), 'ok');
         }
       } else {
+        window._sysLatestReleaseUrl = '';
+        window._sysUpdateHasRepo = r.hasRepo !== false;
         const verStr = r.currentVersion ? 'v' + r.currentVersion : (r.currentCommit || '');
+        const suffix = r.currentCommit ? ' (' + r.currentCommit + ')' : '';
         setBadges((isEn ? 'Up to Date ' : '已是最新 ') + verStr, 'tag ok');
         if (topApply) topApply.style.display = 'none';
-        if (!silent && typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '已是最新版本：') + verStr + ' (' + (r.currentCommit || '') + ')', 'ok');
+        if (!silent && typeof toast === 'function') toast((isEn ? 'Already up to date: ' : '已是最新版本：') + verStr + suffix, 'ok');
       }
     } catch (e) {
       setBadges(isEn ? 'Check Failed' : '检查失败', 'tag err');
@@ -480,6 +491,16 @@
   async function applySystemUpdate() {
     const topApply = document.getElementById('btn-topbar-apply-update');
     const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+    if (window._sysUpdateHasRepo === false && window._sysLatestReleaseUrl) {
+      try {
+        const rr = await fetch('/api/system/open-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: window._sysLatestReleaseUrl }) }).then(x => x.json());
+        if (!rr.ok) window.open(window._sysLatestReleaseUrl, '_blank', 'noopener');
+      } catch {
+        window.open(window._sysLatestReleaseUrl, '_blank', 'noopener');
+      }
+      if (typeof toast === 'function') toast(isEn ? 'Opened GitHub Release page. Update via AGY Market or download.' : '已打开 GitHub Release 页面；可在 AGY Market 点击更新或下载新版', 'ok');
+      return;
+    }
     [topApply].forEach(b => { if (b) { b.disabled = true; b.textContent = isEn ? 'Updating…' : '更新中…'; } });
     try {
       const r = await fetch('/api/system/update/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json());

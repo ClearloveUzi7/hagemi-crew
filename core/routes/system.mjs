@@ -186,9 +186,47 @@ export function createSystemRoutes({ spaDir }) {
             }
           } catch {}
         }
+        const compareSemver = (a, b) => {
+          const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+          const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+          const len = Math.max(pa.length, pb.length, 3);
+          for (let i = 0; i < len; i++) {
+            const d = (pa[i] || 0) - (pb[i] || 0);
+            if (d !== 0) return d;
+          }
+          return 0;
+        };
         const isRepo = existsSync(join(spaDir, '.git'));
         if (!isRepo) {
-          { send(200, { ok: false, hasRepo: false, currentVersion, error: '当前目录尚未初始化 Git 仓库' }); return true; }
+          try {
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(), 10000);
+            const ghRes = await fetch('https://api.github.com/repos/ClearloveUzi7/hagemi-crew/releases/latest', {
+              headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'hagemi-crew' },
+              signal: ac.signal,
+            });
+            clearTimeout(timer);
+            if (!ghRes.ok) {
+              { send(200, { ok: false, hasRepo: false, source: 'github-release', currentVersion, error: `GitHub Releases 查询失败（HTTP ${ghRes.status}）` }); return true; }
+            }
+            const rel = await ghRes.json();
+            const latestTag = String(rel?.tag_name || '').trim();
+            const latestVersion = latestTag.replace(/^v/i, '');
+            const hasUpdate = Boolean(latestVersion && currentVersion !== 'unknown' && compareSemver(latestVersion, currentVersion) > 0);
+            { send(200, {
+              ok: true,
+              hasRepo: false,
+              source: 'github-release',
+              currentVersion,
+              latestVersion,
+              releaseUrl: String(rel?.html_url || 'https://github.com/ClearloveUzi7/hagemi-crew/releases/latest'),
+              hasUpdate,
+              behindCount: hasUpdate ? 1 : 0,
+              latestSubject: String(rel?.name || latestTag),
+            }); return true; }
+          } catch (e) {
+            { send(200, { ok: false, hasRepo: false, source: 'github-release', currentVersion, error: `无法连接 GitHub Releases 检查更新：${e?.message || e}` }); return true; }
+          }
         }
         const headR = await runGit(['rev-parse', '--short', 'HEAD']);
         const branchR = await runGit(['branch', '--show-current']);
@@ -224,7 +262,7 @@ export function createSystemRoutes({ spaDir }) {
       if (path === '/api/system/update/apply') {
         if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
         if (!existsSync(join(spaDir, '.git'))) {
-          { send(400, { ok: false, error: '当前目录尚未初始化 Git 仓库' }); return true; }
+          { send(400, { ok: false, hasRepo: false, error: '当前为 AGY Market / 压缩包安装（无 .git），请在 AGY Market 面板更新，或前往 GitHub Releases 下载最新版' }); return true; }
         }
         const runGit = (args, timeoutMs = 20000) => new Promise((resolveGit) => {
           execFile('git', ['-C', spaDir, ...args], { timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
