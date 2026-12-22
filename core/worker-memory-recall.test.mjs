@@ -7,6 +7,9 @@ import {
   RECALL_MAX_UTF8_BYTES,
   truncateUtf8Safe,
   recallProjectMemory,
+  recordFailureCandidate,
+  listFailureCandidates,
+  promoteCandidateToRule,
 } from './worker-memory-recall.mjs';
 
 function makeIndex() {
@@ -127,6 +130,31 @@ test('enforces UTF-8 safe truncation within char and byte budgets', () => {
 
     const emojiCut = truncateUtf8Safe('a🚀b🚀c', 3, 6);
     assert.equal(emojiCut.includes('\uFFFD'), false);
+  } finally {
+    idx.close();
+  }
+});
+
+test('records deduplicated failure candidates and promotes them to anchor project rules', () => {
+  const idx = makeIndex();
+  try {
+    const first = recordFailureCandidate(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle', error: 'ENOENT dist', traceId: 't1' });
+    const dup = recordFailureCandidate(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle', error: 'ENOENT dist v2', traceId: 't2' });
+    assert.ok(first && dup);
+    assert.equal(first.id, dup.id);
+    assert.equal(listFailureCandidates(idx).length, 1);
+
+    // Before promotion: episodic / 0.55 is NOT recalled automatically
+    assert.equal(recallProjectMemory(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle' }).hitCount, 0);
+
+    const promoted = promoteCandidateToRule(idx, first.id);
+    assert.equal(promoted.layer, 'anchor');
+    assert.equal(promoted.importance, 0.85);
+    assert.equal(listFailureCandidates(idx).length, 0);
+
+    // After promotion: recalled automatically for project alpha only
+    assert.equal(recallProjectMemory(idx, { cwd: 'E:/proj/alpha', task: 'Build release bundle' }).hitCount, 1);
+    assert.equal(recallProjectMemory(idx, { cwd: 'E:/proj/beta', task: 'Build release bundle' }).hitCount, 0);
   } finally {
     idx.close();
   }

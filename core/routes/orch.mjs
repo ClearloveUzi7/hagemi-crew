@@ -6,6 +6,7 @@ import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.
 import { parseSpec } from '../model-probe.mjs';
 import { buildModelComparison, readHostTranscriptModels } from '../model-compare.mjs';
 import { listXraySessions, groupXraySessions, analyzeSessionXray } from '../context-xray.mjs';
+import { getSharedMemoryIndex, listFailureCandidates, promoteCandidateToRule, defaultRecallFlagFile, readMemoryRecallEnabled, writeMemoryRecallEnabled } from '../worker-memory-recall.mjs';
 
 function mainUsagePaths(dataDir) {
   const dir = dataDir || process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR || join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'external-orchestrator');
@@ -424,6 +425,26 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               try { budgetGuard = orchStore.checkBudgetGuard(); } catch (e) { budgetGuard = { error: e.message }; }
             }
             { send(200, { ok: true, activeRuns: activeRunsHydrated.map(decorate), recentRuns: recentRunsHydrated.map(decorate), budgetGuard, digestAvailable: Boolean(digestFn) }); return true; }
+          }
+          // GET /api/orch/memory-candidates — 派单自动召回开关 + 失败沉淀的候选经验列表
+          if (sub === '/memory-candidates' && req.method === 'GET') {
+            const flagFile = defaultRecallFlagFile(orchStore.dataDir);
+            const enabled = readMemoryRecallEnabled(flagFile);
+            const candidates = listFailureCandidates(getSharedMemoryIndex(), { limit: 30 });
+            { send(200, { ok: true, enabled, candidates }); return true; }
+          }
+          // POST /api/orch/memory-candidates/promote — 将候选经验升级为项目规则（anchor / 0.85）
+          if (sub === '/memory-candidates/promote' && req.method === 'POST') {
+            const id = String(body?.id || '').trim();
+            if (!id) { send(400, { ok: false, error: 'id required' }); return true; }
+            const updated = promoteCandidateToRule(getSharedMemoryIndex(), id);
+            if (!updated) { send(404, { ok: false, error: `candidate not found: ${id}` }); return true; }
+            { send(200, { ok: true, item: updated }); return true; }
+          }
+          // POST /api/orch/memory-recall-toggle — 开关外接派单自动召回项目避坑记忆
+          if (sub === '/memory-recall-toggle' && req.method === 'POST') {
+            const enabled = writeMemoryRecallEnabled(Boolean(body?.enabled), defaultRecallFlagFile(orchStore.dataDir));
+            { send(200, { ok: true, enabled }); return true; }
           }
           // GET /api/orch/xray/sessions — 枚举并按项目分组会话（只读 DB + annotations + statSync，支持 ?q= 搜索）
           if (sub === '/xray/sessions' && req.method === 'GET') {

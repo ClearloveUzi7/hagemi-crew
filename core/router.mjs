@@ -24,7 +24,7 @@ import { createRunner } from './hook-runner.mjs';
 import { createGate } from './safety-gate.mjs';
 import { createDegradation } from './degradation.mjs';
 import { selectReachableCandidate, recordHealth, cacheKey } from './model-probe.mjs';
-import { getSharedMemoryIndex, recallProjectMemory } from './worker-memory-recall.mjs';
+import { getSharedMemoryIndex, recallProjectMemory, recordFailureCandidate, defaultRecallFlagFile } from './worker-memory-recall.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -227,6 +227,7 @@ export function createRouter(options = {}) {
                 cwd: args?.cwd,
                 task: args.task,
                 noMemoryRecall: noRecall,
+                flagFile: defaultRecallFlagFile(),
               });
               if (rec.hitCount > 0) {
                 args = { ...args, task: rec.appendedTask };
@@ -347,6 +348,17 @@ export function createRouter(options = {}) {
             switchedModel,
           };
         }
+      }
+      if (route.source === 'external-orchestrator' && toolName === 'so_worker_execute' && args?.task) {
+        try {
+          const saved = recordFailureCandidate(getSharedMemoryIndex(), {
+            cwd: args?.cwd,
+            task: args.task,
+            error: err?.message || String(err || ''),
+            traceId: tid,
+          });
+          if (saved && bus?.traceNode) bus.traceNode(tid, 'memory', '失败候选沉淀', saved.title || saved.id, tid);
+        } catch {}
       }
       const isTimeoutErr = /timeout|timed out/i.test(String(err?.message || ''));
       let timeoutRunInfo = null;

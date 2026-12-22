@@ -104,6 +104,33 @@
     }
   }
 
+  function renderCacheCurveSvg(curve, drops) {
+    if (!Array.isArray(curve) || curve.length < 2) return '';
+    const W = 520, H = 96, PL = 6, PR = 6, PT = 8, PB = 16;
+    const iw = W - PL - PR, ih = H - PT - PB;
+    const maxTok = Math.max(1, ...curve.map(p => Number(p.totalTokens) || 0));
+    const n = curve.length - 1;
+    const xAt = (i) => PL + (i / Math.max(1, n)) * iw;
+    const tokPts = curve.map((p, i) => `${xAt(i).toFixed(1)},${(PT + ih - ((Number(p.totalTokens) || 0) / maxTok) * ih).toFixed(1)}`).join(' ');
+    const hitPts = curve.map((p, i) => `${xAt(i).toFixed(1)},${(PT + ih - (Math.max(0, Math.min(100, Number(p.hitRatePct) || 0)) / 100) * ih).toFixed(1)}`).join(' ');
+    const dropSet = new Set((Array.isArray(drops) ? drops : []).map(d => d.step));
+    const dropDots = curve.map((p, i) => dropSet.has(p.step)
+      ? `<circle cx="${xAt(i).toFixed(1)}" cy="${(PT + ih - (Math.max(0, Math.min(100, Number(p.hitRatePct) || 0)) / 100) * ih).toFixed(1)}" r="3.5" fill="#ef4444"><title>Step ${esc(p.step)}: ${esc(p.hitRatePct)}%</title></circle>`
+      : '').join('');
+    return `<div style="margin:8px 0 10px">
+      <div class="dim" style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:3px">
+        <span><b style="color:#818cf8">━</b> ${tr('上下文 Token', 'Context tokens')} (max ${Math.round(maxTok / 1000)}k) · <b style="color:#10b981">━</b> ${tr('缓存命中率 %', 'Cache hit %')}${dropSet.size ? ` · <b style="color:#ef4444">●</b> ${tr('断崖', 'Drop')}` : ''}</span>
+        <span>${curve.length} ${tr('采样点', 'pts')}</span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:110px;background:var(--input-bg);border:1px solid var(--border);border-radius:6px">
+        <line x1="${PL}" y1="${PT + ih / 2}" x2="${W - PR}" y2="${PT + ih / 2}" stroke="var(--border)" stroke-dasharray="3,3" stroke-width="1"/>
+        <polyline fill="none" stroke="#818cf8" stroke-width="1.6" points="${tokPts}"/>
+        <polyline fill="none" stroke="#10b981" stroke-width="1.6" points="${hitPts}"/>
+        ${dropDots}
+      </svg>
+    </div>`;
+  }
+
   async function runXray(sessionId) {
     const body = document.getElementById('orch-xray-body');
     const id = String(sessionId || activeSessionId || '').trim();
@@ -131,11 +158,51 @@
             <tbody>${d.hookSources.map(h => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;font-family:var(--mono)">${esc(h.source)}</td><td style="padding:4px 6px">${h.count}</td><td style="padding:4px 6px">${fmtBytes(h.bytes ?? h.chars)}</td><td style="padding:4px 6px">${Number(h.estTokens || 0).toLocaleString()}</td></tr>`).join('')}</tbody>
           </table>`
         : `<div class="dim" style="margin-bottom:8px">${tr('未检测到钩子系统注入。', 'No hook injections detected.')}</div>`;
+      const curveSvg = renderCacheCurveSvg(d.cacheCurve, d.cacheDrops);
       const tips = (d.suggestions || []).map(t => `<div style="padding:6px 10px;border-left:3px solid var(--indigo,#818cf8);background:var(--input-bg);border-radius:4px;margin-top:6px">${esc(t)}</div>`).join('');
       const meta = `<div class="dim" style="font-size:11px;margin-bottom:6px">${tr('重复读：', 'Dup reads: ')}${d.dupReads?.extraReads || 0} (${d.dupReads?.uniqueDupFiles || 0} ${tr('文件，', 'files, ')}${esc(d.dupReads?.note || 'lower-bound')}) · >8KB: ${d.oversized?.count || 0} · ${tr('缓存断崖：', 'Cache drops: ')}${(d.cacheDrops || []).length}</div>`;
-      body.innerHTML = bar + meta + hooks + tips;
+      body.innerHTML = bar + curveSvg + meta + hooks + tips;
     } catch (e) {
       body.innerHTML = `<span style="color:var(--err,#f87171)">${tr('体检失败：', 'Analysis failed: ')}${esc(e?.message || e)}</span>`;
+    }
+  }
+
+  async function loadRecallCandidates() {
+    const box = document.getElementById('orch-recall-list');
+    const chk = document.getElementById('orch-recall-enabled');
+    if (!box) return;
+    try {
+      const r = await API.j('/api/orch/memory-candidates');
+      if (chk && typeof r.enabled === 'boolean') chk.checked = r.enabled;
+      const list = Array.isArray(r.candidates) ? r.candidates : [];
+      if (!list.length) {
+        box.innerHTML = `<div class="dim">${tr('暂无失败沉淀候选（外接派单失败时会自动记录）。', 'No failure candidates yet.')}</div>`;
+        return;
+      }
+      box.innerHTML = list.map(c => `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:600;font-size:12px">${esc(c.title || c.id)} <span class="tag" style="font-size:10px">${esc(c.roomId || 'global')}</span></div>
+          <div class="dim" style="font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px">${esc(c.content || '')}</div>
+        </div>
+        <button type="button" class="btn ghost btn-recall-promote" data-cid="${esc(c.id)}" style="padding:3px 8px;font-size:11px;flex-shrink:0">${tr('升级为规则', 'Promote')}</button>
+      </div>`).join('');
+      box.querySelectorAll('.btn-recall-promote').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-cid') || '';
+          if (!id) return;
+          btn.disabled = true;
+          try {
+            await API.j('/api/orch/memory-candidates/promote', { method: 'POST', body: JSON.stringify({ id }) });
+            if (typeof toast === 'function') toast(tr('已升级为项目规则（anchor / 0.85）', 'Promoted to project rule'));
+            loadRecallCandidates();
+          } catch (e) {
+            if (typeof toast === 'function') toast(tr('升级失败：', 'Promote failed: ') + (e?.message || e), 'err');
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (e) {
+      box.innerHTML = `<div class="dim">${tr('加载失败：', 'Load failed: ')}${esc(e?.message || e)}</div>`;
     }
   }
 
@@ -147,6 +214,18 @@
     document.getElementById('orch-xray-search')?.addEventListener('input', () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(loadXraySessions, 260);
+    });
+    const rp = document.getElementById('orch-recall-panel');
+    if (rp) rp.addEventListener('toggle', () => { if (rp.open) loadRecallCandidates(); });
+    document.getElementById('btn-orch-recall-refresh')?.addEventListener('click', loadRecallCandidates);
+    document.getElementById('orch-recall-enabled')?.addEventListener('change', async (ev) => {
+      const enabled = Boolean(ev.target?.checked);
+      try {
+        await API.j('/api/orch/memory-recall-toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
+        if (typeof toast === 'function') toast(enabled ? tr('已开启派单自动召回项目避坑记忆', 'Enabled auto memory recall') : tr('已关闭派单自动召回', 'Disabled auto memory recall'));
+      } catch (e) {
+        if (typeof toast === 'function') toast(tr('保存开关失败：', 'Save failed: ') + (e?.message || e), 'err');
+      }
     });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initXray); else initXray();
