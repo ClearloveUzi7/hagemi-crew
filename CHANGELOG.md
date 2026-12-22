@@ -4,7 +4,7 @@
 
 ---
 
-## Unreleased
+## v2.4.3 — 子代理路由 409 修复、进度卡透出与模型横向对比 (2026-12-22)
 
 ### 🔧 子代理路由 409 误判与重试放大修复
 - **核心修复**（`vendor/azure-orbit/runtime/dist/proxy/subagentRouting.js`）：新增 `stripAllMarkers()`，静默剥离非首条 `user` 消息、正文引用、压缩摘要、多标记及同会话尾部引用中的 `[antigravity-subagent-route:<uuid>]` 字面量；仅对「首条 `user` + 单标记 + 严格末尾 + `intent.scope !== context.scope`」执行实时路由校验，未知/过期子代理首轮末尾标记仍 fail-closed 返回 409。
