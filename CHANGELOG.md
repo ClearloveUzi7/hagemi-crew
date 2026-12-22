@@ -4,6 +4,17 @@
 
 ---
 
+## v2.4.6 — 项目记忆召回、Token X 光体检、动态路由与 Skill 预算/安全体检 (2026-12-22)
+
+### ✨ 五批次架构与体验升级
+- **批次 1 · 项目记忆自动召回**（`core/worker-memory-recall.mjs` + `core/router.mjs`）：`so_worker_execute` 派工前自动召回当前项目或全局 `anchor/knowledge/structural` 规则，严格隔离跨项目/私密/闲聊，UTF-8 安全截断（≤900 字符 / ≤1,800 字节），浅拷贝防重派重复注入。
+- **批次 2 · 会话 Token X 光体检**（`core/context-xray.mjs` + `assets/modules/orch-xray.js`）：只读流式 `readline` 扫描，按 `<SYSTEM_MESSAGE>` 子块透明归因（含 `hagemi-crew` 自身），统一 UTF-8 字节占比口径，读取前 16 KB 同步真实会话标题，按 `{ size, mtimeMs }` 缓存。
+- **批次 3 · 实测数据驱动动态路由**（`core/roi-engine.mjs` + `core/model-probe.mjs`）：`CNY/USD` 与 `cachedInputPer1M` 统一折算为 `USD/1M` 实测单价，加入小样本贝叶斯平滑与任务画像动态加权，保留原有健康分层、25% 灰度探活与 `quarantined` 尾队列兜底。
+- **批次 4 · Skill 预算与静态安全体检**（`core/skill-audit.mjs` + `core/routes/skill-pool.mjs`）：扫描全局与项目 4 个 Skill 目录（`realpathSync` 去重 + `lstatSync` 识别 symlink + 多行 YAML `description` 统计），新增 53,200 字符预算仪表盘与静态安全扫描（代码块示例降级中危）。
+- **批次 5 · 前端减负与 UI 修复**：修复 Skills 市场卡片右侧溢出（`.grid-2/3/4/6` 改 `minmax(0, 1fr)`）；归档清理 11 个 `.bak-*` 文件；新增 `assets/modules/ui-store.js`、独立拆出 `assets/modules/orch-xray.js`，补齐 `i18n.js` 英文词表。
+
+---
+
 ## v2.4.5 — Skills 市场升级五源聚合、多语言译中与通俗文档更新 (2026-12-22)
 
 ### ✨ Skills 市场升级为五源聚合

@@ -1,5 +1,5 @@
 // skill-audit.mjs — Batch 4: Skill injection budget audit & static security scanner (zero execution)
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,11 +22,27 @@ function extractFrontmatterChars(md) {
   const txt = String(md || '');
   const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return { name: '', description: '', fmChars: 0, bodyChars: txt.length };
-  const fm = m[1];
-  const nameM = fm.match(/^name:\s*(.+)$/m);
-  const descM = fm.match(/^description:\s*(.+)$/m);
-  const name = nameM ? nameM[1].trim().replace(/^['"]|['"]$/g, '') : '';
-  const description = descM ? descM[1].trim().replace(/^['"]|['"]$/g, '') : '';
+  const lines = m[1].split(/\r?\n/);
+  let name = '';
+  let description = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const nm = line.match(/^name:\s*(.+)$/);
+    if (nm) { name = nm[1].trim().replace(/^['"]|['"]$/g, ''); continue; }
+    const dm = line.match(/^description:\s*(.*)$/);
+    if (dm) {
+      const val = dm[1].trim();
+      if (/^[|>][+-]?\d*$/.test(val)) {
+        const block = [];
+        while (i + 1 < lines.length && /^[ \t]+\S/.test(lines[i + 1])) {
+          block.push(lines[++i].trim());
+        }
+        description = block.join(' ');
+      } else {
+        description = val.replace(/^['"]|['"]$/g, '');
+      }
+    }
+  }
   return { name, description, fmChars: name.length + description.length, bodyChars: txt.length - m[0].length };
 }
 
@@ -93,10 +109,16 @@ export function auditSkillBudget({ projectRoot = '', dirs = null, limitChars = S
 
   const items = [];
   const scannedDirs = [];
+  const seenRealDirs = new Set();
   let totalChars = 0;
 
   for (const d of scanDirs) {
     if (!d?.path || !existsSync(d.path)) continue;
+    let realDir = d.path;
+    try { realDir = realpathSync(d.path); } catch {}
+    const realKey = realDir.replace(/\\/g, '/').toLowerCase();
+    if (seenRealDirs.has(realKey)) continue;
+    seenRealDirs.add(realKey);
     scannedDirs.push({ scope: d.scope, path: d.path.replace(/\\/g, '/') });
     let entries = [];
     try { entries = readdirSync(d.path, { withFileTypes: true }); } catch { continue; }

@@ -40,6 +40,16 @@ test('auditSkillBudget calculates frontmatter + overhead chars accurately', () =
     assert.equal(res.items[0].fmChars, 'alpha'.length + 'Short helper'.length);
     assert.equal(res.items[0].estChars, res.items[0].fmChars + 40);
     assert.equal(res.level, 'ok');
+
+    // Multiline YAML description + duplicate dir dedupe
+    const s2 = path.join(dir, 'beta');
+    fs.mkdirSync(s2, { recursive: true });
+    fs.writeFileSync(path.join(s2, 'SKILL.md'), '---\nname: beta\ndescription: >\n  First line here\n  Second line here\n---\nBody\n', 'utf8');
+    const res2 = auditSkillBudget({ dirs: [{ scope: 'project', path: dir }, { scope: 'project', path: dir }] });
+    assert.equal(res2.count, 2);
+    assert.equal(res2.scannedDirs.length, 1);
+    const beta = res2.items.find(x => x.slug === 'beta');
+    assert.equal(beta.descriptionLen, 'First line here Second line here'.length);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
