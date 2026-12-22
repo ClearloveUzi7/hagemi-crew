@@ -16,6 +16,8 @@
     "audit:i18n": "node scripts/audit-en-chinese.mjs",
     "verify:surface": "node surface-diff.mjs",
     "assemble:dry": "node core/assemble.mjs --dry-run",
+    "sync:live": "node scripts/sync-live.mjs",
+    "assemble:sync": "node core/assemble.mjs && node scripts/sync-live.mjs",
     "verify:all": "node scripts/verify-all.mjs",
     "verify:en-locale": "node scripts/verify-en-locale.mjs",
     "test:e2e": "node scripts/e2e-console-smoke.mjs --strict",
