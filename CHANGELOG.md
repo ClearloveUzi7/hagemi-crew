@@ -4,6 +4,22 @@
 
 ---
 
+## v2.4.4 — 子代理派单策略、模型对比时间范围统一与实况看板重设计 (2026-12-22)
+
+### ✨ 新功能与交互升级
+- **子代理派单策略可配置（`subagentRoute`）**：在「模型与协作」顶部新增 `⇄ 优先外接执行器 / ⇄ 按任务自动分流 / ⇄ 允许原生子代理` 三档切换（默认 `worker`）；`supreme`（极核零耗）档位强制锁定为 `worker`；`pre-invocation.mjs` 提示词已瘦身并更新为最新静默回落口径，不增加 MCP schema 预算。
+- **「按渠道与模型」时间范围统一**：`core/model-compare.mjs` 记录 `minTs / maxTs` 与按小时分桶 `byHour`（缓存 schema v2），与顶部 `今天 (24H) / 近 7 天 / 近 30 天 / 全部` 同步过滤，并在表头明示真实统计区间。
+- **主控制台「实时执行看板」接入批次 A 与紧凑 2 行重设计**：补齐派发来源、可折叠完整任务、思考过程按需懒加载（`GET /api/orch/run-reasoning`）与变更文件清单；移除 `grid-3` 大砖块，改为 2 行紧凑列表 + 状态筛选 + 默认折叠 6 条，不再用 `word-break: break-all` 硬拆英文。
+- **本机一键安全同步脚本**：新增 `scripts/sync-live.mjs` 与 `npm run sync:live` / `npm run assemble:sync`，同步时自动保留运行态配置、`data/` 与 `.agy-market-receipt.json`。
+
+### 🐛 问题修复
+- **模型对比筛选/排序跳回与表头排序**：状态提升至全局并持久化至 `localStorage('hg_cmp_state')`，不被 14s 自动刷新重置；拆分为 11 个独立可点击排序表头（缺失值 `—` 始终沉底）。
+- **无 `.git` 运行目录检查更新报错**：`/api/system/update/check` 在无 `.git` 时自动回退查询 GitHub Releases API 对比 `latest tag`。
+- **展开/收起交互统一**：`pipeline-ui.js` 与 `roi-viz.js` 的 `.viz-card-head` 整行支持点击切换（忽略内部按钮/输入框）。
+- **一键引用校验无效**：修复后端 `run?.cwd` 空指针，前端正确解包 `d.result` 并在被点击任务行下方就地展开校验结果。
+
+---
+
 ## v2.4.3 — 子代理路由 409 修复、进度卡透出与模型横向对比 (2026-12-22)
 
 ### 🔧 子代理路由 409 误判与重试放大修复
