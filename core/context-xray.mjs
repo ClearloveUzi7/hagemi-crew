@@ -82,14 +82,17 @@ export function listXraySessions({ brainDir = DEFAULT_BRAIN_DIR, limit = 10 } = 
       if (!st.isFile() || st.size === 0) continue;
       sessions.push({
         id: ent.name,
-        title: readSessionTitle(fp),
+        fp,
         size: st.size,
         mtimeMs: Math.round(st.mtimeMs),
       });
     } catch {}
   }
   sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return sessions.slice(0, Math.max(1, Math.min(50, Number(limit) || 10)));
+  return sessions.slice(0, Math.max(1, Math.min(50, Number(limit) || 10))).map(({ fp, ...rest }) => ({
+    ...rest,
+    title: readSessionTitle(fp),
+  }));
 }
 
 export function resolveSessionTranscriptPath(sessionId, brainDir = DEFAULT_BRAIN_DIR) {
@@ -102,8 +105,9 @@ export function resolveSessionTranscriptPath(sessionId, brainDir = DEFAULT_BRAIN
 function buildSuggestions({ hookSources, dupSummary, oversizedSummary, cacheDrops }) {
   const tips = [];
   const topHook = hookSources[0];
-  if (topHook && topHook.chars >= 20000) {
-    tips.push(`钩子来源「${topHook.source}」累计注入 ${Math.round(topHook.chars / 1024)} KB（${topHook.count} 次），建议检查是否可去重、瘦身或按需启用。`);
+  const topHookBytes = Number(topHook?.bytes ?? topHook?.chars ?? 0);
+  if (topHook && topHookBytes >= 20000) {
+    tips.push(`钩子来源「${topHook.source}」累计注入 ${Math.round(topHookBytes / 1024)} KB（${topHook.count} 次），建议检查是否可去重、瘦身或按需启用。`);
   }
   if (dupSummary.extraReads >= 3) {
     tips.push(`检测到同一文件重复读取 ${dupSummary.extraReads} 次（涉及 ${dupSummary.uniqueDupFiles} 个文件，基于未截断调用下界估算），建议确认 read-dedup-guard 已开启或改为按行区间读取。`);

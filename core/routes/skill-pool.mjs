@@ -14,6 +14,7 @@
  */
 import { convertSkillSource } from "../skill-convert.mjs";
 import { createSkillPool, SKILL_POOL_SCHEMA, SKILL_MOUNTS_SCHEMA } from "../skill-pool.mjs";
+import { auditSkillBudget, scanSkillSecurity } from "../skill-audit.mjs";
 
 const POOL_PATH = "/api/skills/pool";
 const POOL_PREFIX = "/api/skills/pool/";
@@ -89,6 +90,15 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
       }
     };
 
+    // GET /api/skills/pool/budget?projectRoot=...
+    if (path === `${POOL_PREFIX}budget`) {
+      if (method !== "GET") return fail(405, "METHOD_NOT_ALLOWED", "method not allowed");
+      const sp = new URL("http://localhost" + (url || path)).searchParams;
+      const projectRoot = nonEmptyString(sp.get("projectRoot")) || nonEmptyString(sp.get("cwd"));
+      send(200, { ok: true, ...auditSkillBudget({ projectRoot }) });
+      return true;
+    }
+
     // GET /api/skills/pool
     if (path === POOL_PATH) {
       if (method !== "GET") return fail(405, "METHOD_NOT_ALLOWED", "method not allowed");
@@ -145,6 +155,7 @@ export function createSkillPoolRoutes({ pool = null, dataDir, now } = {}) {
           skillMdBytes: Buffer.byteLength(conv.skillMd, "utf8"),
           warnings: conv.warnings,
           source: conv.source,
+          securityAudit: scanSkillSecurity(conv.skillMd),
           files: (conv.files || []).map((f) => ({ rel: f.rel, bytes: f.bytes, sha256: f.sha256 })),
         });
         return true;

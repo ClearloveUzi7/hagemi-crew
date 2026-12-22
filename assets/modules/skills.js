@@ -9,6 +9,35 @@ function seedSkillZh(list) {
     if (s && s.slug && s.descriptionZh && !SKILL_CN_TRANS[s.slug]) SKILL_CN_TRANS[s.slug] = s.descriptionZh;
   }
 }
+// ===== Skill 注入预算仪表盘（53,200 字符） =====
+async function refreshSkillBudgetBar() {
+  const box = document.getElementById('skill-budget-bar');
+  if (!box) return;
+  try {
+    const cwd = (document.getElementById('flow-cwd')?.value || '').trim();
+    const qs = cwd ? '?projectRoot=' + encodeURIComponent(cwd) : '';
+    const d = await API.j('/api/skills/pool/budget' + qs);
+    const pct = Math.min(100, Number(d.pct) || 0);
+    const color = d.level === 'critical' ? '#ef4444' : (d.level === 'warn' ? '#f59e0b' : '#10b981');
+    const top = (d.items || []).slice(0, 5).map(it =>
+      `<span class="tag" style="font-size:10.5px" title="${esc(it.path)}">${esc(it.slug)}${it.isSymlink ? ' ↗' : ''} · ${it.estChars}</span>`
+    ).join(' ');
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
+        <span><b>Skill 注入预算估算</b>：<b style="color:${color}">${Number(d.totalChars || 0).toLocaleString()}</b> / ${Number(d.limitChars || 53200).toLocaleString()} 字符（${d.pct || 0}% · ${d.count || 0} 个）</span>
+        <span class="dim" style="font-size:11px">${esc(d.note || '')}</span>
+      </div>
+      <div style="height:8px;border-radius:4px;overflow:hidden;background:rgba(128,138,160,0.18);margin-bottom:6px">
+        <div style="height:100%;width:${pct}%;background:${color};transition:width 0.2s"></div>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="dim" style="font-size:11px">占用 Top 5：</span>${top || '<span class="dim">暂无</span>'}</div>`;
+  } catch (e) {
+    box.innerHTML = `<span class="dim">预算检查失败：${esc(e?.message || e)}</span>`;
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('btn-scan-installed-skills')?.addEventListener('click', refreshSkillBudgetBar);
+  document.querySelector('[data-ssub="installed"]')?.addEventListener('click', () => setTimeout(refreshSkillBudgetBar, 120));
+});
 function updateSkillSourceSummary(r) {
   const el = $('#skills-source-summary');
   if (!el) return;
