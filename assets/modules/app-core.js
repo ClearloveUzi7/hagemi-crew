@@ -420,7 +420,7 @@ const API = {
   translateCards: (items, model = '', provider = '', targetLang = 'zh') => API.j('/api/skills/translate-cards', { method: 'POST', body: JSON.stringify({ items, model, provider, targetLang }), timeoutMs: 60000 }),
   promptOptimize: (payload) => API.j('/api/prompt/optimize', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),
   promptPlayground: (payload) => API.j('/api/prompt/playground', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 120000 }),
-  orchState: () => API.j('/api/orch/state'),
+  orchState: (qs = '') => API.j('/api/orch/state' + (qs ? `?${qs}` : '')),
   orchLedger: () => API.j('/api/orch/ledger'),
   orchHealth: () => API.j('/api/orch/health'),
   orchHealthReset: (providerId = '') => API.j('/api/orch/health/reset', { method: 'POST', body: JSON.stringify({ providerId }) }),

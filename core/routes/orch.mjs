@@ -218,12 +218,48 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             for (const p of cfgProviders) {
               if (p && p.id && p.pricing) pricingByProvider[p.id] = p.pricing;
             }
-            const hostStats = readHostTranscriptModels({ cacheFile: join(orchStore.dataDir, 'host-model-cache.json') });
+            const qParams = new URL(url, 'http://127.0.0.1').searchParams;
+            const rangeParam = String(qParams.get('range') || 'all').toLowerCase();
+            let cmpSinceMs = Number(qParams.get('sinceMs') || 0) || 0;
+            let cmpUntilMs = Number(qParams.get('untilMs') || 0) || 0;
+            if (!cmpSinceMs && !cmpUntilMs) {
+              const nowMs = Date.now();
+              if (rangeParam === '24h') cmpSinceMs = nowMs - 24 * 3600 * 1000;
+              else if (rangeParam === '7d') cmpSinceMs = nowMs - 7 * 24 * 3600 * 1000;
+              else if (rangeParam === '30d') cmpSinceMs = nowMs - 30 * 24 * 3600 * 1000;
+            }
+            const hostStats = readHostTranscriptModels({
+              cacheFile: join(orchStore.dataDir, 'host-model-cache.json'),
+              sinceMs: cmpSinceMs,
+              untilMs: cmpUntilMs,
+            });
+            const allExtRuns = [...runs, ...archivedRuns];
             const byModelRows = buildModelComparison({
-              externalRuns: [...runs, ...archivedRuns],
+              externalRuns: allExtRuns,
               hostModels: hostStats.models,
               pricingByProvider,
+              sinceMs: cmpSinceMs,
+              untilMs: cmpUntilMs,
             });
+            const extTimestamps = allExtRuns.map((r) => {
+              const v = r?.startedAt ?? r?.createdAt ?? r?.finishedAt ?? r?.ts ?? r?.timestamp;
+              const n = typeof v === 'number' ? v : Date.parse(String(v || ''));
+              return Number.isFinite(n) && n > 0 ? n : 0;
+            }).filter((t) => t > 0 && (!cmpSinceMs || t >= cmpSinceMs) && (!cmpUntilMs || t <= cmpUntilMs));
+            const allTs = [
+              ...(hostStats.dateRange?.minTs ? [hostStats.dateRange.minTs] : []),
+              ...(hostStats.dateRange?.maxTs ? [hostStats.dateRange.maxTs] : []),
+              ...extTimestamps,
+            ];
+            const byModelRange = {
+              range: rangeParam,
+              sinceMs: cmpSinceMs,
+              untilMs: cmpUntilMs,
+              minTs: allTs.length ? Math.min(...allTs) : 0,
+              maxTs: allTs.length ? Math.max(...allTs) : 0,
+              filesScanned: hostStats.coverage?.filesScanned || 0,
+              externalCount: extTimestamps.length,
+            };
             const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
             const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
             const mainEntries = readMainSessionTimeline(orchStore.dataDir);
@@ -236,6 +272,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               failRuns: runs.filter(r => r.ok === false || r.status === 'failed' || r.status === 'error').length,
               archivedCount: archivedRuns.length,
               byModel: byModelRows,
+              byModelRange,
               hostModelCoverage: hostStats.coverage,
               totals: storeAnalytics.totals || {},
               channels: storeAnalytics.channels || [],

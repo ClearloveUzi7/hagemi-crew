@@ -285,7 +285,25 @@ async function refreshModelsHub() {
   // 优先同步哈基米调度引擎完整状态（总开关、用量统计、渠道增删改启停、角色路由、熔断器）
   try {
     let healthMap = {};
-    const [hRes, sRes] = await Promise.allSettled([API.orchHealth(), API.orchState()]);
+    const rangeQs = (() => {
+      const p = new URLSearchParams();
+      const r = window._LEDGER_RANGE || '7d';
+      const sVal = $('#orch-ledger-start')?.value || '';
+      const eVal = $('#orch-ledger-end')?.value || '';
+      if (sVal || eVal) {
+        if (sVal) p.set('sinceMs', String(new Date(`${sVal}T00:00:00`).getTime()));
+        if (eVal) p.set('untilMs', String(new Date(`${eVal}T23:59:59.999`).getTime()));
+        p.set('range', 'custom');
+      } else if (r === '24h' && window._LEDGER_TODAY_MODE === 'today0') {
+        const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+        p.set('sinceMs', String(d0.getTime()));
+        p.set('range', '24h');
+      } else {
+        p.set('range', r);
+      }
+      return p.toString();
+    })();
+    const [hRes, sRes] = await Promise.allSettled([API.orchHealth(), API.orchState(rangeQs)]);
     if (hRes.status === 'fulfilled' && hRes.value && hRes.value.ok && hRes.value.health) healthMap = hRes.value.health;
     window._ORCH_HEALTH_CACHE = healthMap;
     const ost = sRes.status === 'fulfilled' ? sRes.value : null;
@@ -977,6 +995,15 @@ async function refreshModelsHub() {
               return st.sortDir === 'asc' ? av - bv : bv - av;
             });
           const cov = an.hostModelCoverage;
+          const rng = an.byModelRange;
+          const fmtDay = (ms) => {
+            if (!ms) return '';
+            const d = new Date(ms);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          };
+          const rangeText = rng && rng.minTs > 0 && rng.maxTs > 0
+            ? `统计范围：${fmtDay(rng.minTs)} ~ ${fmtDay(rng.maxTs)}（${rng.filesScanned || 0} 会话 · ${rng.externalCount || 0} 外接）`
+            : '当前范围暂无模型统计记录';
           const covHint = cov && cov.plannerRows > 0
             ? `主模型 token 覆盖：${cov.tokenRows} / ${cov.plannerRows} 步`
             : '暂未扫到主模型 transcript token 记录';
@@ -986,7 +1013,7 @@ async function refreshModelsHub() {
                 `<button class="btn ghost${st.filter===k?' active':''}" style="padding:2px 8px;font-size:11px" data-cmp-filter="${k}">${l}</button>`
               ).join('')}
             </div>
-            <div class="dim">${esc(covHint)} · 宿主日志不含首字/耗时，仅外接模型有实测值</div>
+            <div class="dim">${esc(rangeText)} · ${esc(covHint)} · 宿主日志不含首字/耗时，仅外接模型有实测值</div>
           </div>`;
           const headHtml = CMP_COLS.map(col => {
             const active = st.sortKey === col.key;

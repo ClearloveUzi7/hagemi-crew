@@ -105,7 +105,7 @@ test('buildModelComparison keeps host savedMainTokens=0, computes p95Ms/avgTps, 
 test('readHostTranscriptModels caches unchanged files and survives missing dir', () => {
   assert.deepEqual(
     readHostTranscriptModels({ brainDir: join(tmpdir(), 'non-existent-brain-' + Date.now()) }),
-    { coverage: { plannerRows: 0, tokenRows: 0 }, models: [] }
+    { coverage: { plannerRows: 0, tokenRows: 0, filesScanned: 0 }, dateRange: { minTs: 0, maxTs: 0 }, models: [] }
   );
 
   const root = mkdtempSync(join(tmpdir(), 'mc-cache-'));
@@ -131,6 +131,45 @@ test('readHostTranscriptModels caches unchanged files and survives missing dir',
     const second = readHostTranscriptModels({ brainDir: root, cacheFile });
     assert.equal(second.coverage.tokenRows, 1);
     assert.equal(second.models[0].totalTokens, 110);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('readHostTranscriptModels and buildModelComparison filter by sinceMs/untilMs and track dateRange', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mc-range-'));
+  try {
+    const convLogDir = join(root, 'conv-r', '.system_generated', 'logs');
+    mkdirSync(convLogDir, { recursive: true });
+    const fp = join(convLogDir, 'transcript.jsonl');
+    const oldTs = '2026-12-01T10:00:00Z';
+    const newTs = '2026-12-22T10:00:00Z';
+    writeFileSync(
+      fp,
+      [
+        JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', created_at: oldTs, input_tokens: 100, cache_read_tokens: 0, output_tokens: 10 }),
+        JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-helium-medium', created_at: newTs, input_tokens: 200, cache_read_tokens: 50, output_tokens: 20 }),
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    const sinceMs = Date.parse('2026-12-20T00:00:00Z');
+    const res = readHostTranscriptModels({ brainDir: root, sinceMs });
+    assert.equal(res.models.length, 1);
+    assert.equal(res.models[0].count, 1);
+    assert.equal(res.models[0].totalTokens, 270);
+    assert.ok(res.dateRange.minTs >= Date.parse('2026-12-22T10:00:00Z'));
+
+    const rows = buildModelComparison({
+      externalRuns: [
+        { providerId: 'p1', model: 'm1', status: 'completed', createdAt: oldTs, promptTokens: 10, completionTokens: 5, durationMs: 100 },
+        { providerId: 'p1', model: 'm1', status: 'completed', createdAt: newTs, promptTokens: 30, completionTokens: 10, durationMs: 200 },
+      ],
+      hostModels: res.models,
+      sinceMs,
+    });
+    const ext = rows.find((r) => r.source === 'external');
+    assert.equal(ext.count, 1);
+    assert.equal(ext.totalTokens, 40);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

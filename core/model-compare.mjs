@@ -46,10 +46,23 @@ export function computeEstCost({ promptTokens = 0, cachedTokens = 0, completionT
   };
 }
 
+function parseEntryTs(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const num = Number(value);
+    if (Number.isFinite(num) && num > 0) return num;
+    const ms = Date.parse(value);
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return 0;
+}
+
 export function aggregateTranscriptModels(lines) {
   const map = new Map();
   let plannerRows = 0;
   let tokenRows = 0;
+  let minTs = 0;
+  let maxTs = 0;
   for (const rawLine of lines || []) {
     let row = rawLine;
     if (typeof rawLine === 'string') {
@@ -72,6 +85,11 @@ export function aggregateTranscriptModels(lines) {
     plannerRows += 1;
     if (!hasTokens) continue;
     tokenRows += 1;
+    const ts = parseEntryTs(row.created_at ?? row.timestamp ?? row.ts);
+    if (ts > 0) {
+      if (!minTs || ts < minTs) minTs = ts;
+      if (ts > maxTs) maxTs = ts;
+    }
     const modelName = model || 'unknown';
     const { providerId } = classifyHostModelGroup(modelName);
     const key = `${providerId} / ${modelName}`;
@@ -89,26 +107,39 @@ export function aggregateTranscriptModels(lines) {
         completionTokens: 0,
         totalTokens: 0,
         totalMs: 0,
-        durations: [],
-        ttfts: [],
-        tpsSum: 0,
-        tpsCount: 0,
+        minTs: 0,
+        maxTs: 0,
+        byHour: {},
       };
       map.set(key, bucket);
     }
     const promptTokens = Math.max(0, inTok) + Math.max(0, cacheRead);
     const cachedTokens = Math.max(0, cacheRead);
     const completionTokens = Math.max(0, outTok);
+    const totalTokens = promptTokens + completionTokens;
     bucket.count += 1;
     bucket.ok += 1;
     bucket.promptTokens += promptTokens;
     bucket.cachedTokens += cachedTokens;
     bucket.completionTokens += completionTokens;
-    bucket.totalTokens += promptTokens + completionTokens;
+    bucket.totalTokens += totalTokens;
+    if (ts > 0) {
+      if (!bucket.minTs || ts < bucket.minTs) bucket.minTs = ts;
+      if (ts > bucket.maxTs) bucket.maxTs = ts;
+      const hk = String(Math.floor(ts / 3600000) * 3600000);
+      const h = bucket.byHour[hk] || (bucket.byHour[hk] = [0, 0, 0, 0, 0]);
+      h[0] += 1;
+      h[1] += promptTokens;
+      h[2] += cachedTokens;
+      h[3] += completionTokens;
+      h[4] += totalTokens;
+    }
   }
   return {
     plannerRows,
     tokenRows,
+    minTs,
+    maxTs,
     models: Array.from(map.values()).map((b) => ({
       key: b.key,
       source: 'host',
@@ -121,14 +152,58 @@ export function aggregateTranscriptModels(lines) {
       completionTokens: b.completionTokens,
       totalTokens: b.totalTokens,
       totalMs: b.totalMs,
+      minTs: b.minTs,
+      maxTs: b.maxTs,
+      byHour: b.byHour,
     })),
   };
 }
 
-function mergeHostModelEntries(list) {
+function mergeHostModelEntries(list, { sinceMs = 0, untilMs = 0 } = {}) {
+  const hasFilter = (sinceMs > 0) || (untilMs > 0);
   const map = new Map();
+  let minTs = 0;
+  let maxTs = 0;
   for (const m of list || []) {
     if (!m || !m.key) continue;
+    let count = 0;
+    let ok = 0;
+    let promptTokens = 0;
+    let cachedTokens = 0;
+    let completionTokens = 0;
+    let totalTokens = 0;
+    let mMin = 0;
+    let mMax = 0;
+    if (hasFilter && m.byHour && typeof m.byHour === 'object') {
+      for (const [hk, arr] of Object.entries(m.byHour)) {
+        const hTs = Number(hk);
+        if (!Number.isFinite(hTs)) continue;
+        if (sinceMs > 0 && hTs + 3600000 - 1 < sinceMs) continue;
+        if (untilMs > 0 && hTs > untilMs) continue;
+        count += Number(arr[0] || 0);
+        ok += Number(arr[0] || 0);
+        promptTokens += Number(arr[1] || 0);
+        cachedTokens += Number(arr[2] || 0);
+        completionTokens += Number(arr[3] || 0);
+        totalTokens += Number(arr[4] || 0);
+        if (!mMin || hTs < mMin) mMin = hTs;
+        if (hTs > mMax) mMax = hTs;
+      }
+      if (count === 0) continue;
+    } else if (hasFilter) {
+      continue;
+    } else {
+      count = Number(m.count || 0);
+      ok = Number(m.ok || 0);
+      promptTokens = Number(m.promptTokens || 0);
+      cachedTokens = Number(m.cachedTokens || 0);
+      completionTokens = Number(m.completionTokens || 0);
+      totalTokens = Number(m.totalTokens || 0);
+      mMin = Number(m.minTs || 0);
+      mMax = Number(m.maxTs || 0);
+    }
+    if (mMin > 0 && (!minTs || mMin < minTs)) minTs = mMin;
+    if (mMax > maxTs) maxTs = mMax;
     let bucket = map.get(m.key);
     if (!bucket) {
       bucket = {
@@ -146,20 +221,20 @@ function mergeHostModelEntries(list) {
       };
       map.set(m.key, bucket);
     }
-    bucket.count += Number(m.count || 0);
-    bucket.ok += Number(m.ok || 0);
-    bucket.promptTokens += Number(m.promptTokens || 0);
-    bucket.cachedTokens += Number(m.cachedTokens || 0);
-    bucket.completionTokens += Number(m.completionTokens || 0);
-    bucket.totalTokens += Number(m.totalTokens || 0);
+    bucket.count += count;
+    bucket.ok += ok;
+    bucket.promptTokens += promptTokens;
+    bucket.cachedTokens += cachedTokens;
+    bucket.completionTokens += completionTokens;
+    bucket.totalTokens += totalTokens;
     bucket.totalMs += Number(m.totalMs || 0);
   }
-  return Array.from(map.values());
+  return { models: Array.from(map.values()), minTs, maxTs };
 }
 
-export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20 } = {}) {
+export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20, sinceMs = 0, untilMs = 0 } = {}) {
   const root = brainDir || join(homedir(), '.gemini', 'antigravity', 'brain');
-  const empty = { coverage: { plannerRows: 0, tokenRows: 0 }, models: [] };
+  const empty = { coverage: { plannerRows: 0, tokenRows: 0, filesScanned: 0 }, dateRange: { minTs: 0, maxTs: 0 }, models: [] };
   if (!existsSync(root)) return empty;
 
   let cache = {};
@@ -200,17 +275,20 @@ export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20 } 
     activeKeys.add(f.fp);
     const cached = cache[f.fp];
     let entry;
-    if (cached && cached.size === f.size && cached.mtimeMs === f.mtimeMs && Array.isArray(cached.models)) {
+    if (cached && cached.v === 2 && cached.size === f.size && cached.mtimeMs === f.mtimeMs && Array.isArray(cached.models)) {
       entry = cached;
     } else {
       try {
         const text = readFileSync(f.fp, 'utf8');
         const agg = aggregateTranscriptModels(text.split(/\r?\n/));
         entry = {
+          v: 2,
           size: f.size,
           mtimeMs: f.mtimeMs,
           plannerRows: agg.plannerRows,
           tokenRows: agg.tokenRows,
+          minTs: agg.minTs,
+          maxTs: agg.maxTs,
           models: agg.models,
         };
         cache[f.fp] = entry;
@@ -238,17 +316,25 @@ export function readHostTranscriptModels({ brainDir, cacheFile, maxFiles = 20 } 
     } catch { /* never break /api/orch/state */ }
   }
 
+  const merged = mergeHostModelEntries(collected, { sinceMs: Number(sinceMs) || 0, untilMs: Number(untilMs) || 0 });
   return {
-    coverage: { plannerRows, tokenRows },
-    models: mergeHostModelEntries(collected),
+    coverage: { plannerRows, tokenRows, filesScanned: files.length },
+    dateRange: { minTs: merged.minTs, maxTs: merged.maxTs },
+    models: merged.models,
   };
 }
 
-export function buildModelComparison({ externalRuns = [], hostModels = [], pricingByProvider = {} } = {}) {
+export function buildModelComparison({ externalRuns = [], hostModels = [], pricingByProvider = {}, sinceMs = 0, untilMs = 0 } = {}) {
   const map = new Map();
+  const sMs = Number(sinceMs) || 0;
+  const uMs = Number(untilMs) || 0;
 
   for (const r of externalRuns || []) {
     if (!r || typeof r !== 'object') continue;
+    const rTs = parseEntryTs(r.startedAt ?? r.createdAt ?? r.finishedAt ?? r.ts ?? r.timestamp);
+    if (sMs > 0 && rTs > 0 && rTs < sMs) continue;
+    if (uMs > 0 && rTs > 0 && rTs > uMs) continue;
+    if ((sMs > 0 || uMs > 0) && rTs === 0) continue;
     const providerId = String(r.providerId || r.provider || 'unknown');
     const model = String(r.model || 'default');
     const key = `${providerId} / ${model}`;
