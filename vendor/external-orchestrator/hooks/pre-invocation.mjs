@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { OrchestratorStore } from "../lib/store.mjs";
 import { readUncollectedRuns } from "../lib/background-runs.mjs";
-import { normalizeReinforceMode } from "../lib/reinforce-mode.mjs";
+import { normalizeReinforceMode, normalizeSubagentRoute } from "../lib/reinforce-mode.mjs";
 
 const DATA_DIR = process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR
   ? path.resolve(process.env.EXTERNAL_ORCHESTRATOR_DATA_DIR)
@@ -144,14 +144,27 @@ function isSoftTrivialForSmart(userText) {
   return shortNoAction || !hasComplexIntent;
 }
 
-const WORKER_ROUTE_HINT =
-  `外接模型主会话禁用原生 invoke_subagent（实测经 azure-orbit 会 409：A subagent routing marker must belong to the initial child prompt）；` +
-  `并发/审计/改码/依赖链统一走 so_worker_execute（并发 background:true、只读审计 mode:"readonly"+review:true、改码 useWorktree:true+mode:"edit"、依赖 dependsOn、自检 verifyCommand）；` +
-  `遇 409/SubagentRoutingError 立即改走 worker，禁止重试循环。` +
-  `局限：worker 结果在控制台/看板，不在原生子代理面板；多 worktree 并发写同一批文件仍需串行或拆分文件；worker 不是嵌套代理层级。`;
+function buildSubagentRouteHint(route, mode) {
+  const effective = mode === "supreme" ? "worker" : normalizeSubagentRoute(route, "worker");
+  if (effective === "native") {
+    return `允许按需使用原生 invoke_subagent（若遇 409/SubagentRoutingError 立即改走 so_worker_execute，禁止重试循环）。`;
+  }
+  if (effective === "auto") {
+    return (
+      `子代理按任务分流：批量检索、翻译、跑测试、范围明确的独立改码优先走 so_worker_execute（改码带 useWorktree:true）；` +
+      `强依赖前文或需宿主独占工具的任务允许原生 invoke_subagent（多钩子环境下可能静默回落成宿主自带模型、消耗宿主额度）；` +
+      `遇 409/SubagentRoutingError 立即改走 so_worker_execute，禁止重试循环。`
+    );
+  }
+  return (
+    `外接模型主会话禁用原生 invoke_subagent（多钩子环境下可能静默回落成宿主自带模型、消耗宿主额度；遇 409 亦立即切走）；` +
+    `并发/审计/改码/依赖链统一走 so_worker_execute（并发 background:true、只读审计 mode:"readonly"+review:true、改码 useWorktree:true+mode:"edit"、依赖 dependsOn、自检 verifyCommand），禁止重试循环。`
+  );
+}
 
-function buildTierMessage(mode, names, extra) {
+function buildTierMessage(mode, names, extra, subagentRoute = "worker") {
   const ch = `${names}${extra}`;
+  const routeHint = buildSubagentRouteHint(subagentRoute, mode);
   if (mode === "supreme") {
     return (
       `[哈基米 · 极核零耗] 外接渠道：${ch}。` +
@@ -160,7 +173,7 @@ function buildTierMessage(mode, names, extra) {
       `③ 回传硬限 ≤20 行（文件/diff要点/退出码/真实行号，禁贴全文），主脑可定向抽查 ≤80 行复核，FAIL 与通过并存即打回；` +
       `④ 扫描/文档类优先低价或免费外接模型，编码/评审才用高阶外接；` +
       `⑤ 死红线：内置子代理或外派受阻时严禁静默降级为主脑自改，必须改走 so_worker_execute/so_worker_generate；外接渠道全挂则立即停下向用户报障，禁止私自调编辑工具兜底（本档已挂 PreToolUse 硬闸门，edit/write 会被直接拦截）；` +
-      `⑥ ${WORKER_ROUTE_HINT}`
+      `⑥ ${routeHint}`
     );
   }
   if (mode === "collab") {
@@ -168,14 +181,14 @@ function buildTierMessage(mode, names, extra) {
       `[哈基米 · 强力协作] 外接渠道：${ch}。` +
       `禁主脑大段写代码或通读多文件/>150行单文件！由主脑定方案拆解目标，通过 so_worker_execute / so_worker_generate 全量外派检索、修改、测试并派异构模型交叉审计；` +
       `要求外派回传 ≤25 行摘要（文件清单+diff要点+退出码），主脑精准抽查拍板验收。` +
-      WORKER_ROUTE_HINT
+      routeHint
     );
   }
   // mode === "smart"
   return (
     `[哈基米 · 智能按需] 外接渠道：${ch}。` +
     `涉及多文件读写、重构、排错、审计或长文时，优先用 so_worker_execute / so_worker_generate 外派执行，主脑抽查验收。` +
-    WORKER_ROUTE_HINT
+    routeHint
   );
 }
 
@@ -270,7 +283,7 @@ async function main() {
     if (/(复核|审查|audit|review)/i.test(userText)) {
       inject("[哈基米 · 异构复核判词协议] 本次请求涉及复核/审查，派发只读复核任务时请在任务描述中要求最终回复首行以 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 开头；建议 worker_execute 传 mode:\"readonly\"、review:true，并设置 maxTurns/maxTotalTokens/maxCostUsd 硬预算上限，超限会返回 budget_exhausted。");
     }
-    inject(buildTierMessage(mode, names, extra));
+    inject(buildTierMessage(mode, names, extra, cfg.worker?.subagentRoute));
     return emit();
   } catch {
     process.stdout.write("{}\n");

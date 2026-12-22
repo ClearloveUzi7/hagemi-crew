@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { OrchestratorStore } from "../lib/store.mjs";
-import { normalizeReinforceMode } from "../lib/reinforce-mode.mjs";
+import { normalizeReinforceMode, normalizeSubagentRoute } from "../lib/reinforce-mode.mjs";
 import { applyCompactReturn } from "../lib/compact-return.mjs";
 
 const HOOK = path.resolve("vendor/external-orchestrator/hooks/pre-invocation.mjs");
@@ -72,7 +72,18 @@ test("3 档 supreme：原生模型与外接模型均注入（含主脑定案/终
   }
 });
 
-test("路线 B 提示：三档均禁用外接模型原生 invoke_subagent 并引导 worker_execute", () => {
+test("子代理派单策略：normalizeSubagentRoute 白名单校验与默认回落", () => {
+  assert.equal(normalizeSubagentRoute("worker"), "worker");
+  assert.equal(normalizeSubagentRoute("auto"), "auto");
+  assert.equal(normalizeSubagentRoute("native"), "native");
+  assert.equal(normalizeSubagentRoute("  AUTO "), "auto");
+  assert.equal(normalizeSubagentRoute("invalid"), "worker");
+  assert.equal(normalizeSubagentRoute(""), "worker");
+  assert.equal(normalizeSubagentRoute(undefined), "worker");
+  assert.equal(normalizeSubagentRoute("invalid", "native"), "native");
+});
+
+test("路线 B 提示：默认 worker 三档禁用原生 invoke_subagent 并引导 worker_execute（已瘦身）", () => {
   for (const mode of ["supreme", "collab", "smart"]) {
     const { dir } = setupStore(mode);
     try {
@@ -83,13 +94,52 @@ test("路线 B 提示：三档均禁用外接模型原生 invoke_subagent 并引
       assert.equal(res.injectSteps?.length, 1, mode);
       const txt = res.injectSteps[0].systemMessage.systemMessage;
       assert.match(txt, /禁用原生 invoke_subagent/, mode);
+      assert.match(txt, /静默回落成宿主自带模型/, mode);
       assert.match(txt, /so_worker_execute/, mode);
-      assert.match(txt, /409\/SubagentRoutingError/, mode);
-      assert.match(txt, /不在原生子代理面板/, mode);
-      assert.match(txt, /串行或拆分文件/, mode);
+      assert.doesNotMatch(txt, /不在原生子代理面板/, mode);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test("subagentRoute：auto / native 在 collab 与 smart 生效，supreme 强制 worker", () => {
+  const cases = [
+    { mode: "collab", route: "auto", mustMatch: /按任务分流/, mustNotMatch: /禁用原生 invoke_subagent/ },
+    { mode: "smart", route: "native", mustMatch: /允许按需使用原生 invoke_subagent/, mustNotMatch: /禁用原生 invoke_subagent/ },
+    { mode: "collab", route: "native", mustMatch: /409\/SubagentRoutingError/, mustNotMatch: /禁用原生 invoke_subagent/ },
+    { mode: "supreme", route: "native", mustMatch: /禁用原生 invoke_subagent/, mustNotMatch: /允许按需使用原生 invoke_subagent/ },
+    { mode: "supreme", route: "auto", mustMatch: /禁用原生 invoke_subagent/, mustNotMatch: /按任务分流/ },
+  ];
+  for (const c of cases) {
+    const { dir, store } = setupStore(c.mode);
+    try {
+      store.updateRoutingAndSettings({ worker: { subagentRoute: c.route } });
+      assert.equal(store.getPublicConfig().worker.subagentRoute, c.route);
+      const res = runHook(dir, {
+        conversationId: `c-${c.mode}-${c.route}`, initialNumSteps: 1, modelName: "auto",
+        lastUserInput: "修复聊天室样式错位并跑测试"
+      });
+      assert.equal(res.injectSteps?.length, 1);
+      const txt = res.injectSteps[0].systemMessage.systemMessage;
+      assert.match(txt, c.mustMatch, `${c.mode}/${c.route}`);
+      assert.doesNotMatch(txt, c.mustNotMatch, `${c.mode}/${c.route}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("store 归一化：非法 subagentRoute 自动回落 worker", () => {
+  const { dir, store } = setupStore("collab");
+  try {
+    store.updateRoutingAndSettings({ worker: { subagentRoute: "bogus" } });
+    assert.equal(store.getPublicConfig().worker.subagentRoute, "worker");
+    store.updateRoutingAndSettings({ worker: { subagentRoute: "auto" } });
+    store.updateRoutingAndSettings({ worker: { subagentRoute: "weird" } });
+    assert.equal(store.getPublicConfig().worker.subagentRoute, "auto");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

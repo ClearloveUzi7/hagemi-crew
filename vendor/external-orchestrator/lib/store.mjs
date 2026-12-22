@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { writeJsonAtomic, readJsonSafe, withFileLock } from "./fs-atomic.mjs";
 import { normalizeStabilityTier, normalizeComplianceTag } from "./response-guard.mjs";
 import { normalizeReasoningEffort, normalizeModelReasoningEffortMap } from "./reasoning-effort.mjs";
-import { normalizeReinforceMode } from "./reinforce-mode.mjs";
+import { normalizeReinforceMode, normalizeSubagentRoute } from "./reinforce-mode.mjs";
 import { emptyEvidenceSummary } from "./evidence.mjs";
 
 export const PROVIDER_PRESETS = [
@@ -217,6 +217,7 @@ function defaultConfig() {
       allowOutsideWorkspace: false,
       perTurnReinforce: true,
       reinforceMode: "smart",
+      subagentRoute: "worker",
       resumeTtlSec: 900,
       enableSnapshots: true,
       loopDetectThreshold: 3,
@@ -1027,6 +1028,9 @@ export class OrchestratorStore {
               ? "off"
               : normalizeReinforceMode(cfg.worker.reinforceMode, cfg.worker.perTurnReinforce));
         })(),
+        subagentRoute: w.subagentRoute !== undefined
+          ? normalizeSubagentRoute(w.subagentRoute, cfg.worker.subagentRoute)
+          : normalizeSubagentRoute(cfg.worker.subagentRoute, "worker"),
         resumeTtlSec: Number.isFinite(Number(w.resumeTtlSec))
           ? Math.max(60, Math.min(7200, Math.round(Number(w.resumeTtlSec))))
           : (cfg.worker.resumeTtlSec || 900),

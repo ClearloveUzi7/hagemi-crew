@@ -393,6 +393,11 @@
             <option value="collab" title="2 · 强力协作：主脑定方案与抽查验收，编码/多文件扫描全外派并做异构交叉审计">⚡ 2 · 强力协作</option>
             <option value="supreme" title="3 · 极核零耗：主脑专注定案、派单与对抗性终审；零手写零通读，体力活全外派闭环+硬压缩回传">🔥 3 · 极核零耗</option>
           </select>
+          <select class="inp" id="sel-orch-subagent-route" style="width:auto;min-width:158px;font-weight:600" title="子代理派单策略：决定外接模型主会话拆分子任务时优先走哪条路（极核零耗档位强制优先外接执行器）">
+            <option value="worker" title="优先外接执行器（推荐）：直调便宜外接模型，记入省流账本和实时进度卡；多钩子环境下可避免原生子代理静默回落成自带模型。局限：冷启动无前文记忆、用不了宿主独占工具（如原生浏览器）、结果不在原生子代理面板、多 worktree 并发写同一批文件需串行或拆分文件。">⇄ 优先外接执行器</option>
+            <option value="auto" title="按任务自动分流：边界清晰的批量活走外接执行器，强依赖前文或需要宿主工具的任务允许用原生子代理（多钩子环境下原生子代理可能静默回落成默认模型、消耗宿主额度）。">⇄ 按任务自动分流</option>
+            <option value="native" title="允许原生子代理：保留原生子代理面板体验和宿主上下文；仅在确认代理路由正常、或愿意让子代理消耗宿主自带额度时推荐选择（遇 409 仍自动改走外接执行器）。">⇄ 允许原生子代理</option>
+          </select>
           <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--border);background:var(--brand-soft, rgba(129,140,248,0.12));cursor:pointer;white-space:nowrap" title="开启后每次派单自动装配匹配的哈基米与 Skill 约束并写入执行约束"><input type="checkbox" id="orch-auto-match-toggle" style="margin:0;accent-color:var(--indigo,#818cf8)" /> 派单自动装配哈基米与 Skill 约束</label>
           <button class="btn ghost" id="btn-orbit-clean-demos" title="清理反重力客户端模型列表里的演示/测试占位模型">清理演示模型</button>
         </div>

@@ -328,6 +328,27 @@ async function refreshModelsHub() {
           : mode === 'smart' ? 'rgba(5,150,105,0.55)'
           : mode === 'collab' ? 'rgba(139,92,246,0.65)'
           : 'rgba(236,72,153,0.78)';
+        const srSel = $('#sel-orch-subagent-route');
+        if (srSel) {
+          const rawSr = String(ost.config?.worker?.subagentRoute || 'worker').toLowerCase();
+          const sr = ['worker', 'auto', 'native'].includes(rawSr) ? rawSr : 'worker';
+          srSel.dataset.route = sr;
+          if (mode === 'supreme') {
+            srSel.value = 'worker';
+            srSel.disabled = true;
+            srSel.style.opacity = '0.68';
+            srSel.title = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en')
+              ? 'Zero-burn tier forces external worker execution (lower tier to change)'
+              : '极核零耗档位强制优先外接执行器（如需切换请先降到 2 档或以下）';
+          } else {
+            srSel.value = sr;
+            srSel.disabled = false;
+            srSel.style.opacity = '1';
+            srSel.title = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en')
+              ? 'Subagent routing policy: choose how external-model sessions dispatch subtasks'
+              : '子代理派单策略：决定外接模型主会话拆分子任务时优先走哪条路（极核零耗档位强制优先外接执行器）';
+          }
+        }
       }
       // 回填执行手沙箱、步数与断路器配置
       window._ORCH_LIVE_PROVIDERS = ost.config?.providers || [];
@@ -1504,6 +1525,38 @@ $('#sel-orch-reinforce-mode')?.addEventListener('change', async (e) => {
   } catch (err) {
     sel.value = prev;
     toast((enLang ? 'Failed to switch collaboration tier: ' : '切换协作档位失败：') + (err && err.message ? err.message : ''), 'err');
+    refreshModelsHub();
+  }
+});
+$('#sel-orch-subagent-route')?.addEventListener('change', async (e) => {
+  const sel = e.target;
+  const next = ['worker', 'auto', 'native'].includes(sel.value) ? sel.value : 'worker';
+  const prev = sel.dataset.route || 'worker';
+  const enLang = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
+  try {
+    const res = await API.orchSaveSettings({ worker: { subagentRoute: next } });
+    const saved = res?.config?.worker?.subagentRoute;
+    if (!saved) {
+      sel.value = prev;
+      toast(enLang ? 'Failed to save subagent routing policy' : '保存子代理派单策略失败', 'err');
+      refreshModelsHub();
+      return;
+    }
+    sel.dataset.route = saved;
+    const msgMap = enLang ? {
+      worker: 'Subagent routing: External worker first (recommended)',
+      auto: 'Subagent routing: Auto split by task',
+      native: 'Subagent routing: Native subagents allowed (fallback to worker on 409)',
+    } : {
+      worker: '子代理派单策略：优先外接执行器（推荐）',
+      auto: '子代理派单策略：按任务自动分流',
+      native: '子代理派单策略：允许原生子代理（遇 409 自动改走外接）',
+    };
+    toast(msgMap[saved] || msgMap[next]);
+    refreshModelsHub();
+  } catch (err) {
+    sel.value = prev;
+    toast((enLang ? 'Failed to switch subagent routing: ' : '切换子代理派单策略失败：') + (err && err.message ? err.message : ''), 'err');
     refreshModelsHub();
   }
 });

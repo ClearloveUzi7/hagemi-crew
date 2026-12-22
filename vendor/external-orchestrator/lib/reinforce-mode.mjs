@@ -33,3 +33,18 @@ export const TIER_RETURN_BUDGET = Object.freeze({
   collab: { enabled: true, maxLines: 25, maxChars: 1400 },
   supreme: { enabled: true, maxLines: 20, maxChars: 900 }
 });
+
+/**
+ * 外接模型主会话的子代理派单策略：
+ * - worker: 优先外接执行器（默认，极核零耗档位强制）
+ * - auto:   按任务自动分流（批量活走外接，强依赖前文/宿主工具可走原生）
+ * - native: 允许原生子代理（遇 409 立即改走外接执行器）
+ */
+export const VALID_SUBAGENT_ROUTES = Object.freeze(["worker", "auto", "native"]);
+
+export function normalizeSubagentRoute(raw, fallback = "worker") {
+  const key = String(raw || "").trim().toLowerCase();
+  if (VALID_SUBAGENT_ROUTES.includes(key)) return key;
+  const fb = String(fallback || "worker").trim().toLowerCase();
+  return VALID_SUBAGENT_ROUTES.includes(fb) ? fb : "worker";
+}
