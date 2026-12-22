@@ -434,10 +434,10 @@
   }
   .btn.ghost:hover { background: rgba(128,138,160,0.13); color: var(--txt); }
 
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
   .grid-6 > div { padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--input-bg); }
   @media (max-width: 1500px) {
     .hud-bar { gap: 6px; padding: 0 10px; }
@@ -611,6 +611,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
+    overflow: hidden;
     transition: all 0.16s;
   }
   .skill-card:hover { border-color: var(--border-glow); box-shadow: var(--shadow-card); }
@@ -625,8 +627,9 @@
   .skill-card-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
   .skill-card-stats .tag { font-size: 10.5px; padding: 1px 7px; }
   .skill-card-stats .skill-copy-url { margin-left: auto; padding: 2px 8px; font-size: 11px; }
-  .skill-card .skill-desc { flex: 1; }
+  .skill-card .skill-desc { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .skill-card .skill-actions { padding-top: 8px; }
+  #skills-results { min-width: 0; }
 
   /* ===== Skill 弹窗：主页 README / 更新页（纯原文 + 按需模型翻译） ===== */
   .sm-section { display: flex; flex-direction: column; gap: 6px; }
