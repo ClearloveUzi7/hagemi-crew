@@ -281,6 +281,22 @@ export function createCoreApiRoutes({ spaDir, bus, router, adapter, acBase }) {
         const chain = bus && typeof bus.getCausalChain === 'function' ? bus.getCausalChain(traceId) : [];
         { send(r.ok ? 200 : 502, { ...r, traceId, causalChain: chain }); return true; }
       }
+      // ===== 远程直插 Antigravity 聊天对话框（转发到 18797 CDP 通道） =====
+      if (path === '/api/composer/insert' && req.method === 'POST') {
+        await ensureBuiltInAcServer();
+        const body = await readBody(req);
+        try {
+          const r = await fetch(AC_BASE + '/api/composer/insert', {
+            method: 'POST',
+            headers: { ...acHeaders(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: String(body?.text || '') }),
+          });
+          const data = await r.json().catch(() => ({}));
+          { send(r.status, data); return true; }
+        } catch (e) {
+          { send(502, { ok: false, inserted: false, error: `auto-continue engine unreachable: ${e.message}` }); return true; }
+        }
+      }
       // ===== 自动续跑：代理到真实 auto-continue 引擎 (127.0.0.1:18797) =====
       // 只读/开关转发；/config 兼容映射到 /api/state.config（解决上游 /api/config GET 405）
       if (path === '/api/autocontinue' || path.startsWith('/api/autocontinue/')) {

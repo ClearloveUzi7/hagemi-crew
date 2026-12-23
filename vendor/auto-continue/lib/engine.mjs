@@ -520,7 +520,7 @@ export function isTransientFailure(failure, retryableErrorPatterns = "") {
   const permanent =
     /auth|unauthor|forbidden|credential|api[_-]?key|permission/i.test(haystack) ||
     /insufficient.*(balance|quota)|billing|payment|quota.*exceeded/i.test(haystack) ||
-    /model.*not[_-]?found|unknown[_-]?model|not.*support.*model/i.test(haystack) ||
+    /model.*not[\s_-]?found|unknown[\s_-]?model(?:\s+key)?|not.*support.*model/i.test(haystack) ||
     /context.*(length|limit|overflow|exceed)|token.*limit|max.*context/i.test(haystack) ||
     /subagent.*(routing|route)|ambiguous\s+subagent/i.test(haystack) ||
     /invalid[_-]?request|bad[_-]?request/i.test(haystack);

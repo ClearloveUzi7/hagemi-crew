@@ -68,19 +68,104 @@ function updateSkillSourceSummary(r) {
   const sc = r && r.sourceCounts;
   const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
   if (sc) {
-    el.textContent = (isEn ? '5 Sources: Antigravity ' : '五源聚合：Antigravity ')
-      + (sc.antigravity || 0)
-      + ' · Google ' + (sc.google || 0)
-      + ' · Awesome ' + (sc.awesome || 0)
-      + ' · skills.sh ' + (sc.skillsSh || 0)
-      + ' · SkillForge ' + (sc.skillforge || 0)
+    const parts = [
+      ['Anthropic', sc.anthropic],
+      ['Google', sc.google],
+      ['GitHub', sc.copilot],
+      ['OpenAI', sc.openai],
+      ['AGY', sc.antigravity],
+      ['ASH', sc.ash],
+      ['Awesome', sc.awesome],
+      ['AgenticSkills', sc.agenticskills],
+      ['skills.sh', sc.skillsSh],
+      ['ClawHub', sc.clawhub],
+      ['SkillForge', sc.skillforge],
+      ['Custom', sc.custom],
+    ].filter(([, v]) => Number(v) > 0).map(([k, v]) => `${k} ${v}`);
+    el.textContent = (isEn ? 'Sources: ' : '多源聚合：')
+      + (parts.length ? parts.join(' · ') : (isEn ? '0 results' : '暂无命中'))
       + (isEn ? ' (merged & deduped)' : '（已去重合并）');
   } else {
     el.textContent = isEn
-      ? '5 Sources: Antigravity Catalog · Google Official · Awesome Skills · skills.sh · SkillForge'
-      : '五源聚合：Antigravity Catalog · Google 官方 · Awesome Skills · skills.sh · SkillForge';
+      ? '11 Built-in Sources: Anthropic · Google · GitHub · OpenAI · AGY · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + Custom Taps'
+      : '11 源聚合：Anthropic · Google · GitHub · OpenAI 官方 + AGY · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + 自定义订阅源';
   }
 }
+
+async function loadSkillTapsPanel() {
+  const customEl = $('#tap-list-custom');
+  const builtinEl = $('#tap-list-builtin');
+  if (!customEl || !builtinEl) return;
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  try {
+    const r = await fetch('/api/skills/sources').then((x) => x.json());
+    const builtin = Array.isArray(r.builtin) ? r.builtin : [];
+    const custom = Array.isArray(r.custom) ? r.custom : [];
+    builtinEl.textContent = (isEn ? 'Built-in: ' : '内置源：') + builtin.map((b) => `${b.label} (${b.tier})`).join(' · ');
+    customEl.innerHTML = custom.length
+      ? custom.map((c) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border:1px solid var(--border);border-radius:7px;margin-top:4px;font-size:12px">
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(c.name)}</b> <span class="tag">${esc(c.tier || 'B')}</span> <span class="dim">${esc(c.repo || c.urls?.[0] || '')} · ${Number(c.lastCount) || 0}</span></span>
+          <button class="btn ghost" data-tap-del="${esc(c.id)}" style="padding:2px 8px;font-size:11px;color:var(--err,#f87171)">${isEn ? 'Remove' : '移除'}</button>
+        </div>`).join('')
+      : `<div class="dim" style="font-size:11.5px">${isEn ? 'No custom tap sources yet. Enter owner/repo or https://.../index.json above.' : '暂未添加自定义订阅源，可在上方输入 owner/repo 或 https://.../index.json。'}</div>`;
+    customEl.querySelectorAll('[data-tap-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await fetch('/api/skills/sources/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: btn.dataset.tapDel }),
+          });
+          toast(isEn ? 'Tap removed' : '已移除订阅源');
+          loadSkillTapsPanel();
+        } catch (e) { toast(e.message, 'err'); }
+      });
+    });
+  } catch (e) {
+    builtinEl.textContent = (isEn ? 'Failed to load sources: ' : '加载订阅源失败：') + e.message;
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const panel = document.getElementById('skill-taps-panel');
+  document.getElementById('btn-skill-taps')?.addEventListener('click', () => {
+    if (!panel) return;
+    const show = panel.style.display === 'none';
+    panel.style.display = show ? 'block' : 'none';
+    if (show) loadSkillTapsPanel();
+  });
+  document.getElementById('btn-skill-taps-close')?.addEventListener('click', () => {
+    if (panel) panel.style.display = 'none';
+  });
+  document.getElementById('btn-tap-add')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const input = document.getElementById('tap-input')?.value?.trim() || '';
+    const name = document.getElementById('tap-name')?.value?.trim() || '';
+    const tier = document.getElementById('tap-tier')?.value || 'B';
+    if (!input) { toast('请输入 owner/repo 或 https:// 索引地址', 'warn'); return; }
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = '试拉中…';
+    try {
+      const r = await fetch('/api/skills/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input, name, tier }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      toast(`已添加订阅源【${d.source?.name || input}】（收录 ${d.count} 个 Skill）`);
+      document.getElementById('tap-input').value = '';
+      document.getElementById('tap-name').value = '';
+      loadSkillTapsPanel();
+      if (typeof searchSkills === 'function') searchSkills(true);
+    } catch (e) {
+      toast('添加失败：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  });
+});
 async function loadSkillDomains() {
   const sel = $('#skill-domain-filter');
   if (!sel) return;
@@ -171,7 +256,9 @@ async function injectSkillToSession(opts = {}) {
   const { slug, source = '', sfId = '', cwd = '', eco = '', local = false, button = null, toastSuccess = true, fallbackDesc = '' } = opts;
   const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
   const displaySource = local ? '' : source;
-  const clipPromise = copyToClipboard(skillWakeText(slug, displaySource));
+  const wakeText = skillWakeText(slug, displaySource);
+  const clipPromise = copyToClipboard(wakeText);
+  const insertPromise = typeof tryInsertToComposer === 'function' ? tryInsertToComposer(wakeText) : Promise.resolve(false);
   const oldLabel = button ? button.textContent : '';
   if (button) {
     button.disabled = true;
@@ -189,7 +276,7 @@ async function injectSkillToSession(opts = {}) {
     if (eco) payload.eco = eco;
     payload.fallbackDesc = String(fallbackDesc || '').slice(0, 1200);
     const res = await API.skillsInstall(payload);
-    const copied = await clipPromise;
+    const [copied, inserted] = await Promise.all([clipPromise, insertPromise]);
     const len = Number(res?.chars || (res?.skillMd ? String(res.skillMd).length : 0)) || 0;
     const ruleId = res?.ruleId || ('skill-' + slug);
     const degraded = Boolean(res?.degraded);
@@ -197,19 +284,23 @@ async function injectSkillToSession(opts = {}) {
       const degradeHintEn = 'remote SKILL.md unreachable — injected brief description only (not the full spec)';
       const degradeHintZh = '远端 SKILL.md 不可达，本次注入的是简略描述（非完整规范）';
       if (isEn) {
-        toast(copied
-          ? `Injected rule ${ruleId} (${len} chars) & copied @${slug}${degraded ? ` — ${degradeHintEn}` : ''}`
-          : `Injected rule ${ruleId} (${len} chars), but clipboard copy failed — please type @${slug} manually${degraded ? ` — ${degradeHintEn}` : ''}`,
-          degraded ? 'warn' : (copied ? undefined : 'err'));
+        toast(inserted
+          ? `Injected ${ruleId} (${len} chars) & inserted @${slug} into chat box${degraded ? ` — ${degradeHintEn}` : ''}`
+          : (copied
+            ? `Injected rule ${ruleId} (${len} chars) & copied @${slug}${degraded ? ` — ${degradeHintEn}` : ''}`
+            : `Injected rule ${ruleId} (${len} chars), but clipboard copy failed — please type @${slug} manually${degraded ? ` — ${degradeHintEn}` : ''}`),
+          degraded ? 'warn' : ((inserted || copied) ? undefined : 'err'));
       } else {
-        toast(copied
-          ? `已注入规则 ${ruleId}（${len} 字符），并复制唤醒词 @${slug} 到剪贴板${degraded ? ` —— ${degradeHintZh}` : ''}`
-          : `已注入规则 ${ruleId}（${len} 字符），但剪贴板写入失败，请手动输入 @${slug}${degraded ? ` —— ${degradeHintZh}` : ''}`,
-          degraded ? 'warn' : (copied ? undefined : 'err'));
+        toast(inserted
+          ? `已注入规则 ${ruleId}（${len} 字符），并已直接将 @${slug} 插入聊天框${degraded ? ` —— ${degradeHintZh}` : ''}`
+          : (copied
+            ? `已注入规则 ${ruleId}（${len} 字符），并复制唤醒词 @${slug} 到剪贴板${degraded ? ` —— ${degradeHintZh}` : ''}`
+            : `已注入规则 ${ruleId}（${len} 字符），但剪贴板写入失败，请手动输入 @${slug}${degraded ? ` —— ${degradeHintZh}` : ''}`),
+          degraded ? 'warn' : ((inserted || copied) ? undefined : 'err'));
       }
     }
     if (typeof loadRules === 'function') loadRules();
-    return { ok: true, copied, len, ruleId, degraded, res };
+    return { ok: true, copied, inserted, len, ruleId, degraded, res };
   } catch (e) {
     const copied = await clipPromise;
     if (toastSuccess) {
@@ -871,8 +962,15 @@ function renderSkillCards() {
     const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
     const srcs = Array.isArray(s.sources) ? s.sources : [];
     const hasAg = srcs.includes('antigravity') || s.source === 'rmyndharis/antigravity-skills';
+    const hasAnthropic = srcs.includes('anthropic') || s.source === 'anthropics/skills';
     const hasGoogle = srcs.includes('google') || s.source === 'google/skills';
+    const hasCopilot = srcs.includes('copilot') || s.source === 'github/awesome-copilot';
+    const hasOpenai = srcs.includes('openai') || s.source === 'openai/skills';
+    const hasAsh = srcs.includes('ash') || s.source === 'agent-skills-hub/agent-skills-hub';
     const hasAwesome = srcs.includes('awesome') || s.source === 'sickn33/agentic-awesome-skills';
+    const hasAgentic = srcs.includes('agenticskills') || s.source === 'agenticskills.io';
+    const hasClaw = srcs.includes('clawhub') || String(s.source || '').startsWith('clawhub/');
+    const hasCustom = srcs.includes('custom');
     const hasSh = srcs.includes('skills.sh');
     const hasSf = srcs.includes('skillforge') || s.source === 'skillforge' || !!s.sfId;
     const repoUrl = skillRepoUrl(s);
@@ -889,9 +987,16 @@ function renderSkillCards() {
         </div>
         <div class="skill-card-meta">
           <span class="tag ${trCls}" title="${trTitle}">${trLabel}</span>
-          ${hasAg ? '<span class="tag violet" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+          ${hasAnthropic ? '<span class="tag ok" title="Anthropic 官方技能库 (anthropics/skills)">Anthropic 官方</span>' : ''}
           ${hasGoogle ? '<span class="tag ok" title="Google 官方技能库 (google/skills)">Google 官方</span>' : ''}
+          ${hasCopilot ? '<span class="tag ok" title="GitHub 官方 Copilot 技能库 (github/awesome-copilot)">GitHub 官方</span>' : ''}
+          ${hasOpenai ? '<span class="tag ok" title="OpenAI 官方 Codex 精选技能库 (openai/skills)">OpenAI 官方</span>' : ''}
+          ${hasAg ? '<span class="tag violet" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+          ${hasAsh ? '<span class="tag ice" title="Agent Skills Hub 跨平台注册表">ASH</span>' : ''}
           ${hasAwesome ? '<span class="tag warn" title="Agentic Awesome Skills 社区技能集">Awesome</span>' : ''}
+          ${hasAgentic ? '<span class="tag ice" title="AgenticSkills 已验证目录">AgenticSkills</span>' : ''}
+          ${hasClaw ? '<span class="tag violet" title="ClawHub (OpenClaw 生态)">ClawHub</span>' : ''}
+          ${hasCustom ? '<span class="tag" title="自定义订阅源 (Tap)">Tap</span>' : ''}
           ${hasSh ? '<span class="tag ice" title="来自 skills.sh">skills.sh</span>' : ''}
           ${hasSf ? '<span class="tag ok" title="来自 SkillForge (skills.yangsir.net)">SkillForge</span>' : ''}
           ${s.risk && s.risk !== 'safe' ? `<span class="tag" title="社区标记风险级别">${esc(s.risk)}</span>` : ''}

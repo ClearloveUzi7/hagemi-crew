@@ -202,6 +202,67 @@ export class CdpSession {
   async status() { return this.evaluate(STATUS_EXPR); }
   async probe() { return this.evaluate(PROBE_EXPR); }
   async sessions() { return this.evaluate(SESSIONS_EXPR); }
+  async insertText(text) {
+    const payload = JSON.stringify(String(text || ''));
+    const expr = `(() => {
+      const text = ${payload};
+      const isVis = (n) => {
+        if (!n || !n.isConnected) return false;
+        for (let x = n; x; x = x.parentElement) {
+          if (x.hidden || x.getAttribute('aria-hidden') === 'true') return false;
+          const s = window.getComputedStyle(x);
+          if (s.display === 'none' || s.visibility === 'hidden') return false;
+        }
+        return true;
+      };
+      const panel = document.getElementById('agy-acm-panel');
+      const cands = Array.from(document.querySelectorAll('[contenteditable="true"],[role="textbox"],textarea'))
+        .filter((el) => isVis(el) && !(panel && panel.contains(el)));
+      if (!cands.length) return false;
+      cands.sort((a, b) => {
+        const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
+        return (br.bottom - ar.bottom) || (br.width - ar.width);
+      });
+      const el = cands[0];
+      try { el.focus(); } catch {}
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+        try {
+          const st = el.selectionStart != null ? el.selectionStart : el.value.length;
+          const en = el.selectionEnd != null ? el.selectionEnd : el.value.length;
+          const next = el.value.slice(0, st) + text + el.value.slice(en);
+          const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+          const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+          if (desc && desc.set) desc.set.call(el, next); else el.value = next;
+          el.selectionStart = el.selectionEnd = st + text.length;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        } catch { return false; }
+      }
+      try {
+        const sel = window.getSelection();
+        if (sel && !(sel.rangeCount > 0 && el.contains(sel.anchorNode))) {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          r.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        if (document.execCommand('insertText', false, text)) return true;
+      } catch {}
+      try {
+        el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: text, bubbles: true, cancelable: true }));
+        if ((el.textContent || '').indexOf(text) >= 0) return true;
+      } catch {}
+      try {
+        el.textContent = (el.textContent || '') + text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      } catch { return false; }
+    })()`;
+    const r = await this.evaluate(expr);
+    return r === true;
+  }
   close() {
     this.closed = true;
     const ws = this.ws;

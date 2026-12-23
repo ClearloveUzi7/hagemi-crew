@@ -453,6 +453,7 @@
   }
 
   function renderPromptRadar() {
+    window.hagemiRefreshPromptRadar = renderPromptRadar;
     const persp = document.getElementById('persp-prompt');
     if (!persp) return;
     const container = persp.querySelector('.container') || persp;
@@ -464,14 +465,16 @@
       container.appendChild(host);
     }
     const en = isEn();
-    const defaultA = en
-      ? 'Refactor this module so it is easier to maintain.'
-      : '帮我重构一下这个模块的代码，让它更好维护。';
-    const defaultB = en
-      ? '# Role\nYou are a senior software architect.\n# Goal\nSplit the core routing module without breaking public APIs.\n# Constraints\n- Never add third-party dependencies\n- Output a JSON change list and rollback plan'
-      : '# 角色\n你是资深架构师。\n# 目标\n在不破坏外部 API 的前提下拆分核心路由模块。\n# 约束\n- 严禁引入第三方依赖\n- 输出 JSON 变更清单与回滚方案';
-    const aVal = host.querySelector('#pr-ta-a')?.value ?? defaultA;
-    const bVal = host.querySelector('#pr-ta-b')?.value ?? defaultB;
+    const zhDefaultA = '帮我重构一下这个模块的代码，让它更好维护。';
+    const enDefaultA = 'Refactor this module so it is easier to maintain.';
+    const zhDefaultB = '# 角色\n你是资深架构师。\n# 目标\n在不破坏外部 API 的前提下拆分核心路由模块。\n# 约束\n- 严禁引入第三方依赖\n- 输出 JSON 变更清单与回滚方案';
+    const enDefaultB = '# Role\nYou are a senior software architect.\n# Goal\nSplit the core routing module without breaking public APIs.\n# Constraints\n- Never add third-party dependencies\n- Output a JSON change list and rollback plan';
+    const defaultA = en ? enDefaultA : zhDefaultA;
+    const defaultB = en ? enDefaultB : zhDefaultB;
+    const prevA = host.querySelector('#pr-ta-a')?.value;
+    const prevB = host.querySelector('#pr-ta-b')?.value;
+    const aVal = (prevA == null || prevA === zhDefaultA || prevA === enDefaultA) ? defaultA : prevA;
+    const bVal = (prevB == null || prevB === zhDefaultB || prevB === enDefaultB) ? defaultB : prevB;
     const sa = scorePrompt4D(aVal);
     const sb = scorePrompt4D(bVal);
 

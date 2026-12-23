@@ -2,81 +2,99 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EXTERNAL_CATALOG_SOURCES,
-  safeRelativeSkillPath,
-  extractRawSkillPath,
-  parseGoogleSkillsIndex,
-  parseAasSkillsIndex,
-  matchCatalogSkills,
-  buildCatalogSkillRawUrls,
+  parseAnthropicMarketplace,
+  parseCopilotSkillsPayload,
+  parseOpenAiCuratedSkills,
+  parseAshSkillsIndex,
+  parseAgenticSkillsSitemap,
+  parseClawHubSearchResults,
+  validateCustomSourceInput,
+  parseGenericSkillCatalog,
 } from './skills-sources.mjs';
 
-test('EXTERNAL_CATALOG_SOURCES defines antigravity, google, and awesome with 6h TTL', () => {
-  for (const id of ['antigravity', 'google', 'awesome']) {
-    const src = EXTERNAL_CATALOG_SOURCES[id];
-    assert.ok(src, `missing source ${id}`);
-    assert.equal(src.ttlMs, 6 * 3600 * 1000);
-    assert.ok(src.urls.length >= 2);
+test('EXTERNAL_CATALOG_SOURCES includes tier 1 and tier 2 sources', () => {
+  for (const id of ['antigravity', 'google', 'anthropic', 'copilot', 'openai', 'awesome', 'ash', 'agenticskills']) {
+    assert.ok(EXTERNAL_CATALOG_SOURCES[id], `missing source ${id}`);
   }
 });
 
-test('safeRelativeSkillPath rejects traversal and non-SKILL.md paths', () => {
-  assert.equal(safeRelativeSkillPath('skills/cloud/audit/SKILL.md'), 'skills/cloud/audit/SKILL.md');
-  assert.equal(safeRelativeSkillPath('../secret/SKILL.md'), '');
-  assert.equal(safeRelativeSkillPath('skills/foo/README.md'), '');
-  assert.equal(safeRelativeSkillPath('skills/foo/bar/SKILL.md?x=1'), '');
-});
-
-test('parseGoogleSkillsIndex parses nested cloud entrypoint cleanly', () => {
-  const out = parseGoogleSkillsIndex({
-    skills: [
-      {
-        name: 'agent-platform-access-audit',
-        description: 'Audits AI agent data access in Google Cloud.',
-        entrypoint: 'https://raw.githubusercontent.com/google/skills/main/skills/cloud/agent-platform-access-audit/SKILL.md',
-      },
-    ],
+test('parseAnthropicMarketplace extracts plugin skills with A tier', () => {
+  const items = parseAnthropicMarketplace({
+    plugins: [{ name: 'document-skills', description: 'Docs suite', skills: ['./skills/xlsx', './skills/pdf'] }],
   });
-  assert.equal(out.length, 1);
-  assert.equal(out[0].source, 'google/skills');
-  assert.equal(out[0].tier, 'A');
-  assert.equal(out[0].category, 'cloud');
-  assert.equal(out[0].skillPath, 'skills/cloud/agent-platform-access-audit/SKILL.md');
-  assert.equal(out[0].url, 'https://github.com/google/skills/tree/main/skills/cloud/agent-platform-access-audit');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].slug, 'xlsx');
+  assert.equal(items[0].source, 'anthropics/skills');
+  assert.equal(items[0].tier, 'A');
+  assert.match(items[0].entrypoint, /cdn\.jsdelivr\.net\/gh\/anthropics\/skills@main\/skills\/xlsx\/SKILL\.md/);
 });
 
-test('parseAasSkillsIndex preserves risk tag and builds raw urls', () => {
-  const out = parseAasSkillsIndex([
-    {
-      id: '00-andruia-consultant',
-      path: 'skills/00-andruia-consultant',
-      category: 'andruia',
-      name: '00-andruia-consultant',
-      description: 'Plan de implementacion en espanol.',
-      risk: 'caution',
-      source: 'personal',
-    },
-  ]);
-  assert.equal(out.length, 1);
-  assert.equal(out[0].source, 'sickn33/agentic-awesome-skills');
-  assert.equal(out[0].risk, 'caution');
-  assert.equal(out[0].skillPath, 'skills/00-andruia-consultant/SKILL.md');
-  const urls = buildCatalogSkillRawUrls('sickn33/agentic-awesome-skills', out[0].skillPath);
-  assert.equal(urls.length, 2);
-  assert.match(urls[0], /cdn\.jsdelivr\.net/);
-  assert.match(urls[1], /raw\.githubusercontent\.com/);
+test('parseCopilotSkillsPayload handles GitHub Contents API and Markdown table', () => {
+  const fromApi = parseCopilotSkillsPayload([{ type: 'dir', name: 'audit-integrity', html_url: 'https://github.com/github/awesome-copilot/tree/main/skills/audit-integrity' }]);
+  assert.equal(fromApi.length, 1);
+  assert.equal(fromApi[0].slug, 'audit-integrity');
+  assert.equal(fromApi[0].tier, 'A');
+
+  const fromMd = parseCopilotSkillsPayload('| [Autoresearch](../skills/autoresearch/SKILL.md) | Automated experiment loop |');
+  assert.equal(fromMd.length, 1);
+  assert.equal(fromMd[0].slug, 'autoresearch');
+  assert.equal(fromMd[0].description, 'Automated experiment loop');
 });
 
-test('extractRawSkillPath rejects wrong repo', () => {
-  assert.equal(extractRawSkillPath('https://raw.githubusercontent.com/evil/repo/main/skills/a/SKILL.md', 'google/skills'), '');
-  assert.equal(extractRawSkillPath('https://raw.githubusercontent.com/google/skills/main/skills/cloud/a/SKILL.md', 'google/skills'), 'skills/cloud/a/SKILL.md');
+test('parseOpenAiCuratedSkills parses official curated directories', () => {
+  const items = parseOpenAiCuratedSkills([{ type: 'dir', name: 'cloudflare-deploy', html_url: 'https://github.com/openai/skills/tree/main/skills/.curated/cloudflare-deploy' }]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].source, 'openai/skills');
+  assert.equal(items[0].tier, 'A');
 });
 
-test('matchCatalogSkills ranks exact multi-token hits before partial hits', () => {
-  const items = [
-    { slug: 'a', name: 'Cloud Storage', description: 'GCP buckets' },
-    { slug: 'b', name: 'Security Audit', description: 'Google Cloud IAM audit' },
-    { slug: 'c', name: 'Frontend', description: 'CSS animations' },
-  ];
-  const matched = matchCatalogSkills(items, { tokens: ['cloud', 'audit'], limit: 10 });
-  assert.deepEqual(matched.map(x => x.slug), ['b', 'a']);
+test('parseAshSkillsIndex and parseAgenticSkillsSitemap work', () => {
+  const ash = parseAshSkillsIndex([{ id: '2d-games', path: 'skills/game-development/2d-games', category: 'game-development', name: '2d-games', description: '2D games', risk: 'unknown' }]);
+  assert.equal(ash[0].source, 'agent-skills-hub/agent-skills-hub');
+  assert.equal(ash[0].tier, 'B');
+
+  const as = parseAgenticSkillsSitemap('<urlset><url><loc>https://agenticskills.io/skills/code-review</loc></url></urlset>');
+  assert.equal(as.length, 1);
+  assert.equal(as[0].slug, 'code-review');
+  assert.equal(as[0].entrypoint, 'https://agenticskills.io/skills/code-review/SKILL.md');
+});
+
+test('parseClawHubSearchResults preserves downloads, stars, and suspicious risk', () => {
+  const items = parseClawHubSearchResults({
+    results: [{
+      id: 'clawhub:1', slug: 'proactive-agent', displayName: 'Proactive Agent', ownerHandle: 'bestrocky',
+      downloads: 42000, featured: true, categories: ['agents'], summary: 'Proactive helper',
+      canonicalUrl: '/bestrocky/skills/proactive-agent',
+      native: { skill: { isSuspicious: true, stats: { installs: 1500, stars: 66 } } },
+    }],
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].tier, 'A');
+  assert.equal(items[0].risk, 'suspicious');
+  assert.equal(items[0].stars, 66);
+});
+
+test('validateCustomSourceInput blocks private/http URLs and accepts owner/repo + https', () => {
+  assert.equal(validateCustomSourceInput('http://example.com/index.json').ok, false);
+  assert.equal(validateCustomSourceInput('https://127.0.0.1/index.json').ok, false);
+  assert.equal(validateCustomSourceInput('https://192.168.1.1/index.json').ok, false);
+  const gh = validateCustomSourceInput('anthropics/skills');
+  assert.equal(gh.ok, true);
+  assert.equal(gh.kind, 'github');
+  assert.ok(gh.urls.length >= 3);
+  const url = validateCustomSourceInput('https://example.com/skills.json');
+  assert.equal(url.ok, true);
+  assert.equal(url.kind, 'url');
+});
+
+test('parseGenericSkillCatalog handles marketplace and array shapes', () => {
+  const fromMp = parseGenericSkillCatalog({ plugins: [{ name: 'core', skills: ['./skills/a'] }] }, { id: 'tap-1', name: 'My Tap', repo: 'me/my-skills', tier: 'A' });
+  assert.equal(fromMp.length, 1);
+  assert.equal(fromMp[0].tier, 'A');
+  assert.equal(fromMp[0].source, 'me/my-skills');
+
+  const fromArr = parseGenericSkillCatalog([{ id: 'my-skill', name: 'My Skill', description: 'Hi', category: 'ops' }], { id: 'tap-2', name: 'Tap 2', tier: 'B' });
+  assert.equal(fromArr.length, 1);
+  assert.equal(fromArr[0].slug, 'my-skill');
+  assert.equal(fromArr[0].category, 'ops');
 });

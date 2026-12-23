@@ -1,10 +1,33 @@
 // lib/supervisor.mjs
 // Keeps the main-world responder installed and in sync with config.json.
 // Runs inside the dashboard sidecar (already auto-started by hooks). No app.asar changes.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readPort, findChatPage, CdpSession } from './cdp.mjs';
 import { sanitizeAutoConfirmTools } from './engine.mjs';
 import { tickCompactResume } from './compact-resume.mjs';
 import { RESPONDER_VERSION } from './responder.js';
+
+const __dir = dirname(fileURLToPath(import.meta.url));
+function discoverMainConsoleBase() {
+  const candidates = [
+    resolve(__dir, '../../../runtime.json'),
+    join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'config', 'plugins', 'hagemi-crew', 'runtime.json'),
+    join(process.env.USERPROFILE || process.env.HOME || '.', '.gemini', 'stitu-o-studio', 'runtime.json'),
+  ];
+  for (const fp of candidates) {
+    try {
+      if (!existsSync(fp)) continue;
+      const rt = JSON.parse(readFileSync(fp, 'utf8'));
+      const port = Number(rt && rt.port);
+      if (Number.isInteger(port) && port > 0 && port < 65536) {
+        return `http://127.0.0.1:${port}`;
+      }
+    } catch {}
+  }
+  return '';
+}
 
 let session = null;
 let lastCfgJson = '';
@@ -51,12 +74,20 @@ async function ensureConnected() {
   return session;
 }
 
-// Ensure the "↻" toolbar button is injected once per CDP session (re-injected on
-// reconnect). Model-name agnostic: located by the model picker's aria-label.
+// Ensure the "↻" toolbar button is injected and refreshed whenever main console port changes.
+// Model-name agnostic: located by the model picker's aria-label.
 async function maybeInstallToolbar(s) {
-  if (!s || s._toolbarReady) return;
+  if (!s) return;
+  const mainBase = discoverMainConsoleBase();
+  const urls = mainBase
+    ? [`${mainBase}/mini`, ...dashUrls]
+    : dashUrls.slice();
+  const mainUrl = mainBase ? `${mainBase}/` : 'http://127.0.0.1:18797/';
+  const sig = JSON.stringify({ urls, mainUrl });
+  if (s._toolbarSig === sig) return;
   try {
-    await s.installToolbar({ urls: dashUrls, title: 'AGY-Auto-Continue 控制台' });
+    await s.installToolbar({ urls, title: '哈基米快捷台', mainUrl });
+    s._toolbarSig = sig;
     s._toolbarReady = true;
   } catch (e) { /* keep silent; retried on next tick */ }
 }
@@ -194,6 +225,17 @@ export async function getSessions() {
     session = null;
     lastCfgJson = '';
     return { ok: false, error: lastError, sessions: [], total: 0 };
+  }
+}
+
+export async function insertTextToComposer(text) {
+  const s = await ensureConnected();
+  if (!s) return { ok: false, inserted: false, error: lastError || 'no active chat page' };
+  try {
+    const inserted = await s.insertText(text);
+    return { ok: true, inserted: Boolean(inserted) };
+  } catch (e) {
+    return { ok: false, inserted: false, error: String(e && e.message || e) };
   }
 }
 

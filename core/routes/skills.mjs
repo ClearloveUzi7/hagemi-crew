@@ -7,7 +7,15 @@ import {
   safeRelativeSkillPath,
   extractRawSkillPath,
   parseGoogleSkillsIndex,
+  parseAnthropicMarketplace,
+  parseCopilotSkillsPayload,
+  parseOpenAiCuratedSkills,
   parseAasSkillsIndex,
+  parseAshSkillsIndex,
+  parseAgenticSkillsSitemap,
+  parseClawHubSearchResults,
+  validateCustomSourceInput,
+  parseGenericSkillCatalog,
   matchCatalogSkills,
   buildCatalogSkillRawUrls,
 } from '../skills-sources.mjs';
@@ -142,7 +150,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
       const lines = chunk.map(it => `${it.id}: ${it.text}`).join('\n');
       const prompt = `You are a professional technical translator. Translate each line's FULL source-language description (English, Spanish, or other non-Chinese languages) after the first colon into natural, complete Simplified Chinese without truncating. Keep the exact "id: " prefix on each line unchanged. Output only the translated lines, one per line, nothing else.\n\n${lines}`;
       try {
-        const genRes = await router.callTool('so_worker_generate', { prompt, provider: activeProv, maxTokens: 3400, temperature: 0.2 });
+        const genRes = await router.callTool('so_worker_generate', { prompt, maxTokens: 3400, temperature: 0.2 });
         const rawTxt = genRes?.result?.content?.[0]?.text || '';
         let parsedTxt = rawTxt;
         try { const j = JSON.parse(rawTxt); parsedTxt = j.text || j.output || j.content || rawTxt; } catch {}
@@ -519,6 +527,54 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     } catch { return null; } finally { clearTimeout(tm); }
   }
 
+  const CUSTOM_SOURCES_FILE = join(DESC_CACHE_DIR, 'custom-skill-sources.json');
+  function loadCustomSources() {
+    try {
+      if (!existsSync(CUSTOM_SOURCES_FILE)) return [];
+      const arr = JSON.parse(readFileSync(CUSTOM_SOURCES_FILE, 'utf8'));
+      return Array.isArray(arr) ? arr.filter((x) => x && x.id && Array.isArray(x.urls) && x.urls.length) : [];
+    } catch { return []; }
+  }
+  function saveCustomSources(list) {
+    mkdirSync(DESC_CACHE_DIR, { recursive: true });
+    writeFileSync(CUSTOM_SOURCES_FILE, JSON.stringify(list, null, 2), 'utf8');
+  }
+  async function loadExternalCatalogTextOrJson(srcCfg, parseFn, legacyCacheFile = '') {
+    const cacheFile = join(DESC_CACHE_DIR, srcCfg.cacheFile);
+    for (const cf of [cacheFile, ...(legacyCacheFile ? [legacyCacheFile] : [])]) {
+      if (!existsSync(cf)) continue;
+      try {
+        const c = JSON.parse(readFileSync(cf, 'utf8'));
+        if (c && Array.isArray(c.items) && (Date.now() - (c.ts || 0)) < (srcCfg.ttlMs || 6 * 3600 * 1000)) return c.items;
+        if (c && Array.isArray(c.skills) && (Date.now() - (c.ts || 0)) < (srcCfg.ttlMs || 6 * 3600 * 1000)) return parseFn ? parseFn(c) : c.skills;
+      } catch {}
+    }
+    for (const cu of (srcCfg.urls || [])) {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 8000);
+        const cr = await fetch(cu, { headers: { 'Accept': '*/*', 'User-Agent': 'hagemi-crew/2.4' }, signal: ctrl.signal });
+        clearTimeout(tm);
+        if (!cr.ok) continue;
+        let payload;
+        if (srcCfg.format === 'text') {
+          payload = await cr.text();
+        } else if (srcCfg.format === 'auto') {
+          const txt = await cr.text();
+          try { payload = JSON.parse(txt); } catch { payload = txt; }
+        } else {
+          payload = await cr.json();
+        }
+        const parsed = parseFn ? parseFn(payload) : (Array.isArray(payload?.skills) ? payload.skills : []);
+        if (Array.isArray(parsed) && parsed.length) {
+          try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), items: parsed })); } catch {}
+          return parsed;
+        }
+      } catch {}
+    }
+    return [];
+  }
+
   return async function handleSkillsRoutes(ctx) {
     const { req, res, path, url, send, readBody } = ctx;
     if (path !== '/api/projects' && !path.startsWith('/api/skills/')) {
@@ -531,6 +587,65 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         { send(200, { ok: true, domains }); return true; }
       }
       // GET /api/skills/search — 三源聚合（Antigravity Catalog + skills.sh + SkillForge）去重检索 + 中英双语 + 分类 + 评级
+      // ===== 自定义订阅源（Homebrew Tap 风格）CRUD =====
+      if (path === '/api/skills/sources' && req.method === 'GET') {
+        const builtin = Object.values(EXTERNAL_CATALOG_SOURCES).map((s) => ({
+          id: s.id, label: s.label, repo: s.repo || '', tier: s.tier || 'B', group: s.group || 'curated',
+        }));
+        builtin.push(
+          { id: 'skills.sh', label: 'skills.sh Registry', repo: '', tier: 'A', group: 'registry' },
+          { id: 'clawhub', label: 'ClawHub (OpenClaw)', repo: '', tier: 'A', group: 'curated' },
+          { id: 'skillforge', label: 'SkillForge (skills.yangsir.net)', repo: '', tier: 'A', group: 'registry' },
+        );
+        send(200, { ok: true, builtin, custom: loadCustomSources() });
+        return true;
+      }
+      if (path === '/api/skills/sources' && req.method === 'POST') {
+        const body = await readBody(req);
+        const input = String(body?.input || body?.url || body?.repo || '').trim();
+        const check = validateCustomSourceInput(input);
+        if (!check.ok) { send(400, { ok: false, error: check.error }); return true; }
+        const id = `tap-${(check.repo || input).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}-${Date.now().toString(36).slice(-4)}`;
+        const name = String(body?.name || check.repo || new URL(check.urls[0]).hostname).trim().slice(0, 60);
+        const tier = ['S', 'A', 'B'].includes(String(body?.tier || '').toUpperCase()) ? String(body.tier).toUpperCase() : 'B';
+        const srcEntry = {
+          id,
+          name,
+          kind: check.kind,
+          repo: check.repo,
+          urls: check.urls,
+          tier,
+          cacheFile: `custom-src-${id}.json`,
+          ttlMs: 6 * 3600 * 1000,
+          addedAt: Date.now(),
+        };
+        const probed = await loadExternalCatalogTextOrJson(srcEntry, (p) => parseGenericSkillCatalog(p, { id, name, repo: check.repo, tier }));
+        if (!probed.length) {
+          send(502, { ok: false, error: `No valid skill index found at: ${input}` });
+          return true;
+        }
+        const list = loadCustomSources().filter((x) => !(check.repo && x.repo === check.repo) && x.urls?.[0] !== check.urls[0]);
+        list.push({ ...srcEntry, lastCount: probed.length });
+        saveCustomSources(list);
+        send(200, { ok: true, source: { ...srcEntry, lastCount: probed.length }, count: probed.length });
+        return true;
+      }
+      if ((path === '/api/skills/sources/delete' && req.method === 'POST') || (path === '/api/skills/sources' && req.method === 'DELETE')) {
+        const sp = new URL('http://localhost' + url).searchParams;
+        const body = req.method === 'POST' ? await readBody(req) : {};
+        const delId = String(body?.id || sp.get('id') || '').trim();
+        if (!delId) { send(400, { ok: false, error: 'id required' }); return true; }
+        const list = loadCustomSources();
+        const target = list.find((x) => x.id === delId);
+        const next = list.filter((x) => x.id !== delId);
+        saveCustomSources(next);
+        if (target?.cacheFile) {
+          try { rmSync(join(DESC_CACHE_DIR, target.cacheFile), { force: true }); } catch {}
+        }
+        send(200, { ok: true, removed: Boolean(target), count: next.length });
+        return true;
+      }
+
       if (path === '/api/skills/search') {
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const sp = new URL('http://localhost' + url).searchParams;
@@ -554,7 +669,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             const prompt = `Translate and expand this user query into 2-4 concise English search keywords for searching an AI Agent Skills registry (like skills.sh / GitHub skills). Output ONLY space-separated English keywords, no explanation.\nQuery: ${effectiveQ}`;
             const genRes = await router.callTool('so_worker_generate', {
               prompt,
-              provider,
+              ...(provider ? { provider } : {}),
               ...(model ? { model } : {}),
               maxTokens: 48,
               temperature: 0.1,
@@ -608,33 +723,14 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           return 'B';
         };
 
-        // 五源分桶收集，稍后按固定优先级合并去重：antigravity > google > awesome > skills.sh > SkillForge
-        const resultSets = { antigravity: [], google: [], awesome: [], skillsSh: [], skillforge: [] };
-        let lastErr = null;
-        const loadExternalCatalog = async (srcCfg, parseFn, legacyCacheFile = '') => {
-          const cacheFile = join(DESC_CACHE_DIR, srcCfg.cacheFile);
-          for (const cf of [cacheFile, ...(legacyCacheFile ? [legacyCacheFile] : [])]) {
-            if (!existsSync(cf)) continue;
-            try {
-              const c = JSON.parse(readFileSync(cf, 'utf8'));
-              if (c && Array.isArray(c.items) && (Date.now() - (c.ts || 0)) < srcCfg.ttlMs) return c.items;
-              if (c && Array.isArray(c.skills) && (Date.now() - (c.ts || 0)) < srcCfg.ttlMs) return parseFn ? parseFn(c) : c.skills;
-            } catch {}
-          }
-          for (const cu of srcCfg.urls) {
-            try {
-              const cr = await fetch(cu, { headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/2.4' } });
-              if (!cr.ok) continue;
-              const cj = await cr.json();
-              const parsed = parseFn ? parseFn(cj) : (Array.isArray(cj?.skills) ? cj.skills : []);
-              if (Array.isArray(parsed) && parsed.length) {
-                try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(cacheFile, JSON.stringify({ ts: Date.now(), items: parsed })); } catch {}
-                return parsed;
-              }
-            } catch {}
-          }
-          return [];
+        // 11 内置源 + 自定义订阅源分桶收集
+        const resultSets = {
+          anthropic: [], google: [], copilot: [], openai: [],
+          antigravity: [], ash: [], awesome: [], agenticskills: [],
+          skillsSh: [], clawhub: [], skillforge: [], custom: [],
         };
+        let lastErr = null;
+        const loadExternalCatalog = loadExternalCatalogTextOrJson;
         const agParse = (cj) => {
           const arr = Array.isArray(cj?.skills) ? cj.skills : (Array.isArray(cj) ? cj : []);
           const out = [];
@@ -764,16 +860,81 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           }
         })();
 
-        await Promise.allSettled([agSkillsPromise, googleSkillsPromise, awesomeSkillsPromise, skillsShPromise, skillforgePromise]);
+        const anthropicSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.anthropic, parseAnthropicMarketplace);
+            resultSets.anthropic.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const copilotSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.copilot, parseCopilotSkillsPayload);
+            resultSets.copilot.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const openaiSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.openai, parseOpenAiCuratedSkills);
+            resultSets.openai.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const ashSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.ash, parseAshSkillsIndex);
+            resultSets.ash.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const agenticSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.agenticskills, parseAgenticSkillsSitemap);
+            resultSets.agenticskills.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 40 }));
+          } catch {}
+        })() : Promise.resolve();
+        const clawHubPromise = (eco === 'skills') ? (async () => {
+          try {
+            const cq = isDefaultHot ? 'agent' : effectiveQ;
+            const ctrl = new AbortController();
+            const tm = setTimeout(() => ctrl.abort(), 7000);
+            const cr = await fetch(`https://clawhub.ai/api/v1/search?q=${encodeURIComponent(cq)}&limit=40`, {
+              headers: { 'Accept': 'application/json', 'User-Agent': 'hagemi-crew/2.4' },
+              signal: ctrl.signal,
+            });
+            clearTimeout(tm);
+            if (cr.ok) {
+              const cj = await cr.json();
+              resultSets.clawhub.push(...parseClawHubSearchResults(cj));
+            }
+          } catch {}
+        })() : Promise.resolve();
+        const customTaps = (eco === 'skills') ? loadCustomSources() : [];
+        const customTapsPromise = customTaps.length ? Promise.allSettled(customTaps.map(async (tap) => {
+          try {
+            const items = await loadExternalCatalog(tap, (p) => parseGenericSkillCatalog(p, tap));
+            resultSets.custom.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 40 }));
+          } catch {}
+        })) : Promise.resolve();
 
-        // 按固定优先级确定性地五源合并去重：antigravity > google > awesome > skills.sh > SkillForge，并补齐缺失元数据
+        await Promise.allSettled([
+          anthropicSkillsPromise, googleSkillsPromise, copilotSkillsPromise, openaiSkillsPromise,
+          agSkillsPromise, ashSkillsPromise, awesomeSkillsPromise, agenticSkillsPromise,
+          skillsShPromise, clawHubPromise, skillforgePromise, customTapsPromise,
+        ]);
+
+        // 确定性合并优先级：官方四大家 > 社区精编 > 聚合与生态 > 自定义订阅源
         const merged = new Map();
         const mergeOrder = [
-          ['antigravity', resultSets.antigravity],
+          ['anthropic', resultSets.anthropic],
           ['google', resultSets.google],
+          ['copilot', resultSets.copilot],
+          ['openai', resultSets.openai],
+          ['antigravity', resultSets.antigravity],
+          ['ash', resultSets.ash],
           ['awesome', resultSets.awesome],
+          ['agenticskills', resultSets.agenticskills],
           ['skills.sh', resultSets.skillsSh],
+          ['clawhub', resultSets.clawhub],
           ['skillforge', resultSets.skillforge],
+          ['custom', resultSets.custom],
         ];
         for (const [srcKey, arr] of mergeOrder) {
           for (const rec of arr) {
@@ -782,9 +943,10 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             const existing = merged.get(key);
             if (!existing) {
               const item = { ...rec, slug: rec.slug || key, sources: [srcKey] };
-              if (srcKey === 'antigravity' || srcKey === 'google') item.tier = 'A';
+              if (srcKey === 'anthropic' || srcKey === 'google' || srcKey === 'copilot' || srcKey === 'openai' || srcKey === 'antigravity') item.tier = 'A';
               else if (srcKey === 'skills.sh') item.tier = computeTier(item.source, item.installs);
-              else if (srcKey === 'awesome') item.tier = 'B';
+              else if (srcKey === 'clawhub') item.tier = item.tier === 'A' ? 'A' : computeTier(item.author || item.source, item.installs, item.stars ? 4.8 : 0, item.stars || 0);
+              else if (srcKey === 'awesome' || srcKey === 'ash' || srcKey === 'agenticskills' || srcKey === 'custom') item.tier = item.tier || 'B';
               else item.tier = computeTier(item.author || item.source, item.installs, item.rating, item.ratingCount);
               merged.set(key, item);
             } else {
@@ -855,11 +1017,18 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             skills,
             count: skills.length,
             sourceCounts: {
-              antigravity: new Set(resultSets.antigravity.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              anthropic: new Set(resultSets.anthropic.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               google: new Set(resultSets.google.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              copilot: new Set(resultSets.copilot.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              openai: new Set(resultSets.openai.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              antigravity: new Set(resultSets.antigravity.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              ash: new Set(resultSets.ash.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               awesome: new Set(resultSets.awesome.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              agenticskills: new Set(resultSets.agenticskills.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               skillsSh: new Set(resultSets.skillsSh.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              clawhub: new Set(resultSets.clawhub.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               skillforge: new Set(resultSets.skillforge.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              custom: new Set(resultSets.custom.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
             },
             registry: 'multi-source',
           }); return true; }
@@ -1363,7 +1532,21 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           } catch {}
           return out;
         };
-        const globalSkills = scanDir(join(homeDir, '.gemini', 'antigravity', 'skills'), 'global');
+        const globalDirs = [
+          join(homeDir, '.gemini', 'antigravity', 'skills'),
+          join(homeDir, '.gemini', 'config', 'skills'),
+          join(homeDir, '.agents', 'skills'),
+          join(homeDir, '.gemini', 'antigravity', 'builtin', 'skills'),
+        ];
+        const seenGlobal = new Set();
+        const globalSkills = [];
+        for (const d of globalDirs) {
+          for (const item of scanDir(d, 'global')) {
+            if (!item || !item.slug || seenGlobal.has(item.slug)) continue;
+            seenGlobal.add(item.slug);
+            globalSkills.push(item);
+          }
+        }
         const projectSkills = scanDir(join(targetCwd, '.agy', 'skills'), 'project');
         { send(200, { ok: true, cwd: targetCwd.replace(/\\/g, '/'), global: globalSkills, project: projectSkills }); return true; }
       }

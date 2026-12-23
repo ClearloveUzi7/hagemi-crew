@@ -139,7 +139,9 @@ window._AGENCY_EVAL_INDEX = window._AGENCY_EVAL_INDEX || null;
 function renderExpertCards() {
   const box = $('#expert-results');
   const slice = ALL_EXPERTS_CACHE.slice(0, DISPLAYED_EXPERT_LIMIT);
-  $('#expert-count-badge').textContent = `已加载 ${slice.length} / ${ALL_EXPERTS_CACHE.length} 位`;
+  $('#expert-count-badge').textContent = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en')
+    ? `Loaded ${slice.length} / ${ALL_EXPERTS_CACHE.length}`
+    : `已加载 ${slice.length} / ${ALL_EXPERTS_CACHE.length} 位`;
   const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
   box.innerHTML = slice.map((e, idx) => {
     const slug = e.slug || e.id || e.name || '';
@@ -218,10 +220,8 @@ function renderExpertCards() {
     }
   }));
 
-  $$('[data-exp-clip]').forEach(btn => btn.addEventListener('click', async () => {
-    const slug = btn.dataset.expClip;
-    const nm = btn.dataset.expNm;
-    btn.disabled = true;
+  async function summonExpertShort(slug, nm) {
+    const shortWake = `请以哈基米「${nm}」（${slug}）的身份与规范协助处理当前任务。`;
     try {
       const r = await API.callTool('so_agency_summon_expert', { expert: slug });
       const txt = extractText(r.result);
@@ -230,14 +230,28 @@ function renderExpertCards() {
         const parsed = JSON.parse(txt);
         promptBody = parsed.prompt || parsed.text || txt;
       } catch {}
-      const clipText = `请以哈基米【${nm}】(${slug}) 的身份与规范为我执行当前任务：\n\n${promptBody}`;
-      await copyWithToast(clipText, `已复制哈基米【${nm}】召唤指令到剪贴板，直接 Ctrl+V 粘贴到对话框即可！`);
-    } catch (e) {
-      const fallback = `召唤哈基米 @${slug}（${nm}）：请按照该领域哈基米的最佳实践协助我处理当前任务。`;
-      await copyWithToast(fallback, `已复制快捷召唤语到剪贴板：@${slug}`);
-    } finally {
-      btn.disabled = false;
+      if (promptBody) {
+        await API.addRule({
+          id: `expert-mount-${slug}`,
+          scope: ['*'],
+          content: promptBody,
+          storage: 'project',
+        }).catch(() => {});
+        if (typeof loadRules === 'function') loadRules();
+      }
+    } catch {}
+    const inserted = typeof tryInsertToComposer === 'function' ? await tryInsertToComposer(shortWake) : false;
+    if (inserted) {
+      toast(`已挂载【${nm}】完整规范（含主权红线），并将简短唤醒词插入聊天框！`);
+    } else {
+      await copyWithToast(shortWake, `已挂载【${nm}】完整规范（含主权红线），已复制简短唤醒词到剪贴板！`);
     }
+  }
+
+  $$('[data-exp-clip]').forEach(btn => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { await summonExpertShort(btn.dataset.expClip, btn.dataset.expNm); }
+    finally { btn.disabled = false; }
   }));
 
   $$('[data-exp-mount]').forEach(btn => btn.addEventListener('click', async () => {
@@ -463,15 +477,27 @@ $('#btn-drawer-use-cockpit').addEventListener('click', () => {
 });
 $('#btn-drawer-summon-clip').addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
+  const slug = DRAWER_EXPERT.slug;
+  const nm = DRAWER_EXPERT.name;
+  const shortWake = `请以哈基米「${nm}」（${slug}）的身份与规范协助处理当前任务。`;
   try {
-    const r = await API.callTool('so_agency_summon_expert', { expert: DRAWER_EXPERT.slug });
+    const r = await API.callTool('so_agency_summon_expert', { expert: slug });
     const txt = extractText(r.result);
     let promptBody = txt;
     try { const parsed = JSON.parse(txt); promptBody = parsed.prompt || parsed.text || txt; } catch {}
-    await copyWithToast(`请以哈基米【${DRAWER_EXPERT.name}】(${DRAWER_EXPERT.slug}) 的身份与规范执行任务：\n\n${promptBody}`, `已复制【${DRAWER_EXPERT.name}】完整召唤提示词到剪贴板，去对话框 Ctrl+V 粘贴即可！`);
-  } catch (e) {
-    await copyWithToast(`召唤哈基米 @${DRAWER_EXPERT.slug}（${DRAWER_EXPERT.name}）：请按照该领域哈基米的最佳实践协助处理当前任务。`, `召唤接口暂不可用，已复制快捷召唤语：@${DRAWER_EXPERT.slug}`);
-  }
+    if (promptBody) {
+      await API.addRule({
+        id: `expert-mount-${slug}`,
+        scope: ['*'],
+        content: promptBody,
+        storage: 'project',
+      }).catch(() => {});
+      if (typeof loadRules === 'function') loadRules();
+    }
+  } catch {}
+  const inserted = typeof tryInsertToComposer === 'function' ? await tryInsertToComposer(shortWake) : false;
+  if (inserted) toast(`已挂载【${nm}】完整规范（含主权红线），并将简短唤醒词插入聊天框！`);
+  else await copyWithToast(shortWake, `已挂载【${nm}】完整规范（含主权红线），已复制简短唤醒词到剪贴板！`);
 });
 $('#btn-drawer-mount-session').addEventListener('click', async () => {
   if (!DRAWER_EXPERT) return;
@@ -646,6 +672,11 @@ function renderTeamCards() {
   }));
   $$('[data-team-clip]').forEach(b => b.addEventListener('click', async () => {
     const cmd = `[哈基米大队召唤] ${b.dataset.teamNm}（${b.dataset.teamClip}）：`;
+    const inserted = typeof tryInsertToComposer === 'function' ? await tryInsertToComposer(cmd) : false;
+    if (inserted) {
+      toast(`已直接插入聊天框：${cmd}`);
+      return;
+    }
     await copyToClipboard(cmd);
     toast(`已复制团队召唤指令到剪贴板：${cmd}`);
   }));

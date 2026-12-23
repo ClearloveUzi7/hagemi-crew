@@ -593,6 +593,15 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             const orbitSync = await syncProviderToOrbit(p.id);
             { send(200, { ok: true, provider: orchStore.getSanitizedProvider(p), orbitSync }); return true; }
           }
+          if (sub === '/provider/priority' && req.method === 'POST') {
+            const pid = String(body.id || body.providerId || '').trim();
+            const priority = Number(body.priority);
+            if (!pid || ![1, 2, 3].includes(priority)) {
+              { send(400, { ok: false, error: 'provider id and priority (1|2|3) required' }); return true; }
+            }
+            const p = orchStore.setProviderPriority(pid, priority);
+            { send(200, { ok: true, provider: p }); return true; }
+          }
           if (sub === '/provider/sync-orbit' && req.method === 'POST') {
             const pid = String(body.id || body.providerId || '').trim();
             if (!pid) { send(400, { ok: false, error: 'provider id required' }); return true; }

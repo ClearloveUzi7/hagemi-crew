@@ -888,6 +888,7 @@ export class OrchestratorStore {
       pricing: normalizePricing(input.pricing, existing?.pricing),
       stabilityTier: normalizeStabilityTier(input.stabilityTier, existing?.stabilityTier || "standard"),
       complianceTag: normalizeComplianceTag(input.complianceTag, existing?.complianceTag || "balanced"),
+      priority: [1, 2, 3].includes(Number(input.priority)) ? Number(input.priority) : ([1, 2, 3].includes(Number(existing?.priority)) ? Number(existing.priority) : 2),
       lastTest: existing?.lastTest || null
     };
     // 可选的推理模型显式标记（续聊时是否保留 reasoning_content），编辑渠道时不丢失
@@ -903,6 +904,17 @@ export class OrchestratorStore {
     }
     this.saveRawConfig(cfg);
     return this.getSanitizedProvider(record);
+  }
+
+  setProviderPriority(providerId, priority) {
+    const num = Number(priority);
+    if (![1, 2, 3].includes(num)) throw new Error("优先级必须为 1、2 或 3");
+    const cfg = this.readRawConfig();
+    const p = cfg.providers.find((item) => item.id === providerId);
+    if (!p) throw new Error(`渠道不存在: ${providerId}`);
+    p.priority = num;
+    this.saveRawConfig(cfg);
+    return this.getSanitizedProvider(p);
   }
 
   deleteProvider(providerId) {

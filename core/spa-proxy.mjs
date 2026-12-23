@@ -119,6 +119,57 @@ export function createSpaProxy(options = {}) {
     console.error(`${LOG_TAG} spa ${event} ${detail || ''} traceId=${traceId}`);
   }
 
+  // 读取轻量非敏感状态摘要（tier + acEnabled），供 /api/mini/ping 跨源点亮宿主 6px 状态点
+  function readMiniStatusSummary() {
+    let tier = 'smart';
+    let acEnabled = true;
+    const legacyMap = { off: 'off', smart: 'smart', collab: 'collab', supreme: 'supreme' };
+    const orchCandidates = [
+      process.env.EXT_ORCH_CONFIG || '',
+      join(homedir(), '.gemini', 'external-orchestrator', 'config.json'),
+      join(resolve(spaDir), 'vendor', 'external-orchestrator', 'config.json'),
+    ].filter(Boolean);
+    for (const fp of orchCandidates) {
+      try {
+        if (!existsSync(fp)) continue;
+        const cfg = JSON.parse(readFileSync(fp, 'utf8'));
+        const rawMode = cfg?.worker?.reinforceMode;
+        tier = legacyMap[rawMode] || (cfg?.worker?.perTurnReinforce === false ? 'off' : 'smart');
+        break;
+      } catch {}
+    }
+    const acCandidates = [
+      join(resolve(spaDir), 'vendor', 'auto-continue', 'config.json'),
+      join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'auto-continue', 'config.json'),
+    ];
+    for (const fp of acCandidates) {
+      try {
+        if (!existsSync(fp)) continue;
+        const cfg = JSON.parse(readFileSync(fp, 'utf8'));
+        if (typeof cfg?.enabled === 'boolean') acEnabled = cfg.enabled;
+        break;
+      } catch {}
+    }
+    return { tier, acEnabled, lang: readUiLang() };
+  }
+
+  const UI_LANG_FILE = join(process.env.STITUO_DATA_DIR || join(homedir(), '.gemini', 'stitu-o-studio'), 'ui-lang.json');
+  function readUiLang() {
+    try {
+      if (!existsSync(UI_LANG_FILE)) return 'zh';
+      const d = JSON.parse(readFileSync(UI_LANG_FILE, 'utf8'));
+      return d && d.lang === 'en' ? 'en' : 'zh';
+    } catch { return 'zh'; }
+  }
+  function writeUiLang(lang) {
+    const val = lang === 'en' ? 'en' : 'zh';
+    try {
+      mkdirSync(dirname(UI_LANG_FILE), { recursive: true });
+      writeFileSync(UI_LANG_FILE, JSON.stringify({ lang: val, updatedAt: Date.now() }), 'utf8');
+    } catch {}
+    return val;
+  }
+
   // 实例 key 派生（工作区 + 实例 + PID）
   function generateKeys() {
     const wsKey = createHash('sha256').update(workspaceId).digest('hex').slice(0, 12);
@@ -229,6 +280,38 @@ async function handleApi(req, res, url) {
         }
 
         const url = req.url;
+        const cleanUrl = url.split('?')[0];
+        // 迷你工作台跨源探活：必须位于 Origin 校验之前，供 Antigravity 宿主 toolbar.mjs 探活并同步 6px 状态点
+        if (cleanUrl === '/api/mini/ping') {
+          if (req.method === 'OPTIONS') {
+            res.writeHead(204, {
+              'Access-Control-Allow-Origin': '*',
+              'Access-Control-Allow-Methods': 'GET, OPTIONS',
+              'Access-Control-Allow-Headers': 'Content-Type',
+              'Cache-Control': 'no-store',
+            });
+            res.end();
+            return;
+          }
+          const summary = readMiniStatusSummary();
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(JSON.stringify({ ok: true, mode: 'mini', port: actualPort, ...summary }));
+          return;
+        }
+        // 语言同步真源（GET 允许跨源供宿主小窗读取；POST 走下方同源校验）
+        if (cleanUrl === '/api/ui-lang' && req.method === 'GET') {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(JSON.stringify({ ok: true, lang: readUiLang() }));
+          return;
+        }
         if (url.startsWith('/api/')) {
           // 防 DNS rebinding 与跨站 CSRF：校验 Host 为回环地址，带 Origin 时必须同源
           const hostHdr = String(req.headers.host || '').trim().toLowerCase();
@@ -247,11 +330,29 @@ async function handleApi(req, res, url) {
               return;
             }
           }
+          if (cleanUrl === '/api/ui-lang' && req.method === 'POST') {
+            const chunks = [];
+            for await (const c of req) chunks.push(c);
+            let body = {};
+            try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch {}
+            const lang = writeUiLang(body.lang);
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ ok: true, lang }));
+            return;
+          }
           await handleApi(req, res, url);
           return;
         }
 
-        const cleanUrl = url.split('?')[0];
+        // 迷你工作台静态入口：/mini -> mini_workbench.html
+        if (cleanUrl === '/mini' || cleanUrl === '/mini/') {
+          const miniPath = resolve(spaDir, 'mini_workbench.html');
+          if (existsSync(miniPath) && statSync(miniPath).isFile()) {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(readFileSync(miniPath));
+            return;
+          }
+        }
         if (cleanUrl === '/prompt-optimizer') {
           res.writeHead(302, { Location: '/prompt-optimizer/' });
           res.end();

@@ -71,6 +71,7 @@ const steps = [
       "core/host-quota.test.mjs",
       "core/model-compare.test.mjs",
 "core/skills-sources.test.mjs",
+"core/mini-workbench.test.mjs",
 "core/worker-memory-recall.test.mjs",
 "core/context-xray.test.mjs",
 "core/skill-audit.test.mjs",

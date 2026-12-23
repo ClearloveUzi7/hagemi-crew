@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { PLUGIN_ROOT, DEFAULT_CONFIG, loadConfig, dataDir, loadState, saveState, sessionMode, setSessionMode, log, sanitizeAutoConfirmTools } from "../../lib/engine.mjs";
-import { startSupervisor, getProjects, getSessions, supervisorState, syncOnce } from "../../lib/supervisor.mjs";
+import { startSupervisor, getProjects, getSessions, supervisorState, syncOnce, insertTextToComposer } from "../../lib/supervisor.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ID = "auto-continue";
@@ -405,6 +405,12 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/stats/reset") {
         const state = loadState(dir); state.stats = {}; saveState(dir, state);
         return sendJson(res, 200, { ok: true, state: await statePayload() });
+      }
+      if (p === "/api/composer/insert") {
+        const text = typeof body.text === "string" ? body.text : "";
+        if (!text.trim() || text.length > 20000) return sendJson(res, 400, { ok: false, error: "text required (1..20000 chars)" });
+        const r = await insertTextToComposer(text);
+        return sendJson(res, r.ok ? 200 : 502, r);
       }
       if (p === "/api/toggle") {
         const cfg = loadConfig(); saveConfig({ enabled: !cfg.enabled });

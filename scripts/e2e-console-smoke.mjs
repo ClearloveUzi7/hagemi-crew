@@ -586,6 +586,12 @@ async function run() {
       if (p === "/api/system/context-hud") {
         return json(route, 200, { ok: true, available: false, conversationId: null, usedTokens: 0, maxTokens: 512000, percent: 0, level: "safe", cachedRate: 0, updatedAt: null });
       }
+      if (p === "/api/ui-lang") {
+        return json(route, 200, { ok: true, lang: method === "POST" ? (body?.lang || "zh") : "zh" });
+      }
+      if (p === "/api/composer/insert" && method === "POST") {
+        return json(route, 200, { ok: true, inserted: false });
+      }
       if (p === "/api/system/update/check") return json(route, 200, { ok: false, hasRepo: false, currentVersion: "e2e-smoke", error: "e2e mock" });
       if (p === "/api/system/update/apply") return json(route, 200, { ok: false, error: "e2e mock" });
 

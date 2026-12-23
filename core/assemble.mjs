@@ -228,6 +228,7 @@ export async function assemble(options = {}) {
       'mcp-server.mjs',
       'spa-sidecar.mjs',
       'stitu_console.html',
+      'mini_workbench.html',
       'hooks.json',
       'sidecar.json',
       'integration-surface.json',

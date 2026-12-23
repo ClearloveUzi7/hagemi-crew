@@ -281,6 +281,22 @@ function dispatchAction(type, payload = {}) {
   persistStituStore();
 }
 
+// 通过后端 18797 CDP 通道远程将文本直接插入 Antigravity 聊天输入框；失败返回 false（调用方无感降级剪贴板）
+async function tryInsertToComposer(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return false;
+  try {
+    const r = await fetch('/api/composer/insert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: value }),
+    });
+    if (!r.ok) return false;
+    const d = await r.json().catch(() => null);
+    return Boolean(d && d.ok && d.inserted);
+  } catch { return false; }
+}
+
 // 同步发起剪贴板写入（必须在点击手势同步栈内调用，不能先 await 网络请求）；返回 Promise<boolean>
 function copyToClipboard(text) {
   const value = String(text ?? '');

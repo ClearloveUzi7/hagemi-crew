@@ -90,7 +90,7 @@ ${rawPrompt}`;
         try {
           const genRes = await router.callTool('so_worker_generate', {
             prompt: userPrompt,
-            provider,
+            ...(provider ? { provider } : {}),
             ...(targetModel ? { model: targetModel } : {}),
             maxTokens: 1800,
             temperature: 0.25,

@@ -831,3 +831,26 @@ test("Phase 4：SSE member_delta 流式发射与 roomBudgetTokens 单房累计�
   );
   assert.ok(events.some((e) => e.type === "budget_exceeded"), "超预算应发出 budget_exceeded 事件");
 });
+
+test("盲答揭牌：原地更新 visibility 不删/不重排混合消息，并持久化 state.blindRevealed=true", async () => {
+  let n = 0;
+  const callLlm = async ({ member }) => {
+    n++;
+    if (member.memberId === "m_err") throw new Error("mock timeout");
+    return { content: `${member.displayName}的独立判断`, usage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 } };
+  };
+  const { engine, store } = makeEngine(warRoom({
+    rules: { ...warRoom().rules, blindRound1: true, autoCrossDiscuss: false, speakersPerRound: 0 },
+    members: [
+      { id: "m_1", memberId: "m_1", displayName: "甲", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { id: "m_err", memberId: "m_err", displayName: "乙", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+      { id: "m_3", memberId: "m_3", displayName: "丙", role: "member", modelBinding: { providerId: "p1", model: "m1" } },
+    ]
+  }), callLlm);
+
+  await engine.runUserTurn("room-1", { content: "请各自盲评该方案" });
+  const msgs = store.listMessages("room-1").filter((m) => m.role === "assistant");
+  assert.equal(msgs.length, 3, "错峰 error 消息不应被 truncateMessagesFrom 误删");
+  assert.ok(msgs.every((m) => m.visibility === "public"), "全部消息揭牌后都应为 public");
+  assert.equal(store.getRoom("room-1").state?.blindRevealed, true, "揭牌后应写入 state.blindRevealed=true");
+});

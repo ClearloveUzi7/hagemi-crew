@@ -385,13 +385,15 @@ async function refreshModelsHub() {
       if ($('#orch-stat-archived')) $('#orch-stat-archived').textContent = `${(ost.archivedRuns || []).length}`;
       const pGrid = $('#orch-providers-manage-grid');
       if (pGrid) {
-        pGrid.innerHTML = provs.map(p => {
+        pGrid.innerHTML = provs.slice().sort((a, b) => (Number(a.priority) || 2) - (Number(b.priority) || 2)).map(p => {
           const on = p.enabled !== false;
           const lt = p.lastTest;
+          const prio = [1, 2, 3].includes(Number(p.priority)) ? Number(p.priority) : 2;
+          const prioBtns = [1, 2, 3].map(n => `<button class="btn ${n === prio ? 'primary' : 'ghost'}" style="padding:1px 6px;font-size:10.5px;min-width:22px" data-orch-prio="${esc(p.id)}" data-orch-prio-val="${n}" title="${(typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? `Set priority P${n}` : `设为 ${n} 级优先（1级最优先）`}">P${n}</button>`).join('');
           return `<div style="padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--input-bg)">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <b style="font-size:13px">${esc(p.name || p.id)}</b>
-              <span class="tag ${on ? 'ok' : 'err'}">${on ? '启用' : '停用'}</span>
+              <div style="display:flex;align-items:center;gap:4px">${prioBtns}<span class="tag ${on ? 'ok' : 'err'}">${on ? '启用' : '停用'}</span></div>
             </div>
             <div class="agent-slug" style="margin:3px 0">${esc(p.id)} · ${esc((p.models || []).length)} 个模型</div>
             <div class="dim" style="font-size:11px;margin-bottom:8px;word-break:break-all">${esc(p.baseUrl || '')}${lt ? ` · ${lt.ok ? '✓ ' + lt.latencyMs + 'ms' : '✕ 异常'}` : ''}</div>
@@ -411,6 +413,23 @@ async function refreshModelsHub() {
           const p = provs.find(x => x.id === b.dataset.orchEdit);
           if (!p) return;
           if (typeof window.openOrchProviderModal === 'function') window.openOrchProviderModal(p);
+        }));
+        $$('[data-orch-prio]').forEach(b => b.addEventListener('click', async () => {
+          const pid = b.dataset.orchPrio;
+          const priority = Number(b.dataset.orchPrioVal);
+          try {
+            const r = await fetch('/api/orch/provider/priority', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: pid, priority }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || data.ok === false) throw new Error(data.error || `HTTP ${r.status}`);
+            toast((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? `Priority set to P${priority}` : `已将 [${pid}] 设为 ${priority} 级优先`);
+            refreshModelsHub();
+          } catch (e) {
+            toast(((typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en') ? 'Priority update failed: ' : '设置优先级失败：') + (e && e.message ? e.message : ''), 'err');
+          }
         }));
         $$('[data-orch-toggle]').forEach(b => b.addEventListener('click', async () => {
           await API.orchProviderToggle(b.dataset.orchToggle, b.dataset.orchOn !== '1');

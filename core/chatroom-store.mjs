@@ -899,6 +899,24 @@ export class ChatroomStore {
     return record;
   }
 
+  /** 原地揭牌指定 turn 的盲答消息为 public，避免截断或重排后续消息 */
+  revealBlindMessages(roomId, turnSeq) {
+    const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);
+    let count = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const m = arr[i];
+      if (m?.visibility === "blind" && m?.turn === turnSeq) {
+        arr[i] = { ...m, visibility: "public" };
+        count++;
+      }
+    }
+    if (count > 0) {
+      this._messages.set(roomId, arr);
+      this._rewriteMessagesFile(roomId, arr);
+    }
+    return count;
+  }
+
   /** 从 msgId（含）开始截断消息流，返回剩余消息列表 */
   truncateMessagesFrom(roomId, msgId) {
     const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);

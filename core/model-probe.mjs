@@ -361,13 +361,18 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
     }
     const profileReady = profileList.filter(c => rankOf(c) < 2);
     const profileQuarantined = profileList.filter(c => rankOf(c) === 2);
-    // 轻量动态路由分：在同一健康分层内按 真实成功率(贝叶斯平滑) + 单价(USD 统一) + 延迟 排序
+    // 轻量动态路由分 + 渠道优先级（1 最优先，2 默认，3 兜底）：
+    // 兜底池顺序：非隔离(quarantined 垫底) -> priority (1→2→3) -> 健康分层(healthy→degraded) -> 动态分
     const runStats = new Map();
     const provPricing = new Map();
+    const provPriority = new Map();
     try {
       const pubCfg = typeof orchStore.getPublicConfig === 'function' ? orchStore.getPublicConfig() : {};
       for (const p of (pubCfg?.providers || [])) {
-        if (p?.id && p?.pricing) provPricing.set(p.id, computePricingUsdPer1M(p.pricing));
+        if (!p?.id) continue;
+        if (p.pricing) provPricing.set(p.id, computePricingUsdPer1M(p.pricing));
+        const prio = Number(p.priority);
+        provPriority.set(p.id, [1, 2, 3].includes(prio) ? prio : 2);
       }
       const recent = typeof orchStore.listRuns === 'function' ? (orchStore.listRuns(120, { includeArchived: false }) || []) : [];
       for (const r of recent) {
@@ -380,6 +385,7 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
         runStats.set(rk, s);
       }
     } catch {}
+    const priorityOf = (c) => provPriority.get(c.providerId) ?? 2;
     const scoreOf = (c) => {
       const s = runStats.get(cacheKey(c.providerId, c.model || ''));
       const st = statusMap.get(c.providerId);
@@ -393,15 +399,24 @@ export async function selectReachableCandidate(orchStore, router, { profile, pro
         profile,
       });
     };
-    const tail = tailList.slice().sort((a, b) => (rankOf(a) - rankOf(b)) || (scoreOf(b) - scoreOf(a)));
+    const isQuar = (c) => (rankOf(c) === 2 ? 1 : 0);
+    const tail = tailList.slice().sort((a, b) =>
+      (isQuar(a) - isQuar(b))
+      || (priorityOf(a) - priorityOf(b))
+      || (rankOf(a) - rankOf(b))
+      || (scoreOf(b) - scoreOf(a))
+    );
     if (tail.length > 1) {
       const firstHealthy = tail.findIndex(c => rankOf(c) === 0);
-      const firstDegraded = tail.findIndex(c => rankOf(c) === 1);
+      const topPrio = firstHealthy !== -1 ? priorityOf(tail[firstHealthy]) : null;
+      const firstDegraded = topPrio !== null
+        ? tail.findIndex(c => rankOf(c) === 1 && priorityOf(c) === topPrio)
+        : -1;
       if (firstHealthy !== -1 && firstDegraded !== -1) {
         const randFn = typeof healthRand === 'function' ? healthRand : Math.random;
         if (randFn() < 0.25) {
           const [probe] = tail.splice(firstDegraded, 1);
-          const insertAt = tail.findIndex(c => rankOf(c) === 0);
+          const insertAt = tail.findIndex(c => rankOf(c) === 0 && priorityOf(c) === topPrio);
           tail.splice(insertAt === -1 ? 0 : insertAt, 0, probe);
         }
       }

@@ -4,8 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>哈基米工程队 · HaGemi Crew</title>
-  <link rel="stylesheet" href="/assets/console.css?v=2.4.10">
-<link rel="stylesheet" href="/assets/chatroom.css?v=2.4.10" />
+  <link rel="stylesheet" href="/assets/console.css?v=2.5.0">
+<link rel="stylesheet" href="/assets/chatroom.css?v=2.5.0" />
 <link rel="stylesheet" href="/assets/visuals.css" />
 </head>
 <body>
@@ -920,9 +920,9 @@
     <div class="container">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
         <div>
-          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Agent Skills 生态市场 <span class="tag ice">五源聚合</span></div>
-          <div class="muted">聚合 Antigravity Catalog / Google 官方 / Awesome Skills / skills.sh / SkillForge 五源并去重（6 小时自动刷新），支持领域分类、质量评级与多语言自动译中，一键注入当前会话、写入项目或安装到全局</div>
-          <div id="skills-source-summary" class="dim" style="font-size:11.5px;margin-top:3px">五源聚合：Antigravity Catalog · Google 官方 · Awesome Skills · skills.sh · SkillForge</div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Agent Skills 生态市场 <span class="tag ice">11 源聚合</span></div>
+          <div class="muted">聚合 Anthropic / Google / GitHub / OpenAI 等 11 个内置源并去重（6 小时自动刷新），支持领域分类、质量评级与多语言自动译中，一键注入当前会话、写入项目或安装到全局</div>
+          <div id="skills-source-summary" class="dim" style="font-size:11.5px;margin-top:3px">11 源聚合：Anthropic · Google · GitHub · OpenAI · AGY · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge</div>
         </div>
         <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
           <button class="btn ghost" id="btn-translate-skills">翻译成中文</button>
@@ -975,8 +975,27 @@
                 <option value="stars">按 GitHub Star ↓</option>
                 <option value="tier">按质量评级 S→B</option>
               </select>
+              <button class="btn ghost" id="btn-skill-taps" style="padding:4px 10px;font-size:12px" title="管理内置 11 源与自定义订阅源（owner/repo 或 https:// JSON 索引）">📡 订阅源</button>
               <button class="btn ghost" id="btn-skill-eco-refresh" style="padding:4px 10px;font-size:12px" title="主动刷新当前生态分类列表（平时切换保留缓存不重复拉取）">↻ 刷新列表</button>
             </div>
+          </div>
+          <div id="skill-taps-panel" class="card" style="display:none;margin-bottom:10px;padding:12px 14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+              <strong style="font-size:13px">📡 订阅源管理（Tap · 内置 11 源 + 自定义源）</strong>
+              <button class="btn ghost" id="btn-skill-taps-close" style="padding:2px 8px;font-size:11.5px">收起</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+              <input class="inp" id="tap-input" placeholder="输入 GitHub owner/repo 或 https://.../index.json" style="flex:1;min-width:240px;font-size:12px;padding:5px 8px" />
+              <input class="inp" id="tap-name" placeholder="备注名（可选）" style="width:140px;font-size:12px;padding:5px 8px" />
+              <select class="inp" id="tap-tier" style="width:82px;font-size:12px;padding:5px 6px">
+                <option value="B">B级</option>
+                <option value="A">A级</option>
+                <option value="S">S级</option>
+              </select>
+              <button class="btn primary" id="btn-tap-add" style="padding:5px 12px;font-size:12px">试拉并添加</button>
+            </div>
+            <div id="tap-list-custom" style="margin-bottom:6px"></div>
+            <div id="tap-list-builtin" class="dim" style="font-size:11.5px;line-height:1.6"></div>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1716,30 +1735,30 @@
   </div>
 </div>
 
-<script src="/assets/modules/app-core.js?v=2.4.10"></script>
-<script src="/assets/modules/ui-store.js?v=2.4.10"></script>
-<script src="/assets/modules/lang-detect.js?v=2.4.10"></script>
-<script src="/assets/modules/i18n.js?v=2.4.10"></script>
-<script src="/assets/modules/health-sparkline.js?v=2.4.10"></script>
-<script src="/assets/modules/cockpit-swimlane.js?v=2.4.10"></script>
-<script src="/assets/modules/weekly-poster.js?v=2.4.10"></script>
-<script src="/assets/modules/models-ledger.js?v=2.4.10"></script>
-<script src="/assets/modules/orch-xray.js?v=2.4.10"></script>
-<script src="/assets/modules/experts.js?v=2.4.10"></script>
-<script src="/assets/modules/cockpit.js?v=2.4.10"></script>
-<script src="/assets/modules/skills.js?v=2.4.10"></script>
-<script src="/assets/modules/guard.js?v=2.4.10"></script>
-<script src="/assets/modules/system-ops.js?v=2.4.10"></script>
-<script src="/assets/modules/roi-viz.js?v=2.4.10"></script>
-<script src="/assets/modules/pipeline-ui.js?v=2.4.10"></script>
-<script src="/assets/modules/chatroom-visuals.js?v=2.4.10"></script>
-<script src="/assets/modules/chatroom-bridge.js?v=2.4.10"></script>
-<script src="/assets/modules/chatroom-theater.js?v=2.4.10"></script>
+<script src="/assets/modules/app-core.js?v=2.5.0"></script>
+<script src="/assets/modules/ui-store.js?v=2.5.0"></script>
+<script src="/assets/modules/lang-detect.js?v=2.5.0"></script>
+<script src="/assets/modules/i18n.js?v=2.5.0"></script>
+<script src="/assets/modules/health-sparkline.js?v=2.5.0"></script>
+<script src="/assets/modules/cockpit-swimlane.js?v=2.5.0"></script>
+<script src="/assets/modules/weekly-poster.js?v=2.5.0"></script>
+<script src="/assets/modules/models-ledger.js?v=2.5.0"></script>
+<script src="/assets/modules/orch-xray.js?v=2.5.0"></script>
+<script src="/assets/modules/experts.js?v=2.5.0"></script>
+<script src="/assets/modules/cockpit.js?v=2.5.0"></script>
+<script src="/assets/modules/skills.js?v=2.5.0"></script>
+<script src="/assets/modules/guard.js?v=2.5.0"></script>
+<script src="/assets/modules/system-ops.js?v=2.5.0"></script>
+<script src="/assets/modules/roi-viz.js?v=2.5.0"></script>
+<script src="/assets/modules/pipeline-ui.js?v=2.5.0"></script>
+<script src="/assets/modules/chatroom-visuals.js?v=2.5.0"></script>
+<script src="/assets/modules/chatroom-bridge.js?v=2.5.0"></script>
+<script src="/assets/modules/chatroom-theater.js?v=2.5.0"></script>
 
-<script src="/assets/chatroom.js?v=2.4.10"></script>
-<script src="/assets/modules/cmd-palette.js?v=2.4.10"></script>
-<script src="/assets/modules/onboarding-wizard.js?v=2.4.10"></script>
-<script src="/assets/modules/host-quota.js?v=2.4.10"></script>
+<script src="/assets/chatroom.js?v=2.5.0"></script>
+<script src="/assets/modules/cmd-palette.js?v=2.5.0"></script>
+<script src="/assets/modules/onboarding-wizard.js?v=2.5.0"></script>
+<script src="/assets/modules/host-quota.js?v=2.5.0"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

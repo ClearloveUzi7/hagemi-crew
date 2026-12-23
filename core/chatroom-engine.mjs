@@ -1474,9 +1474,11 @@ export class ChatroomEngine {
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, speakers.length) }, worker));
 
-    // 盲答统一 reveal：本轮流全部完成后把 blind 消息升级为 public
+    // 盲答统一 reveal：原地把 blind 消息升级为 public，并持久化 state.blindRevealed
+    let statePatch = null;
     if (blind) {
       const revealed = this._revealBlindMessages(roomId, turnSeq);
+      statePatch = { blindRevealed: true };
       this._emit(roomId, { type: "blind_revealed", count: revealed });
     }
 
@@ -1485,7 +1487,7 @@ export class ChatroomEngine {
     const allPassed = roundMessages.length > 0 && roundMessages.every((m) => m.status === "passed");
     const converged = allPassed && errors.length === 0;
 
-    this._storeRoomState(roomId, round, controller.signal.aborted ? "aborted" : (converged ? "converged" : "discussing"), turnSeq);
+    this._storeRoomState(roomId, round, controller.signal.aborted ? "aborted" : (converged ? "converged" : "discussing"), turnSeq, statePatch);
 
     if (converged) {
       this._emit(roomId, { type: "converged", round });
@@ -1507,6 +1509,9 @@ export class ChatroomEngine {
   }
 
   _revealBlindMessages(roomId, turnSeq) {
+    if (typeof this.store.revealBlindMessages === "function") {
+      return this.store.revealBlindMessages(roomId, turnSeq);
+    }
     const all = this.store.listMessages(roomId);
     let count = 0;
     for (const m of all) {
@@ -1519,11 +1524,11 @@ export class ChatroomEngine {
     return count;
   }
 
-  _storeRoomState(roomId, round, status, turnSeq) {
+  _storeRoomState(roomId, round, status, turnSeq, extra = null) {
     try {
       this.store.updateRoomMeta(roomId, (room) => ({
         ...room,
-        state: { ...(room.state || {}), round, status, turnSeq }
+        state: { ...(room.state || {}), round, status, turnSeq, ...(extra || {}) }
       }));
     } catch { /* 状态写入失败不阻塞主流程 */ }
   }
