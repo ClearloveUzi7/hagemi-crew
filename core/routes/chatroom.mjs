@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { callSingleProvider } from '../../vendor/external-orchestrator/lib/llm-client.mjs';
 import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, personaToCard } from '../character-card.mjs';
+import { collectGitDiffEvidence } from '../chatroom-evidence.mjs';
 
 // ---------- Markdown 导出目录选择辅助 ----------
 function expandHomePath(raw) {
@@ -557,6 +558,48 @@ export async function handleChatroomRoutes(ctx) {
             const body = await readBody(req);
             const resTrunc = crStore.truncateMessagesFrom(roomId, body?.msgId);
             send(200, { ok: true, ...resTrunc }); return true;
+          }
+          if (action === 'feedback' && req.method === 'POST') {
+            const body = await readBody(req);
+            const msgId = String(body?.messageId || body?.msgId || '');
+            const kind = body?.kind === 'boost' || body?.kind === 'skip' ? body.kind : '';
+            const updated = typeof crStore.updateMessage === 'function'
+              ? crStore.updateMessage(roomId, msgId, (m) => ({ ...m, hostFeedback: kind }))
+              : null;
+            send(200, { ok: Boolean(updated), messageId: msgId, hostFeedback: kind }); return true;
+          }
+          if (action === 'git-diff' && req.method === 'POST') {
+            const body = await readBody(req);
+            const mode = ['unstaged', 'staged', 'last_commit', ''].includes(body?.mode) ? body.mode : '';
+            const room = crStore.updateRoomMeta(roomId, (r) => ({ ...r, rules: { ...(r.rules || {}), gitDiffMode: mode } }));
+            send(200, { ok: true, gitDiffMode: mode, room }); return true;
+          }
+          if (action === 'verify-round' && req.method === 'POST') {
+            const body = await readBody(req);
+            const testSummary = String(body?.testSummary || '').trim().slice(0, 3000);
+            const diffMode = ['unstaged', 'staged', 'last_commit'].includes(body?.diffMode) ? body.diffMode : 'unstaged';
+            const cur = crStore.getRoom(roomId);
+            if (!cur) { send(404, { ok: false, error: 'room not found' }); return true; }
+            if (cur.rules?.intimate) { send(403, { ok: false, error: 'intimate room blocks git diff verify' }); return true; }
+            const diffEv = collectGitDiffEvidence(cur.workspacePath, {
+              mode: diffMode,
+              isBlockedFile: engineMod.isBlockedContextFile,
+              sanitize: engineMod.sanitizeContextText,
+            });
+            const prompt = [
+              '【执行结果回流 · 红队验收】',
+              '已按上一阶段圆桌共识完成代码修改，请对照你们之前提出的风险与假设逐条核销（通过/未覆盖/新引入风险）：',
+              testSummary ? `\n【测试输出摘要】\n${testSummary}` : '',
+              diffEv.ok ? `\n${diffEv.block}` : '\n（当前工作区未检测到新的 Git Diff）',
+            ].filter(Boolean).join('\n');
+            const redTeam = (cur.members || [])
+              .filter((m) => !m.muted && /devil|skeptic|ops|architect/i.test(String(m.personaId || m.id || '')))
+              .map((m) => m.id);
+            const result = await crEngine.runUserTurn(roomId, {
+              content: prompt,
+              mentions: redTeam.length ? redTeam : ['__all__'],
+            });
+            send(200, { ok: true, result }); return true;
           }
           if (action === 'auto-assign' && req.method === 'POST') {
             const cur = crStore.getRoom(roomId);

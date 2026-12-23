@@ -917,6 +917,20 @@ export class ChatroomStore {
     return count;
   }
 
+  /** 原地更新指定 msgId 的消息字段（如群主反馈 hostFeedback），返回更新后的消息或 null */
+  updateMessage(roomId, msgId, updater) {
+    if (!roomId || !msgId || typeof updater !== "function") return null;
+    const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);
+    const idx = arr.findIndex((m) => m?.id === msgId);
+    if (idx < 0) return null;
+    const next = updater({ ...arr[idx] });
+    if (!next || typeof next !== "object") return null;
+    arr[idx] = next;
+    this._messages.set(roomId, arr);
+    this._rewriteMessagesFile(roomId, arr);
+    return next;
+  }
+
   /** 从 msgId（含）开始截断消息流，返回剩余消息列表 */
   truncateMessagesFrom(roomId, msgId) {
     const arr = this._messages.has(roomId) ? this._messages.get(roomId) : this.listMessages(roomId);

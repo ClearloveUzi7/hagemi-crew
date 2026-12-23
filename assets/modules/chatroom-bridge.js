@@ -58,5 +58,51 @@
     return { used, cap: enabled ? cap : 0, rawCap: cap, enabled, pct, over, col };
   }
 
-  window.HaGemiChatBridge = { sendSummaryToCockpit, saveMessageToAvoidRules, budgetInfo };
+  /** 4. Host message feedback: boost (👍 dig deeper) / skip (⏭️ collapse) */
+  async function setMessageFeedback(roomId, messageId, kind) {
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messageId, kind })
+    });
+    return r.ok;
+  }
+
+  /** 5. Mount/unmount room Git Diff evidence mode */
+  async function setRoomGitDiffMode(roomId, mode) {
+    const en = isEn();
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/git-diff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+    if (r.ok) {
+      notify(mode
+        ? (en ? `Mounted Git Diff (${mode})` : `已挂载 Git Diff (${mode})`)
+        : (en ? 'Unmounted Git Diff' : '已取消 Git Diff 挂载'));
+    }
+    return r.ok;
+  }
+
+  /** 6. Trigger red-team verification round from current workspace Git Diff */
+  async function triggerVerifyRound(roomId, testSummary = '') {
+    const en = isEn();
+    notify(en ? 'Collecting Git Diff and calling red-team verification…' : '正在拉取当前 Git Diff 并召集红队验收…');
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/verify-round`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ testSummary, diffMode: 'unstaged' })
+    });
+    if (!r.ok) notify(en ? 'Failed to trigger verification round' : '触发验收轮失败', 'err');
+    return r.ok;
+  }
+
+  window.HaGemiChatBridge = {
+    sendSummaryToCockpit,
+    saveMessageToAvoidRules,
+    budgetInfo,
+    setMessageFeedback,
+    setRoomGitDiffMode,
+    triggerVerifyRound,
+  };
 })();

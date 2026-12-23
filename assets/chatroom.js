@@ -1375,14 +1375,26 @@
         : '';
       const timeTag = m.createdAt ? (() => { try { return new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } })() : '';
       const metaText = [roundTag, modelTag, outTok ? `${outTok} tok` : '', timeTag].filter(Boolean).join(' · ');
+      const thinkDrawerHtml = (!blindSealed && m.reasoning && !/<think>/i.test(bodyTxt))
+        ? `<details class="cr-think-box"><summary>${esc(t('thinkLabel'))}</summary><div class="cr-think-body">${esc(m.reasoning)}</div></details>`
+        : '';
+      const isSkipped = !isUser && m.hostFeedback === 'skip';
+      const isBoosted = !isUser && m.hostFeedback === 'boost';
+      const fbCls = isSkipped ? ' cr-msg-skipped' : (isBoosted ? ' cr-msg-boosted' : '');
+      const enUi = isEn();
+      const bodyInnerHtml = isSkipped
+        ? `<details class="cr-skip-fold"><summary>${esc(enUi ? 'Collapsed by host (click to expand)' : '已折叠（点击展开）')}</summary><div class="cr-msg-body">${formatMessageBody(bodyTxt)}</div></details>`
+        : `<div class="cr-msg-body">${formatMessageBody(bodyTxt)}</div>`;
       const bubbleInner = blindSealed
         ? `<div class="cr-blind-seal"><span class="cr-blind-lock">🔒</span><span>${esc(t('blindSealed'))}</span></div>`
-        : `${replyQuoteHtml}${mentionBadges}${attBadges}<div class="cr-msg-body">${formatMessageBody(bodyTxt)}</div>`;
+        : `${replyQuoteHtml}${mentionBadges}${attBadges}${thinkDrawerHtml}${bodyInnerHtml}`;
       const actionsHtml = blindSealed ? '' : `
               <div class="cr-msg-actions">
                 <button class="cr-mini-btn" data-cr-reply="${esc(m.id)}">${esc(t('replyBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-copy="${esc(m.id)}">${esc(t('copyBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-pin-mem="${esc(m.id)}">${esc(t('pinBtn'))}</button>
+                ${!isUser ? `<button class="cr-mini-btn${isBoosted ? ' active' : ''}" data-cr-boost="${esc(m.id)}" title="${esc(enUi ? 'Dig deeper' : '深挖')}">👍</button>` : ''}
+                ${!isUser ? `<button class="cr-mini-btn${isSkipped ? ' active' : ''}" data-cr-skip="${esc(m.id)}" title="${esc(enUi ? 'Collapse' : '折叠')}">⏭️</button>` : ''}
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-to-rule="${esc(m.id)}">${esc(t('saveRuleMsg'))}</button>` : ''}
                 <button class="cr-mini-btn" data-cr-fork="${esc(m.id)}">${esc(t('forkBtn'))}</button>
@@ -1399,7 +1411,7 @@
               ${triggerTag}
               <span class="cr-msg-meta">${esc(metaText)}</span>
             </div>`}
-            <div class="cr-msg ${stateCls}" title="${esc(metaText)}">
+            <div class="cr-msg ${stateCls}${fbCls}" title="${esc(metaText)}">
               ${bubbleInner}
               ${actionsHtml}
             </div>
@@ -1538,8 +1550,22 @@
               <label title="${esc(t('ruleTips').follow)}"><input type="checkbox" id="cr-rule-follow" ${rules.followUpMentions !== false ? 'checked' : ''} /> ${esc(t('followUp'))} <span class="cr-tip-q" title="${esc(t('ruleTips').follow)}">?</span></label>
               <label title="${esc(t('ruleTips').pass)}"><input type="checkbox" id="cr-rule-pass" ${rules.allowPass ? 'checked' : ''} /> ${esc(t('allowPass'))} <span class="cr-tip-q" title="${esc(t('ruleTips').pass)}">?</span></label>
               <label title="${esc(t('ruleTips').intimate)}"><input type="checkbox" id="cr-rule-intimate" ${rules.intimate ? 'checked' : ''} /> ${esc(t('intimateLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').intimate)}">?</span></label>
+              <label title="${esc(isEn() ? 'Structured 3-phase agenda (stance -> red-team -> vote)' : '开启三阶段结构化议程（立场→红队→表决）')}"><input type="checkbox" id="cr-rule-agenda" ${rules.structuredAgenda ? 'checked' : ''} /> ${esc(isEn() ? '3-phase agenda' : '分阶段议程')}</label>
             </div>
             <div class="cr-rules-selects">
+              <div class="cr-rules-row">
+                <span>${esc(isEn() ? 'Mount Git Diff' : '挂载 Git Diff')}</span>
+                <select id="cr-rule-gitdiff" class="inp">
+                  <option value="" ${!rules.gitDiffMode ? 'selected' : ''}>${esc(isEn() ? 'Off' : '关闭')}</option>
+                  <option value="unstaged" ${rules.gitDiffMode === 'unstaged' ? 'selected' : ''}>${esc(isEn() ? 'Unstaged' : '未暂存')}</option>
+                  <option value="staged" ${rules.gitDiffMode === 'staged' ? 'selected' : ''}>${esc(isEn() ? 'Staged' : '已暂存')}</option>
+                  <option value="last_commit" ${rules.gitDiffMode === 'last_commit' ? 'selected' : ''}>${esc(isEn() ? 'Last commit' : '最近提交')}</option>
+                </select>
+              </div>
+              <div class="cr-rules-row">
+                <span>${esc(isEn() ? 'Red-team verify' : '执行结果验收')}</span>
+                <button class="cr-mini-btn" id="cr-btn-verify-round" type="button">${esc(isEn() ? '✅ Verify diff' : '✅ 回流验收')}</button>
+              </div>
               <div class="cr-rules-row" title="${esc(t('ruleTips').len)}">
                 <span>${esc(t('lenLabel'))} <span class="cr-tip-q" title="${esc(t('ruleTips').len)}">?</span></span>
                 <select id="cr-rule-len" class="inp">
@@ -1868,7 +1894,9 @@
             <div class="cr-sum-box">
               <div><div class="cr-sum-sec-title">${esc(t('tldr'))}</div><div>${esc(latest.tldr || '')}</div></div>
               ${(latest.consensus || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('consensus'))}</div><ul>${latest.consensus.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
-              ${(latest.disagreements || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('disagreements'))}</div>${latest.disagreements.map(d => `<div style="margin-bottom:4px"><b>${esc(d.topic || '')}</b></div>`).join('')}</div>` : ''}
+              ${(latest.decisionCard?.openDisputes || []).length
+                ? `<div><div class="cr-sum-sec-title">${esc(t('disagreements'))}</div><table class="cr-dispute-table"><thead><tr><th>${esc(isEn() ? 'Topic' : '分歧点')}</th><th>${esc(isEn() ? 'Pro' : '正方')}</th><th>${esc(isEn() ? 'Con' : '反方')}</th><th>${esc(isEn() ? 'Verify' : '验证动作')}</th></tr></thead><tbody>${latest.decisionCard.openDisputes.map(d => `<tr><td>${esc(d?.topic || '')}</td><td>${esc(d?.pro || '')}</td><td>${esc(d?.con || '')}</td><td>${esc(d?.verifyAction || '')}</td></tr>`).join('')}</tbody></table></div>`
+                : ((latest.disagreements || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('disagreements'))}</div>${latest.disagreements.map(d => `<div style="margin-bottom:4px"><b>${esc(typeof d === 'string' ? d : (d?.topic || ''))}</b></div>`).join('')}</div>` : '')}
               ${(latest.actionItems || []).length ? `<div><div class="cr-sum-sec-title">${esc(t('actions'))}</div><ul>${latest.actionItems.map(a => `<li>${esc(typeof a === 'string' ? a : (a.title || ''))}</li>`).join('')}</ul></div>` : ''}
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
                 <button class="btn primary" id="cr-btn-to-cockpit" style="flex:1;font-size:11.5px;padding:5px 8px">${esc(t('sendCockpit'))}</button>
@@ -2358,6 +2386,33 @@
     root.querySelector('#cr-rule-intimate')?.addEventListener('change', (e) => {
       saveRoomPatch({ rules: { ...(state.room?.rules || {}), intimate: e.target.checked } }).catch(err => notify(err.message, 'err'));
     });
+    root.querySelector('#cr-rule-agenda')?.addEventListener('change', (e) => {
+      saveRoomPatch({ rules: { ...(state.room?.rules || {}), structuredAgenda: e.target.checked } }).catch(err => notify(err.message, 'err'));
+    });
+    root.querySelector('#cr-rule-gitdiff')?.addEventListener('change', async (e) => {
+      if (!state.room) return;
+      const mode = e.target.value;
+      try {
+        if (window.HaGemiChatBridge?.setRoomGitDiffMode) {
+          await window.HaGemiChatBridge.setRoomGitDiffMode(state.room.id, mode);
+          state.room.rules = { ...(state.room.rules || {}), gitDiffMode: mode };
+        } else {
+          await saveRoomPatch({ rules: { ...(state.room?.rules || {}), gitDiffMode: mode } });
+        }
+      } catch (err) { notify(err.message, 'err'); }
+    });
+    root.querySelector('#cr-btn-verify-round')?.addEventListener('click', async () => {
+      if (!state.room) return;
+      state.rulesMenuOpen = false;
+      try {
+        if (window.HaGemiChatBridge?.triggerVerifyRound) {
+          await window.HaGemiChatBridge.triggerVerifyRound(state.room.id);
+        } else {
+          await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/verify-round', { method: 'POST', body: JSON.stringify({ diffMode: 'unstaged' }) });
+        }
+        await refreshMessagesQuietly(state.room.id);
+      } catch (err) { notify(err.message, 'err'); }
+    });
     root.querySelector('#cr-btn-save-profile')?.addEventListener('click', async () => {
       const name = root.querySelector('#cr-u-name')?.value?.trim() || '群主';
       const avatar = root.querySelector('#cr-u-avatar')?.value?.trim() || '😎';
@@ -2840,6 +2895,24 @@
             notify(t('pinnedMem'));
           } catch (err) { notify(err.message, 'err'); }
         }
+        return;
+      }
+      const boostBtn = target.closest('[data-cr-boost]');
+      const skipBtn = target.closest('[data-cr-skip]');
+      if ((boostBtn || skipBtn) && state.room) {
+        const msgId = boostBtn ? boostBtn.dataset.crBoost : skipBtn.dataset.crSkip;
+        const msg = state.messages.find(m => m.id === msgId);
+        const want = boostBtn ? 'boost' : 'skip';
+        const nextKind = msg?.hostFeedback === want ? '' : want;
+        try {
+          const ok = window.HaGemiChatBridge?.setMessageFeedback
+            ? await window.HaGemiChatBridge.setMessageFeedback(state.room.id, msgId, nextKind)
+            : (await api('/api/chatrooms/' + encodeURIComponent(state.room.id) + '/feedback', { method: 'POST', body: JSON.stringify({ messageId: msgId, kind: nextKind }) }))?.ok;
+          if (ok && msg) {
+            msg.hostFeedback = nextKind;
+            renderMessagesOnly(false);
+          }
+        } catch (err) { notify(err.message, 'err'); }
         return;
       }
       const regenBtn = target.closest('[data-cr-regen]');

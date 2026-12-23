@@ -13,6 +13,11 @@ import { callSingleProvider } from "../vendor/external-orchestrator/lib/llm-clie
 import { callProviderStreaming } from "./chatroom-stream.mjs";
 import { recordExternalUsage } from "./usage-recorder.mjs";
 import { matchLorebookEntries } from "./chatroom-lorebook.mjs";
+import { collectGitDiffEvidence, collectStackTraceEvidence } from "./chatroom-evidence.mjs";
+import { getActiveAgendaPhase, nextAgendaStep, DECISION_CARD_PROMPT, parseDecisionCard } from "./chatroom-agenda.mjs";
+
+const MODEL_COOLDOWN_FAILS = 2;
+const MODEL_COOLDOWN_MS = 3 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -598,7 +603,26 @@ export class ChatroomEngine {
   _setModelHealth(providerId, model, status, latencyMs = 0, error = "") {
     if (!providerId && !model) return;
     const key = `${providerId || ""}::${model || ""}`;
-    this._modelHealth.set(key, { status, latencyMs, error: String(error || "").slice(0, 200), checkedAt: Date.now() });
+    const prev = this._modelHealth.get(key) || { failStreak: 0, cooldownUntil: 0 };
+    const isOk = status === "online";
+    const failStreak = isOk ? 0 : (prev.failStreak || 0) + 1;
+    const cooldownUntil = !isOk && failStreak >= MODEL_COOLDOWN_FAILS
+      ? Date.now() + MODEL_COOLDOWN_MS
+      : 0;
+    this._modelHealth.set(key, {
+      status,
+      latencyMs,
+      error: String(error || "").slice(0, 200),
+      failStreak,
+      cooldownUntil,
+      checkedAt: Date.now()
+    });
+  }
+
+  _isModelCoolingDown(providerId, model) {
+    const key = `${providerId || ""}::${model || ""}`;
+    const rec = this._modelHealth.get(key);
+    return Boolean(rec && rec.cooldownUntil && rec.cooldownUntil > Date.now());
   }
 
   async checkRoomMembersHealth(roomId) {
@@ -689,56 +713,58 @@ export class ChatroomEngine {
 
   async _invokeMember(room, member, messages, controller, onDelta = null) {
     const timeoutMs = Math.max(1000, Number(room?.rules?.memberTimeoutMs) || DEFAULT_MEMBER_TIMEOUT_MS);
-    const memberCtrl = new AbortController();
-    const timer = setTimeout(
-      () => memberCtrl.abort(new Error(`成员响应超时 (${Math.round(timeoutMs / 1000)}s)`)),
-      timeoutMs
-    );
-    // 组合信号：房间级急停或单成员超时，任一触发即中断；单成员超时绝不 abort 房间级 controller
-    const signal = controller ? AbortSignal.any([controller.signal, memberCtrl.signal]) : memberCtrl.signal;
-
     const binding = member?.modelBinding || {};
-    const primary = {
-      providerId: binding.providerId || "",
-      model: binding.model || ""
-    };
-    const fallback = {
-      providerId: binding.fallbackProviderId || "",
-      model: binding.fallbackModel || ""
-    };
-    const attempts = [primary, fallback].filter((a) => a.providerId || a.model);
+    const rawAttempts = [
+      { providerId: binding.providerId || "", model: binding.model || "" },
+      { providerId: binding.fallbackProviderId || "", model: binding.fallbackModel || "" }
+    ].filter((a) => a.providerId || a.model);
+
+    // 冷却中的渠道降权排后，避免每轮硬撞超时墙；若全在冷却中则照常尝试兜底
+    const healthy = rawAttempts.filter((a) => !this._isModelCoolingDown(a.providerId, a.model));
+    const cooling = rawAttempts.filter((a) => this._isModelCoolingDown(a.providerId, a.model));
+    const attempts = healthy.length > 0 ? [...healthy, ...cooling] : rawAttempts;
+
     let lastErr = null;
-    try {
-      for (const attempt of attempts) {
-        const t0 = Date.now();
-        try {
-          const res = await this._callProvider(room, member, attempt, messages, signal, onDelta);
-          const { content: visibleText } = splitThinkBlocks(res?.content);
-          if (!visibleText.trim()) {
-            // 推理模型思考耗尽配额或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
-            throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
-          }
-          this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
-          return res && typeof res === "object"
-            ? { ...res, _providerId: attempt.providerId, _model: attempt.model }
-            : res;
-        } catch (err) {
-          if (controller?.signal?.aborted) throw err; // 房间级急停：立即终止，不再容灾
-          this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
-          lastErr = err;
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i];
+      // 每次 attempt 独立 AbortController + timer，避免 primary 超时后 fallback 带着已中止 signal 瞬死
+      const memberCtrl = new AbortController();
+      const timer = setTimeout(
+        () => memberCtrl.abort(new Error(`成员响应超时 (${Math.round(timeoutMs / 1000)}s)`)),
+        timeoutMs
+      );
+      const signal = controller ? AbortSignal.any([controller.signal, memberCtrl.signal]) : memberCtrl.signal;
+      const t0 = Date.now();
+      try {
+        const res = await this._callProvider(room, member, attempt, messages, signal, onDelta);
+        const { content: visibleText } = splitThinkBlocks(res?.content);
+        if (!visibleText.trim()) {
+          // 推理模型思考耗尽配额或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
+          throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
+        }
+        this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
+        return res && typeof res === "object"
+          ? { ...res, _providerId: attempt.providerId, _model: attempt.model }
+          : res;
+      } catch (err) {
+        if (controller?.signal?.aborted) throw err; // 仅房间级急停立即终止
+        this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
+        lastErr = err;
+        const next = attempts[i + 1];
+        if (next) {
           this._emit(room.id, {
             type: "member_fallback",
             memberId: memberKey(member),
-            from: `${primary.providerId}/${primary.model}`,
-            to: `${attempt.providerId}/${attempt.model}`,
+            from: `${attempt.providerId}/${attempt.model}`,
+            to: `${next.providerId}/${next.model}`,
             error: String(err?.message || err)
           });
         }
+      } finally {
+        clearTimeout(timer);
       }
-      throw lastErr || new Error("no provider available");
-    } finally {
-      clearTimeout(timer);
     }
+    throw lastErr || new Error("no provider available");
   }
 
   async _callProvider(room, member, attempt, messages, signal, onDelta = null) {
@@ -750,6 +776,7 @@ export class ChatroomEngine {
     const legacyPerReply = Number(room?.rules?.maxTokensPerRoom);
     const replyCap = Number(room?.rules?.maxTokensPerReply) || (legacyPerReply > 0 && legacyPerReply < 8192 ? legacyPerReply : 2048);
     const maxTokens = Math.min(Math.max(1024, replyCap), lenCap);
+    const reasoningEffort = (room?.mode === "casual" || room?.mode === "brainstorm") ? "low" : "medium";
     if (typeof this.callLlm === "function") {
       const res = await this.callLlm({
         providerId: attempt.providerId,
@@ -758,6 +785,7 @@ export class ChatroomEngine {
         messages,
         temperature,
         maxTokens,
+        reasoningEffort,
         signal,
         onDelta
       });
@@ -773,6 +801,7 @@ export class ChatroomEngine {
       messages,
       temperature,
       maxTokens,
+      reasoningEffort,
       signal,
       onDelta
     });
@@ -920,6 +949,10 @@ export class ChatroomEngine {
     if (room?.rules?.allowPass !== false) {
       lines.push(`- 仅当你真的没有任何新观点、且认同当前讨论已收敛时，才单独回复 [PASS]。`);
     }
+    const agendaPhase = getActiveAgendaPhase(room);
+    if (agendaPhase) {
+      lines.push(`\n${agendaPhase.prompt}`);
+    }
     // 注入固定房间 L2/L3 长期记忆与角色个人小本本（含 KV-Safe 轮内快照锁 + 单卡记忆开关）
     const allowPersonaMem = persona?.memoryEnabled !== false;
     if (typeof this.store?.getRoomMemory === "function") {
@@ -1049,10 +1082,14 @@ export class ChatroomEngine {
       }
       const speakerName = m.memberName || m.senderName || m.memberId || "成员";
       const isSelf = m.memberId && String(m.memberId) === myId;
+      if (m.hostFeedback === "skip") {
+        return { role: "assistant", content: `[${speakerName}]：（群主已标记此条跑偏并折叠）` };
+      }
       const cleanBody = splitThinkBlocks(m.content).content;
+      const boostPrefix = m.hostFeedback === "boost" ? "[★群主重点深挖] " : "";
       return {
         role: "assistant",
-        content: isSelf ? cleanBody : `[${speakerName}]：${cleanBody}`
+        content: isSelf ? `${boostPrefix}${cleanBody}` : `${boostPrefix}[${speakerName}]：${cleanBody}`
       };
     });
     // 若最后一条是其他成员的发言，追加一条极简轮次提示，驱动大模型基于他人观点展开互动
@@ -1212,18 +1249,38 @@ export class ChatroomEngine {
 
     const blindRound1 = room?.rules?.blindRound1 === true && (room?.state?.round || 0) === 0 && resolved.mentions.length === 0;
     try {
-      let prefetchedContext = "";
-      if (room?.rules?.autoFetchUrls !== false && !room?.rules?.intimate) {
-        const allMsgs = this.store.listMessages(roomId) || [];
-        const lastUser = [...allMsgs].reverse().find((m) => m.role === "user" && m.content);
-        if (lastUser) {
-          const pf = await prefetchUrlsFromText(lastUser.content, { sanitize: sanitizeContextText });
-          if (pf.items.length) {
-            this._emit(roomId, { type: "url_prefetch", items: pf.items });
-            prefetchedContext = pf.contextBlock;
-          }
+      const evidenceBlocks = [];
+      const allMsgs = this.store.listMessages(roomId) || [];
+      const lastUser = [...allMsgs].reverse().find((m) => m.role === "user" && m.content);
+      if (room?.rules?.autoFetchUrls !== false && !room?.rules?.intimate && lastUser) {
+        const pf = await prefetchUrlsFromText(lastUser.content, { sanitize: sanitizeContextText });
+        if (pf.items.length) {
+          this._emit(roomId, { type: "url_prefetch", items: pf.items });
+          if (pf.contextBlock) evidenceBlocks.push(pf.contextBlock);
         }
       }
+      if (!room?.rules?.intimate && lastUser?.content) {
+        const stackEv = collectStackTraceEvidence(lastUser.content, room?.workspacePath, {
+          isBlockedFile: isBlockedContextFile,
+          sanitize: sanitizeContextText
+        });
+        if (stackEv.ok) {
+          evidenceBlocks.push(stackEv.block);
+          this._emit(roomId, { type: "evidence_attached", kind: "stack_trace", count: stackEv.count });
+        }
+      }
+      if (room?.rules?.gitDiffMode && !room?.rules?.intimate) {
+        const diffEv = collectGitDiffEvidence(room?.workspacePath, {
+          mode: room.rules.gitDiffMode,
+          isBlockedFile: isBlockedContextFile,
+          sanitize: sanitizeContextText
+        });
+        if (diffEv.ok) {
+          evidenceBlocks.push(diffEv.block);
+          this._emit(roomId, { type: "evidence_attached", kind: "git_diff", summary: diffEv.summary });
+        }
+      }
+      const prefetchedContext = evidenceBlocks.join("\n\n");
       let result = await this._executeRound(roomId, {
         turnSeq,
         blind: blindRound1,
@@ -1573,6 +1630,13 @@ export class ChatroomEngine {
     const allPassed = roundMessages.length > 0 && roundMessages.every((m) => m.status === "passed");
     const converged = allPassed && errors.length === 0;
 
+    if (!controller.signal.aborted && room?.rules?.structuredAgenda === true && results.length > 0 && !detectMissingFacts(roundMessages).shouldPause) {
+      const nextStep = nextAgendaStep(room);
+      statePatch = { ...(statePatch || {}), agendaStep: nextStep };
+      const nextPhase = getActiveAgendaPhase({ ...room, state: { ...(room.state || {}), agendaStep: nextStep } });
+      if (nextPhase) this._emit(roomId, { type: "agenda_phase_changed", phase: nextPhase });
+    }
+
     this._storeRoomState(roomId, round, controller.signal.aborted ? "aborted" : (converged ? "converged" : "discussing"), turnSeq, statePatch);
 
     if (converged) {
@@ -1791,15 +1855,17 @@ export class ChatroomEngine {
       .map((m) => `[${m.role === "user" ? "用户" : (m.memberName || m.memberId || "成员")}] ${String(m.content || "").replace(/\s+/g, " ").slice(0, 400)}`)
       .join("\n");
 
-    const system = [
-      "你是讨论室主席，负责输出结构化会议纪要。",
-      "必须只输出一个 JSON 对象，字段如下：",
-      "tldr (string) 一句话结论；",
-      "consensus (array of string) 已达成共识；",
-      "disagreements (array of string) 尚存分歧；",
-      "actionItems (array of {owner,action}) 行动项；",
-      "ruleCandidates (array of string) 可沉淀为避坑规则的建议。"
-    ].join("\n");
+    const system = room?.rules?.structuredAgenda === true
+      ? DECISION_CARD_PROMPT
+      : [
+          "你是讨论室主席，负责输出结构化会议纪要。",
+          "必须只输出一个 JSON 对象，字段如下：",
+          "tldr (string) 一句话结论；",
+          "consensus (array of string) 已达成共识；",
+          "disagreements (array of string) 尚存分歧；",
+          "actionItems (array of {owner,action}) 行动项；",
+          "ruleCandidates (array of string) 可沉淀为避坑规则的建议。"
+        ].join("\n");
 
     const attempt = {
       providerId: chair?.modelBinding?.providerId || "",
@@ -1817,9 +1883,12 @@ export class ChatroomEngine {
       summary: `${room?.title || roomId} · summarize`
     });
 
-    const summary = this._parseSummary(res.content, messages);
+    const visibleSummaryRaw = splitThinkBlocks(res.content).content;
+    const summary = this._parseSummary(visibleSummaryRaw, messages);
+    const decisionCard = room?.rules?.structuredAgenda === true ? parseDecisionCard(visibleSummaryRaw) : null;
     const saved = this.store.appendSummary(roomId, {
       ...summary,
+      ...(decisionCard ? { decisionCard } : {}),
       roomId,
       chairMemberId: chair?.id || chair?.memberId || null,
       round: room?.state?.round || 0,
@@ -1830,6 +1899,9 @@ export class ChatroomEngine {
       const isIntimate = Boolean(room?.rules?.intimate);
       if (typeof this.store?.appendEpisode === "function" && summary.tldr) {
         this.store.appendEpisode(roomId, { summary: summary.tldr, round: room?.state?.round || 0 });
+      }
+      if (!isIntimate && decisionCard?.adrNote && typeof this.store?.addSharedFact === "function") {
+        this.store.addSharedFact(roomId, `[ADR] ${decisionCard.adrNote}`, "adr", { layer: "knowledge", importance: 0.85 });
       }
       if (typeof this.store?.addSharedFact === "function" && Array.isArray(summary.consensus)) {
         for (const c of summary.consensus.slice(0, 3)) {
@@ -1871,7 +1943,15 @@ export class ChatroomEngine {
     return {
       tldr: String(parsed.tldr || parsed.tlDr || "（无结论）").slice(0, 2000),
       consensus: asArr(parsed.consensus),
-      disagreements: asArr(parsed.disagreements),
+      disagreements: asArr(
+        Array.isArray(parsed.disagreements) && parsed.disagreements.length > 0
+          ? parsed.disagreements
+          : (Array.isArray(parsed.openDisputes)
+              ? parsed.openDisputes.map((d) => (typeof d === "string"
+                  ? d
+                  : `${d?.topic || ""}（正：${d?.pro || ""} / 反：${d?.con || ""} / 验：${d?.verifyAction || ""}）`))
+              : [])
+      ),
       actionItems: asActions(parsed.actionItems),
       ruleCandidates: asArr(parsed.ruleCandidates)
     };

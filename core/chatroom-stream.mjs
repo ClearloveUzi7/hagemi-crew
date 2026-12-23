@@ -62,6 +62,7 @@ export async function callProviderStreaming({
   messages,
   temperature = 0.8,
   maxTokens = 2048,
+  reasoningEffort = "",
   signal,
   onDelta,
   fallbackFn = callSingleProvider
@@ -122,6 +123,10 @@ export async function callProviderStreaming({
       stream: true,
       stream_options: { include_usage: true }
     };
+    const REASONING_MODEL_RE = /(o1|o3|o4|r1|reasoner|qwen4|glm-5|thinking)/i;
+    if (reasoningEffort && REASONING_MODEL_RE.test(String(model || provider.defaultModel || ""))) {
+      bodyObj.reasoning_effort = reasoningEffort;
+    }
   }
 
   let fullText = "";

@@ -54,6 +54,7 @@ const steps = [
       "core/chatroom-store.test.mjs",
       "core/chatroom-engine.test.mjs",
 "core/chatroom-url-prefetch.test.mjs",
+      "core/chatroom-evidence-agenda.test.mjs",
       "core/chatroom-eval.test.mjs",
       "core/chatroom-stream.test.mjs",
       "core/roi-engine.test.mjs",
