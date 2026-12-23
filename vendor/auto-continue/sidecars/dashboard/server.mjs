@@ -310,7 +310,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://127.0.0.1:${actualPort}`);
   const p = url.pathname;
   try {
-    if (p === "/healthz") return sendJson(res, 200, { ok: true, service: "auto-continue-dashboard" });
+    if (p === "/healthz") {
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Cache-Control": "no-store" });
+        return res.end();
+      }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+      return res.end(JSON.stringify({ ok: true, service: "auto-continue-dashboard" }));
+    }
     if (req.method === "GET" && (p === "/" || p === "/index.html")) {
       return sendHtml(res, fs.readFileSync(path.join(__dirname, "index.html"), "utf8"));
     }

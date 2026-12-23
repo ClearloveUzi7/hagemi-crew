@@ -70,10 +70,11 @@ test('core/assemble.mjs copyList includes mini_workbench.html', () => {
   assert.match(txt, /'mini_workbench\.html'/);
 });
 
-test('toolbar v9 invariants and offline main console fallback to 18797 /healthz', async () => {
-  assert.equal(TOOLBAR_VERSION, 'v9');
+test('toolbar v10 invariants and offline main console fallback to 18797 /healthz', async () => {
+  assert.equal(TOOLBAR_VERSION, 'v10');
   assert.match(TOOLBAR_SOURCE, /#mini-tabs/);
   assert.match(TOOLBAR_SOURCE, /if\s*\(d\.lang\)\s*applyToolbarLang\(d\.lang\)/);
+  assert.match(TOOLBAR_SOURCE, /URLS\[URLS\.length - 1\]/);
   assert.match(TOOLBAR_SOURCE, /data:image\/jpeg;base64,/);
   assert.match(TOOLBAR_SOURCE, /__agyAcmToolbarCleanup/);
   assert.match(TOOLBAR_SOURCE, /ev\.source\s*!==\s*panelFrame\.contentWindow/);
@@ -150,4 +151,27 @@ test('model-probe respects 1/2/3 provider priority with automatic fallback on qu
   } finally {
     tracker.reset('prio-1'); tracker.reset('prio-2'); tracker.reset('prio-3');
   }
+});
+
+test('v2.5.1 regression guards: team card, single-slot mount, legacy tier map, /healthz CORS, default-on switches', () => {
+  const miniJs = readFileSync(resolve(ROOT, 'assets', 'mini-workbench.js'), 'utf8');
+  const teamStart = miniJs.indexOf('function renderTeamCard(tm)');
+  assert.ok(teamStart > 0);
+  const teamBlock = miniJs.slice(teamStart, miniJs.indexOf('function renderDivisionStrip()'));
+  assert.doesNotMatch(teamBlock, /\bx\.slug\b/);
+  assert.match(teamBlock, /data-team-id=/);
+  assert.match(miniJs, /id:\s*'expert-mount-active'/);
+  assert.match(miniJs, /const acOn = acCfg\.enabled !== false;/);
+  assert.match(miniJs, /\$\('#sw-confirm'\)\.checked = confirmVal !== false;/);
+
+  const serverMjs = readFileSync(resolve(ROOT, 'vendor', 'auto-continue', 'sidecars', 'dashboard', 'server.mjs'), 'utf8');
+  const hzStart = serverMjs.indexOf('if (p === "/healthz")');
+  assert.ok(hzStart > 0);
+  assert.match(serverMjs.slice(hzStart, hzStart + 450), /Access-Control-Allow-Origin": "\*"/);
+
+  const spaMjs = readFileSync(resolve(ROOT, 'core', 'spa-proxy.mjs'), 'utf8');
+  assert.match(spaMjs, /invincible:\s*'supreme'/);
+  assert.match(spaMjs, /'zero-burn':\s*'supreme'/);
+  assert.match(spaMjs, /always:\s*'collab'/);
+  assert.match(spaMjs, /dual:\s*'collab'/);
 });

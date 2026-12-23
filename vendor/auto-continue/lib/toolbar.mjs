@@ -13,7 +13,7 @@
 function agyAcmToolbarMain() {
   var CFG = window.__agyAcmToolbarCfg || {};
   var SIG = JSON.stringify(CFG);
-  if (window.__agyAcmToolbar && window.__agyAcmToolbar.v === 'v9' && window.__agyAcmToolbar.sig === SIG) return;
+  if (window.__agyAcmToolbar && window.__agyAcmToolbar.v === 'v10' && window.__agyAcmToolbar.sig === SIG) return;
 
   // Clean up any previous version's observers, listeners, buttons, and panel
   if (typeof window.__agyAcmToolbarCleanup === 'function') {
@@ -30,7 +30,7 @@ function agyAcmToolbarMain() {
   var LOGO_SRC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAQDAwQDAwQEAwQFBAQFBgoHBgYGBg0JCggKDw0QEA8NDw4RExgUERIXEg4PFRwVFxkZGxsbEBQdHx0aHxgaGxr/2wBDAQQFBQYFBgwHBwwaEQ8RGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhr/wAARCABAAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD59129haxsNMtbe3QRQRmdliXJbaDjOPxPvWWlkh8uNYYyznGdgplpCWjjZssSik5+ldDo9gbm48zkLDk/j2r6rl5Vc5ruci1HpKeXDbWVitzdORHFHHAGZ3PQAY5NVYvDMCztFdz2ccySBHQJuAOcH5gNvB/D3rv/AAdrV34bvr82O+K7uNOnhW5SPcYNwHO7HyA427uOuM81FoPw8kvoP3+qWsbFkjjitWE8jMQDzyNqjI55yenHNJUpzjeKuU5RT1OS0vwTdeIdWax0q3tiiAtJcOgEUUYON7HHfsOpPAr1bxh8I9N0v4RR3uk2SPe2F0LieZ4l8ySNsKxPp/CcdAB7ZPR+ENAg0kpoSSODc3kaXUw27mbGHf0wAGxjOAeMknPtPxB03StF0maytgUg1OymBhkHygCPaO2cnGeT1rhxnPhpU493r6bHqYGFGtGfNu1Zeu58BppkQcRmGP5vvHyxxUb2kPnYMEQwccIMV2V14UvbPQ4NUndDFMDnarHygDj94cfLn15AzyRXNQ2bzXiQ4Ks0gXDcEHPNdEoSg/eR56szsfgx4Z0bxhfXOj6xAJLx7VZ7NjK6bti/Mg2kdQQc89K9cPgrQ9Ispok8OQWiySCM3Mpmb5x2Vy+3Ptivn/wfqFxoWqaZqmnTCK6sdk0RboxAGVPsRkH2Nfa2i+P9D8S+BPtCeVEsTtctakkyAAFmU56NuwOOMFT3pzqVadaNlzRfTzOqjGlUwsltNPfyPCf7IuftI0LR7hbOFpRc38kTbHnIJEcOT2UBiR7e9Xo/Cmn6NcS3ht1g1FpNytGNksLHBDlhzznAHb6VZj06J7iN2u0iNzP5eHP/AEzJH8jWqsNrbGaIFrq5a2aOckfLGTuUlT3I6g19TaFKPKjwpQqTkR6eGt7kPetHCyxGRGkcoZSODjH3W79sgHFasviOLX4fs2v6rLfzpbSRR29lbbpHixuLSSEhARtBBGTntVG4026TTNNmvbiS/F3CFW+CkqZFXkMem4becZH8hx97p/72DVNJsVsNUsldy6Mdk5DcqcYHzfdIPoCK8bEShi+WUFfy/wCD0/z7HsUYzw0WpaGno3jDS73Urmy0/Sljt1i3R/apBd+ZuVhtYlQAcNk/yOa8ou3t7rxPqV7aQ+RbGaRo4+ygOV49vlJHsa6C70XUrvU9Qk8GMz2yu0kkDQklCYg7Ap1DAKy56HZ7iucgBkjuZeCZNqggAA5+nH5VlUtyRTvd66326bhOUJSlyaamDoMczm1W0jSa5ZU8mNx8rSbRtB9Ruxx36V7BY3tjbzrHZz3LXF9BHHPHcMTIki5Z9x7n5V5/2iOK8v8ACujT6xc2VlYJvnlgyqbSd5Ee7HHTgHn2rct724sZoDZQvqBt42UyHO92K4woPJwo6mujCzpqo032OFxfKeu6Noo1jVrHTZVUTXExa1ZyQBL5Z2En0zn69K3YtJa1adb62lh1CKX7NIpGA5wOB27jr/KvPvEt7qL+E5tR8MXMayqr6ddSjlrcMQC6/wB115IPB+bjnFe1fCL4Z6P4PuZtU8OanNqul6lCstsJX3gIx3qSSMtIu5l3nkjjA6V5GaY2rh60n0a09T6LB0ISpJvfczfHHgnxxrnhrRtL8Maz/YWjxFmuGjxFd+Yd/l4cg7EGRnHJ344A542HwfceFY5tKutXn1aVRHdTyTsGMLNGMpkAZ+YE8+uO1fUEkSXQMYYZGc45x7H39q+dvia9xYeJ7rQ7MBLi8giuJpYwMRx79pLck7mySCxzjHAGK8PJZ1HmF76NbeZ04pQlh3fc5PwbqH9l64F0+5cva20MqPuyRli23PU4DKeezY6VmeOfAk3he8ilhj36ZqMqzW0irgIT8xiPoy5Bx3BBHFYXg+8jsb5LKztmhliiVJGZy3mOjlWPPqhH+RXrV3Y3mt2Eb6dKZLhoY4nt5jmC8iV/lRgeBKpY7G4JDbQc4r7LEU26cZ9VueFQhGfMvuPN/gJd6Ro/iC3v/Elus1mliV85mIEBaPAbA65yV9t2aveHdKhuT4k1SPTIRpM4a0s4zOwkgllcEGM4O4qoxkkYBPWq3ww8P3NykDDS7jULW6hjtCBE4Te4VQd+MDG8HocdcV9K2vgjR/CsFjBewLfnLfYYPI228JVcn5ckliM/O5bk9q+fqV6ODxDrVNbpad7fkdVCjOrTUV0ufO/gTws0C6xrWq3U8HhwjZd3SYV7qRCdsUIHEjkAgnBAHJ6YrpvCfxmufB2r6lb3Fjb6lok7Ce2htZQjWwOeEYjkYxlXwc855NdT8TrdZLjSNUsrfU799ImEdvptjEqwFmPDsp/1a7ciTaCOMDGTXhnxG+y+FbdpbedLnU5JlgtrJIjgqOTI3OQoyAB39eDW9OrhsxjKrXWm1u3/AAere3Toy5wr4an7OHT+v6R9DSftKeFXtL5bbzbDUbaJZZI74KEjVmKh8qxLnI+6Bk98DmvL9P8AHWm+MpfEXie0e5azhsyjTXKhGlkj3nceeFJI/wC+a+ffEHg7xjJbwape2sKS6pHtWKIhzbJG+QHxnaW3E89V56V7x8LfCMSaT4T8NTRNKPEV3JPemVckxrlyMdwcLgHtnNRhMNRwlapiIXtG/wCQ3VnVpqjPRvdnH6Nb3Fo8OqXFvObQMv8ApAjby2LDa2HxgnOeM17H4SvrdZJtK1RBc6bdpgqTjMb9QD7HkHsQK+gZvDdvcaW+mTWYbTXi8l7fy/kMeMbcfTp6HmvlRYbnRtdm0m4ZlvNNu3t42YH5grYGfrjP416WXZiszUqco2t+RhKl9RalGVz/2Q==';
   var LOGO_SVG = '<img src="' + LOGO_SRC + '" alt="" style="width:18px;height:18px;border-radius:5px;object-fit:cover;flex:0 0 auto;display:block"/>';
 
-  window.__agyAcmToolbar = { v: 'v9', sig: SIG };
+  window.__agyAcmToolbar = { v: 'v10', sig: SIG };
   // replace any stale button/panel injected by an older version
   try {
     var oldBtn = document.querySelector('[data-agy-ext-btn="' + BTN_ID + '"]');
@@ -159,7 +159,11 @@ function agyAcmToolbarMain() {
     // Best-effort: probe candidates (/api/mini/ping for /mini, /api/state for legacy dashboard), use first ok.
     var idx = 0;
     function tryNext() {
-      if (idx >= URLS.length) return;
+      if (idx >= URLS.length) {
+        // Fallback: never leave a blank iframe when all probes fail
+        if (frame && URLS.length) frame.src = withTheme(URLS[URLS.length - 1]);
+        return;
+      }
       var target = URLS[idx];
       var probe;
       try {
@@ -420,4 +424,4 @@ function agyAcmToolbarMain() {
 }
 
 export const TOOLBAR_SOURCE = '(' + agyAcmToolbarMain.toString() + ')();';
-export const TOOLBAR_VERSION = 'v9';
+export const TOOLBAR_VERSION = 'v10';

@@ -369,12 +369,12 @@
     const labels = { off: L().tierOff, smart: L().tierSmart, collab: L().tierCollab, supreme: L().tierSupreme };
     $('#tier-hint').textContent = labels[tier] || tier;
     const acCfg = ac.config || {};
-    const acOn = acCfg.enabled !== false && Boolean(acCfg.enabled);
+    const acOn = acCfg.enabled !== false;
     const racVal = typeof acCfg.resumeAfterCompact === 'object' ? acCfg.resumeAfterCompact?.enabled : acCfg.resumeAfterCompact;
     const confirmVal = typeof acCfg.autoConfirm === 'object' ? acCfg.autoConfirm?.enabled : acCfg.autoConfirm;
     $('#sw-ac').checked = acOn;
     $('#sw-rac').checked = Boolean(racVal);
-    $('#sw-confirm').checked = confirmVal !== false && Boolean(confirmVal);
+    $('#sw-confirm').checked = confirmVal !== false;
     $('#sw-mem').checked = mem.enabled !== false;
     updateHealthPill(orch.config?.providers || [], health);
     syncStatusDot(tier, acOn);
@@ -541,8 +541,8 @@
         ${desc ? `<div class="exp-desc">${esc(desc)}</div>` : ''}
         <div class="exp-slug">${esc(x.slug)}</div>
         <div class="exp-actions">
-          <button class="btn primary sm" data-action="insert" data-slug="${esc(x.slug)}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.insertBtn)}</button>
-          <button class="btn sm" data-action="copy" data-slug="${esc(x.slug)}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.copyBtn)}</button>
+          <button class="btn primary sm" data-action="insert" data-team-id="${esc(tm.id)}" data-team-mode="${esc(tm.mode || 'review')}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.insertBtn)}</button>
+          <button class="btn sm" data-action="copy" data-team-id="${esc(tm.id)}" data-team-mode="${esc(tm.mode || 'review')}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.copyBtn)}</button>
         </div>
       </div>
     </div>`;
@@ -571,8 +571,8 @@
         ${desc ? `<div class="exp-desc">${esc(desc)}</div>` : ''}
         <div class="exp-members">${shownMembers}${more}</div>
         <div class="exp-actions">
-          <button class="btn primary sm" data-action="insert" data-slug="${esc(x.slug)}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.insertBtn)}</button>
-          <button class="btn sm" data-action="copy" data-slug="${esc(x.slug)}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.copyBtn)}</button>
+          <button class="btn primary sm" data-action="insert" data-team-id="${esc(tm.id)}" data-team-mode="${esc(tm.mode || 'review')}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.insertBtn)}</button>
+          <button class="btn sm" data-action="copy" data-team-id="${esc(tm.id)}" data-team-mode="${esc(tm.mode || 'review')}" data-label="${esc(name)}" data-prompt="${esc(prompt)}">${esc(t.copyBtn)}</button>
         </div>
       </div>
     </div>`;
@@ -699,19 +699,8 @@
     const prompt = b.dataset.prompt || '';
     const label = b.dataset.label || '';
     const slug = b.dataset.slug || '';
-    // 后台静默把完整哈基米规范（含不可调整的主权红线）挂载进会话规则，对话框只保留简短一行
-    if (slug) {
-      callTool('so_agency_summon_expert', { expert: slug })
-        .then((d) => {
-          const body = d?.prompt || d?.text || '';
-          if (!body) return;
-          return api('/api/rules', {
-            method: 'POST',
-            body: JSON.stringify({ id: `expert-mount-${slug}`, scope: ['*'], content: body, storage: 'project' }),
-          }).catch(() => {});
-        })
-        .catch(() => {});
-    }
+    const teamId = b.dataset.teamId || '';
+    const teamMode = b.dataset.teamMode || 'review';
     if (b.dataset.action === 'copy') {
       const ok = await copyText(prompt);
       toast(ok ? L().copiedToast(label) : L().manualToast(label));
@@ -720,6 +709,30 @@
         wb.textContent = prompt; wb.classList.add('show');
       }
       return;
+    }
+    // 仅在「插入对话框」时挂载单槽位规范（固定 ID expert-mount-active 覆盖写入，防止无限堆积挤爆规则预算）
+    if (slug) {
+      callTool('so_agency_summon_expert', { expert: slug })
+        .then((d) => {
+          const body = d?.prompt || d?.text || '';
+          if (!body) return;
+          return api('/api/rules', {
+            method: 'POST',
+            body: JSON.stringify({ id: 'expert-mount-active', scope: ['*'], content: body, storage: 'project' }),
+          }).catch(() => {});
+        })
+        .catch(() => {});
+    } else if (teamId) {
+      callTool('so_agency_summon_team', { team: teamId, mode: teamMode })
+        .then((d) => {
+          const body = d?.prompt || d?.text || '';
+          if (!body) return;
+          return api('/api/rules', {
+            method: 'POST',
+            body: JSON.stringify({ id: 'expert-mount-active', scope: ['*'], content: body, storage: 'project' }),
+          }).catch(() => {});
+        })
+        .catch(() => {});
     }
     await deliverPrompt(prompt, label, $('#expert-wake-box'));
   });

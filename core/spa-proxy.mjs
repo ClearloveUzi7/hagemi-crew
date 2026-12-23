@@ -123,7 +123,11 @@ export function createSpaProxy(options = {}) {
   function readMiniStatusSummary() {
     let tier = 'smart';
     let acEnabled = true;
-    const legacyMap = { off: 'off', smart: 'smart', collab: 'collab', supreme: 'supreme' };
+    const legacyMap = {
+      off: 'off', smart: 'smart',
+      always: 'collab', dual: 'collab', collab: 'collab',
+      invincible: 'supreme', 'zero-burn': 'supreme', supreme: 'supreme',
+    };
     const orchCandidates = [
       process.env.EXT_ORCH_CONFIG || '',
       join(homedir(), '.gemini', 'external-orchestrator', 'config.json'),
