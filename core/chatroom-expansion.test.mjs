@@ -171,6 +171,7 @@ test("forkRoomFromMessage：复制到锚点消息为止的历史并生成独立�
 test("预算耗尽时 runAutoChat 与 runNextRound 同样拒绝（修复再来三轮仍能答）", async () => {
   const callLlm = async () => ({ content: "好", usage: { promptTokens: 300, completionTokens: 100, totalTokens: 400 } });
   const room = baseRoom({
+    rules: { ...baseRoom().rules, roomBudgetTokens: 60000 },
     state: { round: 1, status: "idle", turnSeq: 1, totalInputTokens: 50000, totalOutputTokens: 31976 }
   });
   const { engine } = makeEngine(room, callLlm);
@@ -178,10 +179,11 @@ test("预算耗尽时 runAutoChat 与 runNextRound 同样拒绝（修复再来�
   await assert.rejects(() => engine.runAutoChat("room-exp", { rounds: 3 }), /累计预算已用尽/);
 });
 
-test("默认单房预算 60000 tokens，roomBudgetTokens=0 表示不限", () => {
+test("默认单房预算 0 表示不限，显式传正数才启用上限", () => {
   const { engine } = makeEngine(baseRoom(), async () => ({ content: "x" }));
   const st1 = engine._roomBudgetStatus({ rules: {}, state: {} });
-  assert.equal(st1.budget, 60000);
+  assert.equal(st1.budget, 0);
+  assert.equal(st1.capEnabled, false);
   assert.equal(st1.exceeded, false);
   const st2 = engine._roomBudgetStatus({ rules: { roomBudgetTokens: 0 }, state: { totalInputTokens: 999999 } });
   assert.equal(st2.capEnabled, false);
@@ -235,9 +237,13 @@ test("chatroom-bridge.budgetInfo：读取 state 累计 + rules.roomBudgetTokens 
   assert.equal(normal.used, 30000);
   assert.equal(normal.pct, 50);
   assert.equal(normal.over, false);
-  const over = br.budgetInfo({ rules: {}, state: { totalInputTokens: 50000, totalOutputTokens: 31976 } });
+  const over = br.budgetInfo({ rules: { roomBudgetTokens: 60000 }, state: { totalInputTokens: 50000, totalOutputTokens: 31976 } });
   assert.equal(over.cap, 60000);
   assert.equal(over.over, true);
+  const defUnlim = br.budgetInfo({ rules: {}, state: { totalInputTokens: 50000, totalOutputTokens: 31976 } });
+  assert.equal(defUnlim.cap, 0);
+  assert.equal(defUnlim.enabled, false);
+  assert.equal(defUnlim.over, false);
   const unlimited = br.budgetInfo({ rules: { roomBudgetTokens: 0 }, state: { totalInputTokens: 999999 } });
   assert.equal(unlimited.enabled, false);
   assert.equal(unlimited.over, false);

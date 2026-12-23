@@ -50,7 +50,7 @@ const TEXT_MASK_PATTERNS = [
 const MASK = "[REDACTED]";
 
 /** 默认成员超时（毫秒） */
-const DEFAULT_MEMBER_TIMEOUT_MS = 120000;
+const DEFAULT_MEMBER_TIMEOUT_MS = 45000;
 
 // ---------------------------------------------------------------------------
 // 脱敏 / 文件拦截
@@ -65,6 +65,31 @@ const DEFAULT_MEMBER_TIMEOUT_MS = 120000;
  * @param {string} text
  * @returns {string}
  */
+import { prefetchUrlsFromText } from "./chatroom-url-prefetch.mjs";
+
+const MISSING_FACTS_RE = /\[缺事实\]|无法打开|点不开|看不到(?:仓库|链接|内容|代码)|缺乏(?:背景|材料|上下文|事实)|信息不足|请(?:先|老大|群主)补充|结论[：:]?\s*[「“]?待验证/i;
+export function detectMissingFacts(roundMessages = []) {
+  const valid = (Array.isArray(roundMessages) ? roundMessages : []).filter((m) => m && m.role === "assistant" && m.status !== "passed" && m.content);
+  if (!valid.length) return { shouldPause: false, missingCount: 0, total: 0 };
+  const missingCount = valid.filter((m) => MISSING_FACTS_RE.test(String(m.content))).length;
+  const shouldPause = missingCount >= 2 || (valid.length >= 2 && missingCount / valid.length >= 0.5);
+  return { shouldPause, missingCount, total: valid.length };
+}
+
+/**
+ * 剥离模型输出的 <think>...</think>（含未闭合截断）思考块，绝不污染正文或历史上下文。
+ */
+export function splitThinkBlocks(raw) {
+  const src = String(raw || "");
+  const thoughts = [];
+  const content = src.replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi, (_, inner) => {
+    const trimmed = String(inner || "").trim();
+    if (trimmed) thoughts.push(trimmed);
+    return "";
+  }).trim();
+  return { content, reasoning: thoughts.join("\n\n") };
+}
+
 export function sanitizeContextText(text) {
   if (text === null || text === undefined) return "";
   let out = String(text);
@@ -328,9 +353,11 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
     // 点名全部落空（点名了静音成员）→ 继续走后续策略
   }
 
-  // 2) 首轮盲答：所有非 chair 未静音成员并发
+  // 2) 首轮盲答：所有非 chair 未静音成员并发（共识综合者后置到第 2 轮收束）
   if (isBlindRound1 === true) {
-    return members.filter(isSpeakerEligible).map((m) => ({ ...m, _triggerReason: "首轮盲答" }));
+    const active = members.filter(isSpeakerEligible).map((m) => ({ ...m, _triggerReason: "首轮盲答" }));
+    const nonSynth = active.filter((m) => m.personaId !== "persona-synthesizer");
+    return nonSynth.length >= 2 ? nonSynth : active;
   }
 
   const policy = String(rules.speakerPolicy || room?.speakerPolicy || "round_robin");
@@ -662,11 +689,13 @@ export class ChatroomEngine {
 
   async _invokeMember(room, member, messages, controller, onDelta = null) {
     const timeoutMs = Math.max(1000, Number(room?.rules?.memberTimeoutMs) || DEFAULT_MEMBER_TIMEOUT_MS);
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    // 组合信号：房间级急停或成员超时，任一触发即中断
-    const onTimeout = () => controller?.abort(new Error("member timeout"));
-    timeoutSignal.addEventListener("abort", onTimeout, { once: true });
-    const signal = controller ? AbortSignal.any([controller.signal, timeoutSignal]) : timeoutSignal;
+    const memberCtrl = new AbortController();
+    const timer = setTimeout(
+      () => memberCtrl.abort(new Error(`成员响应超时 (${Math.round(timeoutMs / 1000)}s)`)),
+      timeoutMs
+    );
+    // 组合信号：房间级急停或单成员超时，任一触发即中断；单成员超时绝不 abort 房间级 controller
+    const signal = controller ? AbortSignal.any([controller.signal, memberCtrl.signal]) : memberCtrl.signal;
 
     const binding = member?.modelBinding || {};
     const primary = {
@@ -679,40 +708,45 @@ export class ChatroomEngine {
     };
     const attempts = [primary, fallback].filter((a) => a.providerId || a.model);
     let lastErr = null;
-    for (const attempt of attempts) {
-      const t0 = Date.now();
-      try {
-        const res = await this._callProvider(room, member, attempt, messages, signal, onDelta);
-        const text = String(res?.content || "").trim();
-        if (!text) {
-          // 推理模型额度耗尽或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
-          throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
+    try {
+      for (const attempt of attempts) {
+        const t0 = Date.now();
+        try {
+          const res = await this._callProvider(room, member, attempt, messages, signal, onDelta);
+          const { content: visibleText } = splitThinkBlocks(res?.content);
+          if (!visibleText.trim()) {
+            // 推理模型思考耗尽配额或渠道返回空字符串时，触发 fallback 容灾，绝不渲染空气泡
+            throw new Error("模型返回空内容（可能因推理思考耗尽 token 或上游抖动）");
+          }
+          this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
+          return res && typeof res === "object"
+            ? { ...res, _providerId: attempt.providerId, _model: attempt.model }
+            : res;
+        } catch (err) {
+          if (controller?.signal?.aborted) throw err; // 房间级急停：立即终止，不再容灾
+          this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
+          lastErr = err;
+          this._emit(room.id, {
+            type: "member_fallback",
+            memberId: memberKey(member),
+            from: `${primary.providerId}/${primary.model}`,
+            to: `${attempt.providerId}/${attempt.model}`,
+            error: String(err?.message || err)
+          });
         }
-        this._setModelHealth(attempt.providerId, attempt.model, "online", Date.now() - t0, "");
-        return res && typeof res === "object"
-          ? { ...res, _providerId: attempt.providerId, _model: attempt.model }
-          : res;
-      } catch (err) {
-        if (signal.aborted && !timeoutSignal.aborted) throw err; // 房间级急停：立即终止，不再容灾
-        this._setModelHealth(attempt.providerId, attempt.model, "offline", Date.now() - t0, err?.message || String(err));
-        lastErr = err;
-        this._emit(room.id, {
-          type: "member_fallback",
-          memberId: memberKey(member),
-          from: `${primary.providerId}/${primary.model}`,
-          to: `${attempt.providerId}/${attempt.model}`,
-          error: String(err?.message || err)
-        });
       }
+      throw lastErr || new Error("no provider available");
+    } finally {
+      clearTimeout(timer);
     }
-    throw lastErr || new Error("no provider available");
   }
 
   async _callProvider(room, member, attempt, messages, signal, onDelta = null) {
     const temperature = Number(member?.persona?.traits?.temperature ?? member?.temperature ?? 0.8) || 0.8;
     const lenMode = String(room?.rules?.replyLength || "medium");
     // 拆分单次回复上限（maxTokensPerReply）与单房累计预算（roomBudgetTokens），兼容历史 maxTokensPerRoom
-    const lenCap = lenMode === "short" ? 1024 : (lenMode === "medium" ? 2048 : 4096);
+    // 预留思考模型缓冲空间；<think> 块会在落盘与拼装历史前彻底剥离，不造成上下文滚雪球
+    const lenCap = lenMode === "short" ? 1024 : (lenMode === "medium" ? 2048 : 3072);
     const legacyPerReply = Number(room?.rules?.maxTokensPerRoom);
     const replyCap = Number(room?.rules?.maxTokensPerReply) || (legacyPerReply > 0 && legacyPerReply < 8192 ? legacyPerReply : 2048);
     const maxTokens = Math.min(Math.max(1024, replyCap), lenCap);
@@ -858,13 +892,20 @@ export class ChatroomEngine {
     lines.push(`\n【讨论与回复长度规则】`);
     const lenMode = String(room?.rules?.replyLength || "medium");
     if (lenMode === "short") {
-      lines.push(`- 回复长度（简短群聊风）：控制在 1~3 句话（约 40~120 字），像真实微信群聊一样精炼自然、有梗有态度，禁止写长篇大论或列一二三四小作文！`);
+      lines.push(`- 回复长度（简短群聊风）：控制在 1~2 句话（严禁超过 100 字），像真实微信群聊一样精炼自然、有梗有态度，禁止写长篇大论或列一二三四小作文！`);
     } else if (lenMode === "detailed") {
-      lines.push(`- 回复长度（详尽深度）：充分展开论据、边界条件与推演（约 300~700 字）。`);
+      lines.push(`- 回复长度（详尽深度）：直奔核心论据、边界条件与推演（约 250~500 字，禁止注水铺垫）。`);
     } else {
-      lines.push(`- 回复长度（适中）：控制在 120~260 字，观点鲜明、不啰嗦。`);
+      lines.push(`- 回复长度（适中）：严禁超过 180 字，直接给结论与关键理由，不啰嗦。`);
     }
-    lines.push(`- 对话记录中每条消息均以「[发言者]：内容」标明来源；你只需以「${myName}」本人的身份直接输出发言正文，不要在开头重复写自己的名字标签。`);
+    lines.push(`- 对话记录中每条消息均以「[发言者]：内容」标明来源；你只需以「${myName}」本人的身份直接输出发言正文，严禁在开头输出 [群主] 或 [${myName}] 方括号标签，也严禁 @ 自己。`);
+    const enforceMissingFacts =
+      room?.mode === "debate" ||
+      room?.mode === "warroom" ||
+      /网页预读失败/.test(String(contextText || ""));
+    if (enforceMissingFacts) {
+      lines.push(`- 事实底线：若讨论的核心对象（链接/仓库/产品/数据）未提供实质内容且系统未附带预读事实卡，严禁凭空猜测或套模板下“打回/通过”结论！只允许在 80 字内写明需要群主补充的 2~3 项关键信息，并在开头标注 [缺事实]。`);
+    }
     if (mentionedMe) {
       lines.push(`- 刚刚有人专门 @点名 了你（${myName}），请务必正面、具体地接住对方的话！`);
     }
@@ -945,7 +986,8 @@ export class ChatroomEngine {
       if (blind && m?.visibility === "blind" && m?.memberId && String(m.memberId) !== myId) {
         continue; // 同轮盲答互不可见
       }
-      if (m?.status === "passed") continue;
+      if (m?.status === "passed" || m?.status === "error") continue;
+      if (m.role !== "user" && !splitThinkBlocks(m.content).content) continue;
       visible.push(m);
     }
     const hasPeerMessages = visible.some((m) => m.role !== "user" && m.memberId && String(m.memberId) !== myId);
@@ -1007,9 +1049,10 @@ export class ChatroomEngine {
       }
       const speakerName = m.memberName || m.senderName || m.memberId || "成员";
       const isSelf = m.memberId && String(m.memberId) === myId;
+      const cleanBody = splitThinkBlocks(m.content).content;
       return {
         role: "assistant",
-        content: isSelf ? String(m.content || "") : `[${speakerName}]：${String(m.content || "")}`
+        content: isSelf ? cleanBody : `[${speakerName}]：${cleanBody}`
       };
     });
     // 若最后一条是其他成员的发言，追加一条极简轮次提示，驱动大模型基于他人观点展开互动
@@ -1044,7 +1087,7 @@ export class ChatroomEngine {
 
   _roomBudgetStatus(room) {
     const raw = room?.rules?.roomBudgetTokens;
-    const budget = raw === undefined || raw === null ? 60000 : Number(raw);
+    const budget = raw === undefined || raw === null ? 0 : Number(raw);
     const used = Math.max(0, (Number(room?.state?.totalInputTokens) || 0) + (Number(room?.state?.totalOutputTokens) || 0));
     if (!Number.isFinite(budget) || budget <= 0) return { exceeded: false, used, budget, capEnabled: false };
     return { exceeded: used >= budget, used, budget, capEnabled: true };
@@ -1169,13 +1212,44 @@ export class ChatroomEngine {
 
     const blindRound1 = room?.rules?.blindRound1 === true && (room?.state?.round || 0) === 0 && resolved.mentions.length === 0;
     try {
+      let prefetchedContext = "";
+      if (room?.rules?.autoFetchUrls !== false && !room?.rules?.intimate) {
+        const allMsgs = this.store.listMessages(roomId) || [];
+        const lastUser = [...allMsgs].reverse().find((m) => m.role === "user" && m.content);
+        if (lastUser) {
+          const pf = await prefetchUrlsFromText(lastUser.content, { sanitize: sanitizeContextText });
+          if (pf.items.length) {
+            this._emit(roomId, { type: "url_prefetch", items: pf.items });
+            prefetchedContext = pf.contextBlock;
+          }
+        }
+      }
       let result = await this._executeRound(roomId, {
         turnSeq,
         blind: blindRound1,
         mentions: resolved.mentions,
         contextRefs: room?.contextRefs,
-        workspacePath: room?.workspacePath
+        workspacePath: room?.workspacePath,
+        extraContextText: prefetchedContext
       });
+      // 首轮结束后、进入 autoCrossDiscuss 第 2 轮前检查缺事实刹车
+      const mf = detectMissingFacts(result.messages);
+      if (
+        blindRound1 &&
+        room?.rules?.autoCrossDiscuss === true &&
+        !controller.signal.aborted &&
+        !result.converged &&
+        (result.speakers || []).length >= 2 &&
+        mf.shouldPause
+      ) {
+        this._emit(roomId, {
+          type: "paused_missing_facts",
+          missingCount: mf.missingCount,
+          total: mf.total,
+          hint: `首轮有 ${mf.missingCount}/${mf.total} 位成员反馈缺少关键事实，已自动暂停第 2 轮，避免空转。请补充背景或附件后再继续。`,
+        });
+        return { ...result, pausedForMissingFacts: true };
+      }
       // 首轮盲答揭牌后，若开启 autoCrossDiscuss 且未急停、成员>=2，自动衔接一轮互相交锋讨论
       if (
         blindRound1 &&
@@ -1189,7 +1263,8 @@ export class ChatroomEngine {
           blind: false,
           mentions: [],
           contextRefs: room?.contextRefs,
-          workspacePath: room?.workspacePath
+          workspacePath: room?.workspacePath,
+          extraContextText: prefetchedContext
         });
       }
       return result;
@@ -1292,12 +1367,15 @@ export class ChatroomEngine {
 
   // ---------------- 单轮执行核心 ----------------
 
-  async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath }) {
+  async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath, extraContextText = "" }) {
     const room = this.store.getRoom(roomId);
     const round = (room?.state?.round || 0) + 1;
     const messages = this.store.listMessages(roomId);
 
     const ctx = loadReadOnlyContext(contextRefs, workspacePath || room?.workspacePath);
+    if (extraContextText) {
+      ctx.text = ctx.text ? `${ctx.text}\n\n${extraContextText}` : extraContextText;
+    }
     if (ctx.blocked.length > 0) {
       this._emit(roomId, { type: "context_blocked", blocked: ctx.blocked });
     }
@@ -1321,7 +1399,8 @@ export class ChatroomEngine {
     const followUpEnabled = !blind && room?.rules?.followUpMentions !== false;
     let followUpsUsed = 0;
     let budgetStopped = false;
-    const MAX_FOLLOW_UPS = 2; // 防死循环：单轮最多触发 2 次哈基米互 @ 追麦
+    const spokenInRound = new Set();
+    const MAX_FOLLOW_UPS = 2; // 防死循环：单轮最多触发 2 次哈基米互 @ 追麦，且每人每轮最多发言 1 次
     const worker = async () => {
       while (queue.length > 0 && !controller.signal.aborted && !budgetStopped) {
         const member = queue.shift();
@@ -1369,11 +1448,17 @@ export class ChatroomEngine {
               avatar: member.avatar || persona?.avatar || "",
               color: member.color || persona?.color || "",
               round,
-              content: fullText
+              content: splitThinkBlocks(fullText).content
             });
           };
           const res = await this._invokeMember(room, member, chatMessages, controller, onDelta);
-          const passed = room?.rules?.allowPass !== false && this._extractPassStatus(res.content);
+          const { content: strippedRaw, reasoning: extractedReasoning } = splitThinkBlocks(res.content);
+          const passed = room?.rules?.allowPass !== false && this._extractPassStatus(strippedRaw);
+          if (!passed && !strippedRaw.trim()) {
+            throw new Error("模型思考耗尽输出配额，正文为空");
+          }
+          const cleanContent = sanitizeContextText(strippedRaw);
+          spokenInRound.add(mid);
           const record = this.store.appendMessage(roomId, {
             role: "assistant",
             senderType: "hagemi",
@@ -1384,7 +1469,8 @@ export class ChatroomEngine {
             avatar: member.avatar || persona?.avatar || "",
             avatarUrl: member.avatarUrl || "",
             color: member.color || persona?.color || "",
-            content: sanitizeContextText(res.content),
+            content: cleanContent,
+            ...(extractedReasoning ? { reasoning: sanitizeContextText(extractedReasoning).slice(0, 4000) } : {}),
             status: passed ? "passed" : "ok",
             visibility: blind ? "blind" : "public",
             triggerReason: member._triggerReason || "",
@@ -1429,7 +1515,7 @@ export class ChatroomEngine {
                 const targetMember = (room.members || []).find((m) => memberKey(m) === targetId && !m.muted && !m.disabled);
                 if (!targetMember) continue;
                 const alreadyQueued = queue.some((q) => memberKey(q) === targetId);
-                if (!alreadyQueued) {
+                if (!alreadyQueued && !spokenInRound.has(targetId)) {
                   queue.push({ ...targetMember, _followUpMentioned: true, _triggerReason: "交叉反驳接力" });
                   followUpsUsed++;
                 }
@@ -1662,7 +1748,12 @@ export class ChatroomEngine {
       role: "assistant",
       memberId: target.memberId,
       memberName: target.memberName,
-      content: sanitizeContextText(res.content),
+      content: (() => {
+        const s = splitThinkBlocks(res.content);
+        if (!passed && !s.content.trim()) throw new Error("模型思考耗尽输出配额，正文为空");
+        return sanitizeContextText(s.content);
+      })(),
+      ...(splitThinkBlocks(res.content).reasoning ? { reasoning: sanitizeContextText(splitThinkBlocks(res.content).reasoning).slice(0, 4000) } : {}),
       status: passed ? "passed" : "regenerated",
       visibility: "public",
       round: target.round,

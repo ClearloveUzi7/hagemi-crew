@@ -46,10 +46,10 @@
     }
   }
 
-  /** 3. Room budget single source of truth: rules.roomBudgetTokens (default 60000) vs state totals */
+  /** 3. Room budget single source of truth: rules.roomBudgetTokens (default 0 = unlimited) vs state totals */
   function budgetInfo(room) {
     const capRaw = room?.rules?.roomBudgetTokens;
-    const cap = capRaw === undefined || capRaw === null ? 60000 : Number(capRaw);
+    const cap = capRaw === undefined || capRaw === null ? 0 : Number(capRaw);
     const used = Number(room?.state?.totalInputTokens || 0) + Number(room?.state?.totalOutputTokens || 0);
     const enabled = Number.isFinite(cap) && cap > 0;
     const pct = enabled ? Math.min(100, Math.round((used / cap) * 100)) : 0;
