@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { dataDir, loadState, saveState, sessionMode, log as engineLog } from './engine.mjs';
 
 const TAIL_BYTES = 64 * 1024;
-const MAX_AGE_MS = 120 * 1000;
+const MAX_AGE_MS = 600 * 1000;
 
 export function defaultBrainDir() {
   return path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
@@ -60,9 +60,9 @@ export function findPendingCompacts(brainDir = defaultBrainDir(), nowMs = Date.n
       if (j.type === 'CHECKPOINT') {
         lastCpIdx = i;
         lastCpRaw = lines[i];
-      } else if (j.type === 'PLANNER_RESPONSE' || j.type === 'GENERIC') {
-        lastFollowupIdx = i;
       } else if (j.type === 'USER_INPUT') {
+        // 只有「非 /compact 的真实用户输入」才算用户已接手；
+        // PLANNER_RESPONSE / GENERIC 是压缩后系统自动拉起的回合，不能据此判定用户接管。
         const txt = String(j.content || '');
         if (!/\/compact\b/i.test(txt)) lastFollowupIdx = i;
       }
@@ -75,7 +75,9 @@ export function findPendingCompacts(brainDir = defaultBrainDir(), nowMs = Date.n
   return hits;
 }
 
-const INJECT_CONTINUE_EXPR = `(() => {
+const DEFAULT_CONTINUE_TEXT = '继续压缩前未完成的任务';
+
+const INJECT_CONTINUE_EXPR_TEMPLATE = `(() => {
   try {
     const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="Cancel"], button[title*="Stop"], button[title*="停止"]');
     if (stopBtn && stopBtn.offsetParent !== null) return JSON.stringify({ ok: false, reason: 'busy' });
@@ -90,11 +92,11 @@ const INJECT_CONTINUE_EXPR = `(() => {
     if (cur.length > 0) return JSON.stringify({ ok: false, reason: 'input-not-empty' });
     if (input.tagName === 'TEXTAREA') {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-      if (setter) setter.call(input, '继续');
-      else input.value = '继续';
+      if (setter) setter.call(input, __CONTINUE_TEXT__);
+      else input.value = __CONTINUE_TEXT__;
       input.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
-      document.execCommand('insertText', false, '继续');
+      document.execCommand('insertText', false, __CONTINUE_TEXT__);
     }
     setTimeout(() => {
       const sendBtn = document.querySelector('button[aria-label*="Send"], button[title*="Send"], button[type="submit"]');
@@ -106,6 +108,13 @@ const INJECT_CONTINUE_EXPR = `(() => {
     return JSON.stringify({ ok: false, reason: String(e && e.message || e) });
   }
 })()`;
+
+function buildInjectExpr(text) {
+  const safe = JSON.stringify(String(text || DEFAULT_CONTINUE_TEXT));
+  return INJECT_CONTINUE_EXPR_TEMPLATE.split('__CONTINUE_TEXT__').join(safe);
+}
+
+export { DEFAULT_CONTINUE_TEXT, buildInjectExpr };
 
 export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), brainDir = defaultBrainDir(), log = () => {} } = {}) {
   if (!rawCfg || rawCfg.enabled === false) return { checked: 0, triggered: 0 };
@@ -124,6 +133,9 @@ export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), b
   if (!Array.isArray(racState.records)) racState.records = [];
 
   let triggered = 0;
+  if (!racState.attempts || typeof racState.attempts !== 'object') racState.attempts = {};
+  const MAX_ATTEMPTS = Math.max(1, Number(rac.maxAttempts) || 15);
+  const continueText = String(rac.continueText || DEFAULT_CONTINUE_TEXT);
   for (const hit of pending) {
     if (racState.handled[hit.key]) continue;
     const mode = sessionMode(dir, hit.convId);
@@ -137,7 +149,6 @@ export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), b
       continue;
     }
 
-    racState.handled[hit.key] = Date.now();
     const shouldInject = rac.mode === 'inject-foreground' && !rac.dryRun;
     let action = 'recorded-notify';
     let detail = 'compact detected';
@@ -145,10 +156,10 @@ export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), b
     if (shouldInject) {
       if (cdpSession && !cdpSession.closed) {
         try {
-          const rawRes = await cdpSession.evaluate(INJECT_CONTINUE_EXPR);
+          const rawRes = await cdpSession.evaluate(buildInjectExpr(continueText));
           const parsed = typeof rawRes === 'string' ? JSON.parse(rawRes) : (rawRes || {});
           action = parsed.ok ? 'injected-continue' : `inject-${parsed.reason || 'failed'}`;
-          detail = parsed.reason || 'sent 继续 via CDP';
+          detail = parsed.reason || `sent ${continueText} via CDP`;
         } catch (e) {
           action = 'inject-error';
           detail = String(e && e.message || e);
@@ -159,6 +170,16 @@ export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), b
       }
     }
 
+    // 只有「已注入 / 仅通知」才算终态；busy / no-cdp / error 等瞬时失败保留 pending，
+    // 由后续 tick 重试，超过 MAX_ATTEMPTS 后才永久标记 handled，避免压缩后那一轮把 key 烧掉。
+    const terminal = action === 'injected-continue' || action === 'recorded-notify';
+    const attempts = (racState.attempts[hit.key] || 0) + 1;
+    racState.attempts[hit.key] = attempts;
+    if (terminal || attempts >= MAX_ATTEMPTS) {
+      racState.handled[hit.key] = Date.now();
+      delete racState.attempts[hit.key];
+    }
+
     racState.records.unshift({
       ts: new Date().toISOString(),
       convId: hit.convId,
@@ -166,12 +187,17 @@ export async function tickCompactResume(rawCfg, cdpSession, { dir = dataDir(), b
       dryRun: !!rac.dryRun,
       action,
       detail,
+      attempts,
     });
-    if (racState.records.length > 20) racState.records.length = 20;
+    if (racState.records.length > 40) racState.records.length = 40;
     // 清理过旧 handled key（保留最近 60 条）
     const hk = Object.keys(racState.handled);
     if (hk.length > 60) {
       for (const old of hk.slice(0, hk.length - 60)) delete racState.handled[old];
+    }
+    const ak = Object.keys(racState.attempts);
+    if (ak.length > 60) {
+      for (const old of ak.slice(0, ak.length - 60)) delete racState.attempts[old];
     }
     engineLog(dir, rawCfg, `resumeAfterCompact conv=${hit.convId} action=${action} detail=${detail}`);
     log(`compact-resume ${hit.convId}: ${action}`);

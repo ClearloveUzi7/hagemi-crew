@@ -27,9 +27,11 @@
   "fakeGreenAllowOnce": false,
   "resumeAfterCompact": {
     "enabled": true,
-    "dryRun": true,
-    "mode": "notify",
-    "scope": "loop-only"
+    "dryRun": false,
+    "mode": "inject-foreground",
+    "scope": "all",
+    "continueText": "继续压缩前未完成的任务",
+    "maxAttempts": 15
   },
   "fakeGreenGuard": true
 }

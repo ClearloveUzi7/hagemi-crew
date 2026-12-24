@@ -125,6 +125,9 @@ export async function syncOnce(getConfig) {
     if (!status || status.v !== RESPONDER_VERSION) {
       throw new Error('responder status missing after sync: ' + JSON.stringify(status));
     }
+    // resumeAfterCompact 必须在 responder 门禁之前 tick：
+    // responder 未就绪并不代表 CDP 不可用，否则压缩后永不续跑。
+    await tickCompactResume(raw, s).catch(() => {});
     if (status.ok !== true) {
       lastOk = false;
       lastError = 'responder injected, waiting for store/service';
@@ -132,7 +135,6 @@ export async function syncOnce(getConfig) {
     }
     lastOk = true;
     lastError = '';
-    await tickCompactResume(raw, s).catch(() => {});
     return { ok: true, status, cfg };
   } catch (e) {
     lastError = String(e && e.message || e);
