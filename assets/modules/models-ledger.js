@@ -1811,8 +1811,101 @@ const ORCH_PRESETS = {
   kimi: { id: 'kimi', name: 'Kimi / Moonshot', protocol: 'openai', url: 'https://api.moonshot.cn/v1', models: 'moonshot-v1-8k, kimi-latest' },
   openrouter: { id: 'openrouter', name: 'OpenRouter', protocol: 'openai', url: 'https://openrouter.ai/api/v1', models: 'anthropic/claude-sonnet-4, google/gemini-2.5-pro' },
   anthropic: { id: 'anthropic', name: 'Anthropic 兼容', protocol: 'anthropic', url: 'https://api.anthropic.com', models: 'claude-3-7-sonnet-latest' },
+  gemini: { id: 'gemini', name: 'Gemini 原生', protocol: 'gemini', url: 'https://generativelanguage.googleapis.com/v1beta', models: 'gemini-2.5-pro, gemini-2.5-flash' },
+  'openai-responses': { id: 'openai-responses', name: 'OpenAI Responses', protocol: 'responses', url: 'https://api.openai.com/v1', models: 'gpt-4.1, gpt-4o' },
   ollama: { id: 'ollama', name: 'Ollama 本地', protocol: 'openai', url: 'http://127.0.0.1:11434/v1', models: 'qwen2.5-coder:14b' },
 };
+const ORCH_PROTOCOL_HINTS = {
+  openai: '支持自动补全 /v1/chat/completions，避免出现重复 /v1/v1 路径。',
+  responses: '支持自动补全 /v1/responses（OpenAI Responses API），避免重复 /v1/v1。',
+  anthropic: '支持自动补全 /v1/messages，请求头使用 x-api-key + anthropic-version。',
+  gemini: '原生 Gemini API（/v1beta/models/<model>:generateContent），请求头使用 x-goog-api-key。',
+};
+window._ORCH_SNIPPET_LANG = 'powershell';
+window._ORCH_SNIPPET_OS = 'win';
+function resolveSnippetEndpoint(protocol, baseUrl, model) {
+  const clean = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const m = String(model || 'YOUR_MODEL').trim().replace(/^models\//, '') || 'YOUR_MODEL';
+  if (protocol === 'gemini') {
+    const base = clean || 'https://generativelanguage.googleapis.com/v1beta';
+    const root = base.replace(/\/models(?:\/.*)?$/, '').replace(/:(?:streamGenerateContent|generateContent)$/, '');
+    const withVer = /\/v\d+(?:beta\d*)?$/i.test(root) ? root : `${root}/v1beta`;
+    return `${withVer}/models/${encodeURIComponent(m)}:generateContent`;
+  }
+  if (protocol === 'anthropic') {
+    const base = clean || 'https://api.anthropic.com';
+    if (base.endsWith('/messages')) return base;
+    return /\/v\d+$/i.test(base) ? `${base}/messages` : `${base}/v1/messages`;
+  }
+  if (protocol === 'responses') {
+    const base = clean || 'https://api.openai.com/v1';
+    if (base.endsWith('/responses')) return base;
+    return /\/v\d+(?:beta\d*)?$/i.test(base) ? `${base}/responses` : `${base}/v1/responses`;
+  }
+  const base = clean || 'https://api.openai.com/v1';
+  if (base.endsWith('/chat/completions')) return base;
+  return /\/v\d+(?:beta\d*)?$/i.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+}
+function buildOrchSnippet({ protocol = 'openai', baseUrl = '', apiKey = '', model = '', lang = 'powershell', os = 'win' } = {}) {
+  const m = String(model || 'YOUR_MODEL').trim() || 'YOUR_MODEL';
+  const k = String(apiKey || '').trim() || 'YOUR_API_KEY';
+  const url = resolveSnippetEndpoint(protocol, baseUrl, m);
+  let headersObj = { 'Content-Type': 'application/json' };
+  let payloadObj;
+  if (protocol === 'anthropic') {
+    headersObj['x-api-key'] = k;
+    headersObj['anthropic-version'] = '2023-06-01';
+    payloadObj = { model: m, max_tokens: 256, messages: [{ role: 'user', content: 'Hello' }] };
+  } else if (protocol === 'gemini') {
+    headersObj['x-goog-api-key'] = k;
+    payloadObj = { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] };
+  } else if (protocol === 'responses') {
+    headersObj.Authorization = `Bearer ${k}`;
+    payloadObj = { model: m, input: [{ role: 'user', content: 'Hello' }] };
+  } else {
+    headersObj.Authorization = `Bearer ${k}`;
+    payloadObj = { model: m, messages: [{ role: 'user', content: 'Hello' }] };
+  }
+  const jsonCompact = JSON.stringify(payloadObj);
+  const jsonPretty = JSON.stringify(payloadObj, null, 2);
+  if (lang === 'powershell') {
+    const hdrLines = Object.entries(headersObj).map(([hk, hv]) => `  "${hk}" = "${hv.replace(/"/g, '`"')}"`).join('\n');
+    return `$headers = @{\n${hdrLines}\n}\n$body = @'\n${jsonPretty}\n'@\nInvoke-RestMethod -Method Post -Uri "${url}" -Headers $headers -Body $body`;
+  }
+  if (lang === 'curl') {
+    const isWin = os === 'win';
+    const cont = isWin ? ' ^\n  ' : ' \\\n  ';
+    const hFlags = Object.entries(headersObj).map(([hk, hv]) => isWin ? `-H "${hk}: ${hv}"` : `-H '${hk}: ${hv}'`);
+    const bodyArg = isWin ? `-d "${jsonCompact.replace(/"/g, '\\"')}"` : `-d '${jsonCompact}'`;
+    const bin = isWin ? 'curl.exe' : 'curl';
+    return [bin, `-X POST "${url}"`, ...hFlags, bodyArg].join(cont);
+  }
+  if (lang === 'python') {
+    const hdrPy = JSON.stringify(headersObj, null, 2);
+    const bodyPy = JSON.stringify(payloadObj, null, 2);
+    return `import requests\n\nresp = requests.post(\n    ${JSON.stringify(url)},\n    headers=${hdrPy},\n    json=${bodyPy},\n    timeout=60,\n)\nresp.raise_for_status()\nprint(resp.json())`;
+  }
+  // node
+  return `const res = await fetch(${JSON.stringify(url)}, {\n  method: "POST",\n  headers: ${JSON.stringify(headersObj, null, 2)},\n  body: JSON.stringify(${jsonPretty}),\n});\nif (!res.ok) throw new Error(await res.text());\nconsole.log(await res.json());`;
+}
+function refreshOrchSnippetUI() {
+  const protocol = $('#orch-new-protocol')?.value || 'openai';
+  const hint = $('#orch-protocol-hint');
+  if (hint && ORCH_PROTOCOL_HINTS[protocol]) hint.textContent = ORCH_PROTOCOL_HINTS[protocol];
+  const codeEl = $('#orch-snippet-code');
+  if (!codeEl) return;
+  const baseUrl = ($('#orch-new-url')?.value || '').trim();
+  const apiKey = ($('#orch-new-key')?.value || '').trim();
+  const model = ($('#orch-new-default-model')?.value || '').trim() || (window._ORCH_MODAL_MODELS?.[0] || '');
+  codeEl.textContent = buildOrchSnippet({
+    protocol,
+    baseUrl,
+    apiKey,
+    model,
+    lang: window._ORCH_SNIPPET_LANG || 'powershell',
+    os: window._ORCH_SNIPPET_OS || 'win',
+  });
+}
 const REASONING_EFFORT_OPTIONS = [
   { value: '', label: '默认思考档位', short: '默认' },
   { value: 'none', label: '关闭思考 (none)', short: '关闭' },
@@ -2082,8 +2175,39 @@ window.openOrchProviderModal = (p = null) => {
     if (badCnt > 0) pruneBtn.textContent = `🗑 移除不通模型 (${badCnt})`;
   }
   window.renderOrchModalChips();
+  refreshOrchSnippetUI();
   modal.classList.add('open');
 };
+['orch-new-protocol', 'orch-new-url', 'orch-new-key'].forEach((id) => {
+  const el = $('#' + id);
+  if (!el) return;
+  el.addEventListener('input', refreshOrchSnippetUI);
+  el.addEventListener('change', refreshOrchSnippetUI);
+});
+$$('#orch-snippet-langs [data-slang]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    window._ORCH_SNIPPET_LANG = btn.dataset.slang || 'powershell';
+    $$('#orch-snippet-langs [data-slang]').forEach((b) => b.classList.toggle('active', b === btn));
+    refreshOrchSnippetUI();
+  });
+});
+$$('#orch-snippet-os [data-sos]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    window._ORCH_SNIPPET_OS = btn.dataset.sos || 'win';
+    $$('#orch-snippet-os [data-sos]').forEach((b) => b.classList.toggle('active', b === btn));
+    refreshOrchSnippetUI();
+  });
+});
+$('#btn-orch-snippet-copy')?.addEventListener('click', async () => {
+  const txt = $('#orch-snippet-code')?.textContent || '';
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast('已复制接入示例', 'ok');
+  } catch {
+    toast('剪贴板写入受限，请手动复制', 'err');
+  }
+});
 $('#btn-open-add-provider')?.addEventListener('click', () => window.openOrchProviderModal(null));
 $('#btn-close-provider-modal')?.addEventListener('click', () => $('#orch-provider-modal')?.classList.remove('open'));
 // API Key 显隐切换

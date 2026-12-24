@@ -48,6 +48,71 @@ export function normalizeAnthropicEndpoint(baseUrl, suffix = "/messages") {
   return `${clean}/v1${suffix}`;
 }
 
+export function normalizeResponsesEndpoint(baseUrl, suffix = "/responses") {
+  const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) throw new Error("Base URL 不能为空");
+  if (clean.endsWith("/responses")) {
+    if (suffix === "/responses") return clean;
+    return clean.slice(0, -"/responses".length) + suffix;
+  }
+  if (clean.endsWith("/chat/completions")) {
+    return clean.slice(0, -"/chat/completions".length) + suffix;
+  }
+  if (clean.endsWith("/models")) {
+    if (suffix === "/models") return clean;
+    return clean.slice(0, -"/models".length) + suffix;
+  }
+  if (/\/(v\d+(?:beta\d*)?|compatible-mode\/v\d+|api\/v\d+)$/i.test(clean)) {
+    return `${clean}${suffix}`;
+  }
+  return `${clean}/v1${suffix}`;
+}
+
+export function normalizeGeminiEndpoint(baseUrl, model = "", action = "generateContent") {
+  const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) throw new Error("Base URL 不能为空");
+  let url;
+  try {
+    url = new URL(clean);
+  } catch {
+    throw new Error(`无效的 Gemini Base URL: ${clean}`);
+  }
+  let pathname = url.pathname.replace(/\/+$/, "").replace(/:(?:streamGenerateContent|generateContent)$/, "");
+  const modelsIndex = pathname.lastIndexOf("/models/");
+  const existingModel = modelsIndex >= 0 ? pathname.slice(modelsIndex + 8) : "";
+  const chosenModel = String(model || "").trim().replace(/^models\//, "") || decodeURIComponent(existingModel);
+  if (!chosenModel) throw new Error("Gemini 协议需要指定模型名称");
+  if (modelsIndex >= 0) pathname = pathname.slice(0, modelsIndex);
+  else if (pathname.endsWith("/models")) pathname = pathname.slice(0, -7);
+  if (!pathname) pathname = "/v1beta";
+  url.pathname = `${pathname}/models/${encodeURIComponent(chosenModel)}:${action}`;
+  if (action === "streamGenerateContent") {
+    url.searchParams.set("alt", "sse");
+  } else if (url.searchParams.get("alt") === "sse") {
+    url.searchParams.delete("alt");
+  }
+  return url.toString();
+}
+
+export function normalizeGeminiModelsEndpoint(baseUrl) {
+  const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) throw new Error("Base URL 不能为空");
+  let url;
+  try {
+    url = new URL(clean);
+  } catch {
+    throw new Error(`无效的 Gemini Base URL: ${clean}`);
+  }
+  let pathname = url.pathname.replace(/\/+$/, "").replace(/:(?:streamGenerateContent|generateContent)$/, "");
+  const modelsIndex = pathname.lastIndexOf("/models/");
+  if (modelsIndex >= 0) pathname = pathname.slice(0, modelsIndex);
+  else if (pathname.endsWith("/models")) pathname = pathname.slice(0, -7);
+  if (!pathname) pathname = "/v1beta";
+  url.pathname = `${pathname}/models`;
+  url.searchParams.delete("alt");
+  return url.toString();
+}
+
 function safeJsonParse(str, fallback = {}) {
   if (str && typeof str === "object") return str;
   try {
@@ -511,9 +576,507 @@ export async function callAnthropic({ provider, model, messages, tools, temperat
   };
 }
 
+export function toResponsesInput(messages) {
+  const instructionParts = [];
+  const input = [];
+
+  for (const m of messages || []) {
+    if (!m) continue;
+    if (m.role === "system") {
+      if (m.content) instructionParts.push(String(m.content));
+      continue;
+    }
+    if (m.role === "user") {
+      input.push({
+        role: "user",
+        content: String(m.content || "")
+      });
+      continue;
+    }
+    if (m.role === "assistant") {
+      if (m.content) {
+        input.push({
+          role: "assistant",
+          content: String(m.content)
+        });
+      }
+      if (Array.isArray(m.tool_calls)) {
+        for (const tc of m.tool_calls) {
+          input.push({
+            type: "function_call",
+            call_id: tc.id || `call_${Date.now()}`,
+            name: tc.function?.name || "",
+            arguments: typeof tc.function?.arguments === "string"
+              ? tc.function.arguments
+              : JSON.stringify(tc.function?.arguments || {})
+          });
+        }
+      }
+      continue;
+    }
+    if (m.role === "tool") {
+      input.push({
+        type: "function_call_output",
+        call_id: m.tool_call_id || "",
+        output: String(m.content || "")
+      });
+    }
+  }
+
+  return {
+    instructions: instructionParts.join("\n\n").trim(),
+    input
+  };
+}
+
+export function parseResponsesData(data) {
+  const output = Array.isArray(data?.output) ? data.output : [];
+  const textParts = [];
+  const reasoningParts = [];
+  const toolCalls = [];
+
+  for (const item of output) {
+    if (!item) continue;
+    if (item.type === "message") {
+      const content = Array.isArray(item.content) ? item.content : [];
+      for (const c of content) {
+        if (!c) continue;
+        if ((c.type === "output_text" || c.type === "text") && typeof c.text === "string") {
+          textParts.push(c.text);
+        }
+      }
+    } else if (item.type === "reasoning") {
+      const summary = Array.isArray(item.summary) ? item.summary : [];
+      for (const s of summary) {
+        if (s?.text) reasoningParts.push(String(s.text));
+      }
+      const content = Array.isArray(item.content) ? item.content : [];
+      for (const c of content) {
+        if (c?.text) reasoningParts.push(String(c.text));
+      }
+    } else if (item.type === "function_call") {
+      toolCalls.push({
+        id: item.call_id || item.id || `call_${Date.now()}_${toolCalls.length}`,
+        type: "function",
+        function: {
+          name: item.name || "",
+          arguments: typeof item.arguments === "string"
+            ? item.arguments
+            : JSON.stringify(item.arguments || {})
+        }
+      });
+    }
+  }
+
+  const content = textParts.length > 0
+    ? textParts.join("")
+    : (typeof data?.output_text === "string" ? data.output_text : "");
+  const usageRaw = data?.usage || {};
+  const promptTokens = Number(usageRaw.input_tokens || usageRaw.prompt_tokens || 0);
+  const completionTokens = Number(usageRaw.output_tokens || usageRaw.completion_tokens || 0);
+  const totalTokens = Number(usageRaw.total_tokens || promptTokens + completionTokens);
+  const cachedTokens = Number(
+    usageRaw.input_tokens_details?.cached_tokens ||
+    usageRaw.prompt_tokens_details?.cached_tokens ||
+    0
+  );
+
+  return {
+    content,
+    reasoningContent: reasoningParts.join("\n"),
+    toolCalls,
+    finishReason: data?.status === "incomplete"
+      ? (data?.incomplete_details?.reason || "length")
+      : (toolCalls.length > 0 ? "tool_calls" : (data?.status || "stop")),
+    usage: { promptTokens, completionTokens, totalTokens, cachedTokens }
+  };
+}
+
+export function parseResponsesSseText(sseText) {
+  const lines = String(sseText || "").split(/\r?\n/);
+  let content = "";
+  let reasoningContent = "";
+  let finishReason = "";
+  let usageRaw = {};
+  const toolMap = new Map();
+  let completedPayload = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    let ev;
+    try {
+      ev = JSON.parse(payload);
+    } catch {
+      continue;
+    }
+    if (ev?.type === "response.completed" && ev.response) {
+      completedPayload = ev.response;
+      continue;
+    }
+    if (ev?.type === "error" || ev?.error) {
+      const msg = ev?.error?.message || ev?.message || JSON.stringify(ev?.error || ev);
+      throw new Error(`上游 Responses 流式错误: ${String(msg).slice(0, 320)}`);
+    }
+    if (ev?.type === "response.output_text.delta" && typeof ev.delta === "string") {
+      content += ev.delta;
+    } else if (ev?.type === "response.reasoning_summary_text.delta" && typeof ev.delta === "string") {
+      reasoningContent += ev.delta;
+    } else if (ev?.type === "response.function_call_arguments.delta" && typeof ev.delta === "string") {
+      const key = ev.item_id || String(ev.output_index ?? 0);
+      if (!toolMap.has(key)) {
+        toolMap.set(key, { id: ev.item_id || key, name: "", arguments: "" });
+      }
+      toolMap.get(key).arguments += ev.delta;
+    } else if (ev?.type === "response.output_item.done" && ev.item?.type === "function_call") {
+      const item = ev.item;
+      const key = item.id || item.call_id || String(ev.output_index ?? toolMap.size);
+      toolMap.set(key, {
+        id: item.call_id || item.id || key,
+        name: item.name || "",
+        arguments: typeof item.arguments === "string"
+          ? item.arguments
+          : JSON.stringify(item.arguments || {})
+      });
+    }
+    if (ev?.response?.usage) {
+      usageRaw = { ...usageRaw, ...ev.response.usage };
+    }
+    if (ev?.response?.status) {
+      finishReason = ev.response.status;
+    }
+  }
+
+  if (completedPayload) {
+    const parsed = parseResponsesData(completedPayload);
+    if (parsed.content || parsed.toolCalls.length > 0 || parsed.usage.totalTokens > 0) {
+      return parsed;
+    }
+  }
+
+  const toolCalls = Array.from(toolMap.values())
+    .map((tc, idx) => ({
+      id: tc.id || `call_${Date.now()}_${idx}`,
+      type: "function",
+      function: { name: tc.name || "", arguments: tc.arguments || "{}" }
+    }))
+    .filter((tc) => Boolean(tc.function.name));
+
+  const promptTokens = Number(usageRaw.input_tokens || usageRaw.prompt_tokens || 0);
+  const completionTokens = Number(usageRaw.output_tokens || usageRaw.completion_tokens || 0);
+  return {
+    content,
+    reasoningContent,
+    toolCalls,
+    finishReason: toolCalls.length > 0 ? "tool_calls" : (finishReason || "stop"),
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens: Number(usageRaw.total_tokens || promptTokens + completionTokens),
+      cachedTokens: Number(usageRaw.input_tokens_details?.cached_tokens || 0)
+    }
+  };
+}
+
+export async function callResponses({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
+  const endpoint = normalizeResponsesEndpoint(provider.baseUrl, "/responses");
+  const headers = {
+    "Content-Type": "application/json",
+    ...(provider.headers && typeof provider.headers === "object" ? provider.headers : {})
+  };
+  if (provider.apiKey && String(provider.apiKey).trim()) {
+    headers.Authorization = `Bearer ${String(provider.apiKey).trim()}`;
+  }
+
+  const converted = toResponsesInput(messages);
+  const body = {
+    model,
+    input: converted.input
+  };
+  if (converted.instructions) {
+    body.instructions = converted.instructions;
+  }
+  const isReasoner = isReasoningModel(model, resolveIsReasoningFlag(provider, model));
+  if (temperature !== undefined && temperature !== null && !isReasoner) {
+    body.temperature = temperature;
+  }
+  if (maxTokens !== undefined && maxTokens !== null) {
+    body.max_output_tokens = maxTokens;
+  }
+  if (Array.isArray(tools) && tools.length > 0) {
+    body.tools = tools.map((t) => ({
+      type: "function",
+      name: t.function?.name || t.name || "",
+      description: t.function?.description || t.description || "",
+      parameters: t.function?.parameters || t.parameters || { type: "object", properties: {} }
+    }));
+  }
+  const normalizedEffort = String(reasoningEffort || "").trim().toLowerCase();
+  if (normalizedEffort && normalizedEffort !== "default" && normalizedEffort !== "auto" && normalizedEffort !== "none") {
+    body.reasoning = { effort: normalizedEffort };
+  }
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res));
+  }
+  const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+  if (ct.includes("text/event-stream")) {
+    return {
+      ...parseResponsesSseText(await res.text()),
+      reasoningEffort: body.reasoning?.effort || ""
+    };
+  }
+  const data = await res.json();
+  return {
+    ...parseResponsesData(data),
+    reasoningEffort: body.reasoning?.effort || ""
+  };
+}
+
+export function toGeminiRequest(messages, tools = null) {
+  const systemParts = [];
+  const contents = [];
+  const callIdToName = new Map();
+
+  for (const m of messages || []) {
+    if (!m) continue;
+    if (m.role === "system") {
+      if (m.content) systemParts.push({ text: String(m.content) });
+      continue;
+    }
+    if (m.role === "user") {
+      const part = { text: String(m.content || "") };
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === "user" && Array.isArray(prev.parts)) {
+        prev.parts.push(part);
+      } else {
+        contents.push({ role: "user", parts: [part] });
+      }
+      continue;
+    }
+    if (m.role === "assistant") {
+      const parts = [];
+      if (m.content) {
+        parts.push({ text: String(m.content) });
+      }
+      if (Array.isArray(m.tool_calls)) {
+        for (const tc of m.tool_calls) {
+          const name = tc.function?.name || "";
+          if (tc.id && name) callIdToName.set(tc.id, name);
+          parts.push({
+            functionCall: {
+              name,
+              args: safeJsonParse(tc.function?.arguments, {})
+            }
+          });
+        }
+      }
+      if (parts.length > 0) {
+        contents.push({ role: "model", parts });
+      }
+      continue;
+    }
+    if (m.role === "tool") {
+      const name = m.name || callIdToName.get(m.tool_call_id) || "tool";
+      const parsed = safeJsonParse(m.content, null);
+      const responseObj = (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        ? parsed
+        : { result: String(m.content || "") };
+      const part = {
+        functionResponse: {
+          name,
+          response: responseObj
+        }
+      };
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === "user" && Array.isArray(prev.parts) && prev.parts.some((p) => p.functionResponse)) {
+        prev.parts.push(part);
+      } else {
+        contents.push({ role: "user", parts: [part] });
+      }
+    }
+  }
+
+  const req = { contents };
+  if (systemParts.length > 0) {
+    req.systemInstruction = { parts: systemParts };
+  }
+  if (Array.isArray(tools) && tools.length > 0) {
+    req.tools = [{
+      functionDeclarations: tools.map((t) => ({
+        name: t.function?.name || t.name || "",
+        description: t.function?.description || t.description || "",
+        parameters: t.function?.parameters || t.parameters || { type: "object", properties: {} }
+      }))
+    }];
+  }
+  return req;
+}
+
+export function parseGeminiData(data) {
+  const candidate = data?.candidates?.[0] || {};
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  const textParts = [];
+  const thinkingParts = [];
+  const toolCalls = [];
+
+  for (const p of parts) {
+    if (!p) continue;
+    if (p.thought === true && typeof p.text === "string") {
+      thinkingParts.push(p.text);
+    } else if (typeof p.text === "string") {
+      textParts.push(p.text);
+    } else if (p.functionCall) {
+      toolCalls.push({
+        id: p.functionCall.id || `call_${Date.now()}_${toolCalls.length}`,
+        type: "function",
+        function: {
+          name: p.functionCall.name || "",
+          arguments: JSON.stringify(p.functionCall.args || {})
+        }
+      });
+    }
+  }
+
+  const um = data?.usageMetadata || {};
+  const promptTokens = Number(um.promptTokenCount || 0);
+  const completionTokens = Number(um.candidatesTokenCount || 0) + Number(um.thoughtsTokenCount || 0);
+  const totalTokens = Number(um.totalTokenCount || promptTokens + completionTokens);
+  const cachedTokens = Number(um.cachedContentTokenCount || 0);
+
+  return {
+    content: textParts.join(""),
+    reasoningContent: thinkingParts.join(""),
+    toolCalls,
+    finishReason: candidate.finishReason || (toolCalls.length > 0 ? "tool_calls" : ""),
+    usage: { promptTokens, completionTokens, totalTokens, cachedTokens }
+  };
+}
+
+export function parseGeminiSseText(sseText) {
+  const lines = String(sseText || "").split(/\r?\n/);
+  let content = "";
+  let reasoningContent = "";
+  let finishReason = "";
+  const toolCalls = [];
+  let usageRaw = {};
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    let chunk;
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      continue;
+    }
+    if (chunk?.error) {
+      const msg = chunk.error?.message || JSON.stringify(chunk.error);
+      throw new Error(`上游 Gemini 流式错误: ${String(msg).slice(0, 320)}`);
+    }
+    const parsed = parseGeminiData(chunk);
+    content += parsed.content;
+    reasoningContent += parsed.reasoningContent;
+    if (parsed.toolCalls.length > 0) toolCalls.push(...parsed.toolCalls);
+    if (parsed.finishReason) finishReason = parsed.finishReason;
+    if (chunk?.usageMetadata) usageRaw = { ...usageRaw, ...chunk.usageMetadata };
+  }
+
+  const promptTokens = Number(usageRaw.promptTokenCount || 0);
+  const completionTokens = Number(usageRaw.candidatesTokenCount || 0) + Number(usageRaw.thoughtsTokenCount || 0);
+  return {
+    content,
+    reasoningContent,
+    toolCalls,
+    finishReason: finishReason || (toolCalls.length > 0 ? "tool_calls" : ""),
+    usage: {
+      promptTokens,
+      completionTokens,
+      totalTokens: Number(usageRaw.totalTokenCount || promptTokens + completionTokens),
+      cachedTokens: Number(usageRaw.cachedContentTokenCount || 0)
+    }
+  };
+}
+
+const GEMINI_THINKING_BUDGETS = {
+  none: 0,
+  minimal: 512,
+  low: 1024,
+  medium: 4096,
+  high: 8192,
+  xhigh: 16384
+};
+
+export async function callGemini({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
+  const endpoint = normalizeGeminiEndpoint(provider.baseUrl, model, "generateContent");
+  const headers = {
+    "Content-Type": "application/json",
+    ...(provider.headers && typeof provider.headers === "object" ? provider.headers : {})
+  };
+  if (provider.apiKey && String(provider.apiKey).trim()) {
+    headers["x-goog-api-key"] = String(provider.apiKey).trim();
+  }
+
+  const body = toGeminiRequest(messages, tools);
+  const generationConfig = {};
+  if (temperature !== undefined && temperature !== null) {
+    generationConfig.temperature = temperature;
+  }
+  if (maxTokens !== undefined && maxTokens !== null) {
+    generationConfig.maxOutputTokens = maxTokens;
+  }
+  const normalizedEffort = String(reasoningEffort || "").trim().toLowerCase();
+  if (normalizedEffort && Object.hasOwn(GEMINI_THINKING_BUDGETS, normalizedEffort)) {
+    generationConfig.thinkingConfig = {
+      thinkingBudget: GEMINI_THINKING_BUDGETS[normalizedEffort]
+    };
+  }
+  if (Object.keys(generationConfig).length > 0) {
+    body.generationConfig = generationConfig;
+  }
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res));
+  }
+  const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+  if (ct.includes("text/event-stream")) {
+    return {
+      ...parseGeminiSseText(await res.text()),
+      reasoningEffort: normalizedEffort || ""
+    };
+  }
+  const data = await res.json();
+  return {
+    ...parseGeminiData(data),
+    reasoningEffort: normalizedEffort || ""
+  };
+}
+
 export async function callSingleProvider({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal }) {
   if (provider.protocol === "anthropic") {
     return callAnthropic({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
+  }
+  if (provider.protocol === "gemini") {
+    return callGemini({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
+  }
+  if (provider.protocol === "responses") {
+    return callResponses({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
   }
   return callOpenAI({ provider, model, messages, tools, temperature, maxTokens, reasoningEffort, signal });
 }
@@ -523,6 +1086,24 @@ export async function fetchProviderModels(provider, options = {}) {
   const signal = (Number.isFinite(optTimeoutMs) && optTimeoutMs > 0)
     ? AbortSignal.timeout(optTimeoutMs)
     : (options?.signal || AbortSignal.timeout(Math.min(30000, provider.timeoutMs || 20000)));
+  if (provider.protocol === "gemini") {
+    const endpoint = normalizeGeminiModelsEndpoint(provider.baseUrl);
+    const headers = {
+      ...(provider.headers && typeof provider.headers === "object" ? provider.headers : {})
+    };
+    if (provider.apiKey && String(provider.apiKey).trim()) {
+      headers["x-goog-api-key"] = String(provider.apiKey).trim();
+    }
+    const res = await fetch(endpoint, { method: "GET", headers, signal });
+    if (!res.ok) {
+      throw new Error(`该 Gemini 渠道不支持自动拉取模型列表 (${await readHttpError(res)})，请手动填写模型名`);
+    }
+    const data = await res.json();
+    const list = Array.isArray(data?.models) ? data.models : (Array.isArray(data?.data) ? data.data : []);
+    return list
+      .map((m) => String(typeof m === "string" ? m : (m?.name || m?.id || "")).replace(/^models\//, ""))
+      .filter(Boolean);
+  }
   if (provider.protocol === "anthropic") {
     const endpoint = normalizeAnthropicEndpoint(provider.baseUrl, "/models");
     const headers = {

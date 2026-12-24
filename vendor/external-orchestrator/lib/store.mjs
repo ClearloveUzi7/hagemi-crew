@@ -64,6 +64,24 @@ export const PROVIDER_PRESETS = [
     defaultModel: "claude-sonnet-4-20250514"
   },
   {
+    preset: "gemini",
+    name: "Gemini 原生",
+    tag: "官方",
+    protocol: "gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    models: ["gemini-2.5-pro", "gemini-2.5-flash"],
+    defaultModel: "gemini-2.5-flash"
+  },
+  {
+    preset: "openai-responses",
+    name: "OpenAI Responses",
+    tag: "自定义",
+    protocol: "responses",
+    baseUrl: "https://api.openai.com/v1",
+    models: ["gpt-4.1", "gpt-4o"],
+    defaultModel: "gpt-4.1"
+  },
+  {
     preset: "ollama",
     name: "Ollama 本地",
     tag: "本地",
@@ -811,10 +829,11 @@ export class OrchestratorStore {
       throw new Error("无效的渠道配置对象");
     }
     const name = String(input.name || "").trim();
-    const protocol = input.protocol === "anthropic" ? "anthropic" : input.protocol === "openai" ? "openai" : null;
+    const ALLOWED_PROTOCOLS = new Set(["openai", "responses", "anthropic", "gemini"]);
+    const protocol = ALLOWED_PROTOCOLS.has(input.protocol) ? input.protocol : null;
     const baseUrl = String(input.baseUrl || "").trim();
     if (!name) throw new Error("渠道名称不能为空");
-    if (!protocol) throw new Error("协议类型必须为 openai 或 anthropic");
+    if (!protocol) throw new Error("协议类型必须为 openai、responses、anthropic 或 gemini");
     if (!baseUrl) throw new Error("Base URL 不能为空");
 
     const cfg = this.readRawConfig();

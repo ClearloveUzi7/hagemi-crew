@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPort, findChatPage, CdpSession } from './cdp.mjs';
+import { readPort, findChatPage, findChatPageForConv, CdpSession } from './cdp.mjs';
 import { sanitizeAutoConfirmTools } from './engine.mjs';
 import { tickCompactResume } from './compact-resume.mjs';
 import { RESPONDER_VERSION } from './responder.js';
@@ -100,11 +100,41 @@ function parseStatus(raw) {
   return st && typeof st === 'object' ? st : null;
 }
 
+// resumeAfterCompact may need a chat page for a conversation other than the one
+// the responder session happens to be attached to; resolve it on demand.
+let convSession = null;
+async function sessionForConv(convId) {
+  const urlOf = (x) => String((x && x.page && x.page.url) || '');
+  const want = '/c/' + convId;
+  if (session && !session.closed && urlOf(session).includes(want)) return session;
+  if (convSession && !convSession.closed && urlOf(convSession).includes(want)) return convSession;
+  const port = readPort();
+  if (!port) return null;
+  let page = null;
+  try { page = await findChatPageForConv(port, convId); } catch (e) { return null; }
+  if (!page) return null;
+  if (convSession && convSession.page && convSession.page.id !== page.id) {
+    try { convSession.close(); } catch (e) {}
+    convSession = null;
+  }
+  try {
+    convSession = await new CdpSession(page).connect();
+    convSession.closed = false;
+  } catch (e) {
+    convSession = null;
+    return null;
+  }
+  return convSession;
+}
+
 export async function syncOnce(getConfig) {
   const raw = getConfig() || {};
   const cfg = buildCfg(raw);
   const cfgJson = JSON.stringify(cfg);
   const s = await ensureConnected();
+  // resumeAfterCompact must tick before EVERY gate (no CDP / responder not ok):
+  // a missing CDP session only means skipped-no-cdp (key kept for retry), never "never ticked".
+  await tickCompactResume(raw, s, { resolveSession: sessionForConv }).catch((e) => logErrorThrottled('compact-resume: ' + (e && e.message || e)));
   if (!s) { lastOk = false; lastSyncAt = Date.now(); return { ok: false, error: lastError, cfg }; }
   try {
     await maybeInstallToolbar(s);
@@ -125,9 +155,6 @@ export async function syncOnce(getConfig) {
     if (!status || status.v !== RESPONDER_VERSION) {
       throw new Error('responder status missing after sync: ' + JSON.stringify(status));
     }
-    // resumeAfterCompact 必须在 responder 门禁之前 tick：
-    // responder 未就绪并不代表 CDP 不可用，否则压缩后永不续跑。
-    await tickCompactResume(raw, s).catch(() => {});
     if (status.ok !== true) {
       lastOk = false;
       lastError = 'responder injected, waiting for store/service';

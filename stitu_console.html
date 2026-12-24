@@ -4,8 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>哈基米工程队 · HaGemi Crew</title>
-  <link rel="stylesheet" href="/assets/console.css?v=2.5.4">
-<link rel="stylesheet" href="/assets/chatroom.css?v=2.5.4" />
+  <link rel="stylesheet" href="/assets/console.css?v=2.5.5">
+<link rel="stylesheet" href="/assets/chatroom.css?v=2.5.5" />
 <link rel="stylesheet" href="/assets/visuals.css" />
 </head>
 <body>
@@ -1603,10 +1603,12 @@
         <input type="text" id="orch-new-tag" value="自定义" placeholder="自定义" />
       </div>
       <div>
-        <label class="lbl" title="必填项：选择该渠道兼容的 API 接口协议（OpenAI 或 Anthropic）">接口协议 <span style="color:var(--err,#f87171);cursor:help" title="必填项">*</span></label>
+        <label class="lbl" title="必填项：选择该渠道兼容的 API 接口协议（OpenAI / Responses / Anthropic / Gemini）">接口协议 <span style="color:var(--err,#f87171);cursor:help" title="必填项">*</span></label>
         <select class="inp" id="orch-new-protocol">
           <option value="openai">OpenAI 兼容 (/chat/completions)</option>
+          <option value="responses">OpenAI Responses (/v1/responses)</option>
           <option value="anthropic">Anthropic 兼容 (/v1/messages)</option>
+          <option value="gemini">Gemini 原生 (generateContent)</option>
         </select>
       </div>
     </div>
@@ -1631,7 +1633,7 @@
     <div>
       <label class="lbl" title="必填项：模型接口基础地址（如 https://api.deepseek.com/v1）">Base URL <span style="color:var(--err,#f87171);cursor:help" title="必填项">*</span></label>
       <input type="text" id="orch-new-url" placeholder="例如：https://api.deepseek.com/v1 或 http://127.0.0.1:8788/v1" />
-      <div class="dim" style="font-size:11px;margin-top:3px">支持自动补全 /v1/chat/completions，避免出现重复 /v1/v1 路径。</div>
+      <div class="dim" id="orch-protocol-hint" style="font-size:11px;margin-top:3px">支持自动补全 /v1/chat/completions，避免出现重复 /v1/v1 路径。</div>
     </div>
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -1685,6 +1687,25 @@
       <label class="lbl">自定义附加请求头 Headers（可选 JSON）</label>
       <textarea class="inp" id="orch-new-headers" style="min-height:54px;font-size:12px" placeholder='例如：{"HTTP-Referer":"https://example.com"}'></textarea>
     </div>
+    <details id="orch-snippet-box" style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--glass)">
+      <summary style="cursor:pointer;font-size:12px;font-weight:600;user-select:none">接入示例生成器（PowerShell / curl / Python / Node）</summary>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0 6px">
+        <div class="view-tabs" id="orch-snippet-langs" style="padding:2px">
+          <button type="button" class="view-tab active" data-slang="powershell" style="padding:2px 8px;font-size:11px">PowerShell</button>
+          <button type="button" class="view-tab" data-slang="curl" style="padding:2px 8px;font-size:11px">curl</button>
+          <button type="button" class="view-tab" data-slang="python" style="padding:2px 8px;font-size:11px">Python</button>
+          <button type="button" class="view-tab" data-slang="node" style="padding:2px 8px;font-size:11px">Node</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <div class="view-tabs" id="orch-snippet-os" style="padding:2px">
+            <button type="button" class="view-tab active" data-sos="win" style="padding:2px 8px;font-size:11px">Windows</button>
+            <button type="button" class="view-tab" data-sos="unix" style="padding:2px 8px;font-size:11px">macOS · Linux</button>
+          </div>
+          <button type="button" class="btn ghost" id="btn-orch-snippet-copy" style="padding:3px 9px;font-size:11px">复制示例</button>
+        </div>
+      </div>
+      <pre id="orch-snippet-code" class="term" style="margin:0;padding:8px 10px;font-size:11px;line-height:1.45;max-height:200px;overflow:auto;white-space:pre"></pre>
+    </details>
     <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--border)">
       <button class="btn ghost" id="btn-cancel-provider-modal">取消</button>
       <button class="btn primary" id="btn-orch-save-provider">保存渠道</button>
@@ -1735,30 +1756,30 @@
   </div>
 </div>
 
-<script src="/assets/modules/app-core.js?v=2.5.4"></script>
-<script src="/assets/modules/ui-store.js?v=2.5.4"></script>
-<script src="/assets/modules/lang-detect.js?v=2.5.4"></script>
-<script src="/assets/modules/i18n.js?v=2.5.4"></script>
-<script src="/assets/modules/health-sparkline.js?v=2.5.4"></script>
-<script src="/assets/modules/cockpit-swimlane.js?v=2.5.4"></script>
-<script src="/assets/modules/weekly-poster.js?v=2.5.4"></script>
-<script src="/assets/modules/models-ledger.js?v=2.5.4"></script>
-<script src="/assets/modules/orch-xray.js?v=2.5.4"></script>
-<script src="/assets/modules/experts.js?v=2.5.4"></script>
-<script src="/assets/modules/cockpit.js?v=2.5.4"></script>
-<script src="/assets/modules/skills.js?v=2.5.4"></script>
-<script src="/assets/modules/guard.js?v=2.5.4"></script>
-<script src="/assets/modules/system-ops.js?v=2.5.4"></script>
-<script src="/assets/modules/roi-viz.js?v=2.5.4"></script>
-<script src="/assets/modules/pipeline-ui.js?v=2.5.4"></script>
-<script src="/assets/modules/chatroom-visuals.js?v=2.5.4"></script>
-<script src="/assets/modules/chatroom-bridge.js?v=2.5.4"></script>
-<script src="/assets/modules/chatroom-theater.js?v=2.5.4"></script>
+<script src="/assets/modules/app-core.js?v=2.5.5"></script>
+<script src="/assets/modules/ui-store.js?v=2.5.5"></script>
+<script src="/assets/modules/lang-detect.js?v=2.5.5"></script>
+<script src="/assets/modules/i18n.js?v=2.5.5"></script>
+<script src="/assets/modules/health-sparkline.js?v=2.5.5"></script>
+<script src="/assets/modules/cockpit-swimlane.js?v=2.5.5"></script>
+<script src="/assets/modules/weekly-poster.js?v=2.5.5"></script>
+<script src="/assets/modules/models-ledger.js?v=2.5.5"></script>
+<script src="/assets/modules/orch-xray.js?v=2.5.5"></script>
+<script src="/assets/modules/experts.js?v=2.5.5"></script>
+<script src="/assets/modules/cockpit.js?v=2.5.5"></script>
+<script src="/assets/modules/skills.js?v=2.5.5"></script>
+<script src="/assets/modules/guard.js?v=2.5.5"></script>
+<script src="/assets/modules/system-ops.js?v=2.5.5"></script>
+<script src="/assets/modules/roi-viz.js?v=2.5.5"></script>
+<script src="/assets/modules/pipeline-ui.js?v=2.5.5"></script>
+<script src="/assets/modules/chatroom-visuals.js?v=2.5.5"></script>
+<script src="/assets/modules/chatroom-bridge.js?v=2.5.5"></script>
+<script src="/assets/modules/chatroom-theater.js?v=2.5.5"></script>
 
-<script src="/assets/chatroom.js?v=2.5.4"></script>
-<script src="/assets/modules/cmd-palette.js?v=2.5.4"></script>
-<script src="/assets/modules/onboarding-wizard.js?v=2.5.4"></script>
-<script src="/assets/modules/host-quota.js?v=2.5.4"></script>
+<script src="/assets/chatroom.js?v=2.5.5"></script>
+<script src="/assets/modules/cmd-palette.js?v=2.5.5"></script>
+<script src="/assets/modules/onboarding-wizard.js?v=2.5.5"></script>
+<script src="/assets/modules/host-quota.js?v=2.5.5"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

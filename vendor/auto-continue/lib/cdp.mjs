@@ -56,6 +56,14 @@ export async function findChatPage(port) {
   return list.find((t) => t.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\/c\//.test(t.url || '')) || null;
 }
 
+export async function findChatPageForConv(port, convId) {
+  const id = String(convId || '').trim();
+  if (!id) return null;
+  const targets = await getJson(port, '/json/list');
+  const list = Array.isArray(targets) ? targets : [];
+  return list.find((t) => t.type === 'page' && String(t.url || '').includes('/c/' + id)) || null;
+}
+
 export class CdpSession {
   constructor(page, opts = {}) {
     this.page = page;
