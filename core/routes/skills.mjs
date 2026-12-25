@@ -712,14 +712,29 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
 
         const EDITORIAL_ORGS = new Set(['vercel-labs', 'anthropics', 'google', 'openai', 'cloudflare', 'supabase', 'microsoft', 'stripe', 'emilkowalski', 'expo', 'remotion-dev', 'better-auth', 'langchain-ai', 'modelcontextprotocol']);
+        const UNTRUSTED_HOST_RE = /(?:^|[./:@])surge\.sh(?:[/?:#]|$)/i;
+        const SUSPICIOUS_KIT_REPO_RE = /\/[^/\s]+-kit(?:$|[/?#])/i;
+        const isUntrustedSource = (rec) => {
+          const hay = `${rec?.source || ''} ${rec?.url || ''} ${rec?.githubUrl || ''}`;
+          return UNTRUSTED_HOST_RE.test(hay);
+        };
+        const isSuspiciousKitRepo = (rec) => {
+          const src = String(rec?.source || '');
+          const owner = src.split('/')[0].toLowerCase();
+          if (EDITORIAL_ORGS.has(owner)) return false;
+          return SUSPICIOUS_KIT_REPO_RE.test(src) || SUSPICIOUS_KIT_REPO_RE.test(String(rec?.githubUrl || ''));
+        };
         // 统一评级：按官方组织 / 安装量 / SkillForge 评分综合计算 S/A/B
+        // 防刷榜：非官方组织不得仅凭安装量直上 S 级；命中不可信托管域名（如 surge.sh）强制封顶 B 级
         const computeTier = (src, installs, rating = 0, ratingCount = 0) => {
-          const owner = String(src || '').split('/')[0].toLowerCase();
+          const s = String(src || '');
+          if (UNTRUSTED_HOST_RE.test(s)) return 'B';
+          const owner = s.split('/')[0].toLowerCase();
           const inst = Number(installs) || 0;
           const rt = Number(rating) || 0;
           const rc = Number(ratingCount) || 0;
-          if ((EDITORIAL_ORGS.has(owner) && inst >= 5000) || inst >= 80000 || (rt >= 4.9 && rc >= 20 && inst >= 10000)) return 'S';
-          if (EDITORIAL_ORGS.has(owner) || inst >= 3000 || (rt >= 4.7 && rc >= 5 && inst >= 500)) return 'A';
+          if ((EDITORIAL_ORGS.has(owner) && inst >= 5000) || (rt >= 4.9 && rc >= 20 && inst >= 10000)) return 'S';
+          if (EDITORIAL_ORGS.has(owner) || (rt >= 4.7 && rc >= 5 && inst >= 500) || (inst >= 3000 && !SUSPICIOUS_KIT_REPO_RE.test(s))) return 'A';
           return 'B';
         };
 
@@ -976,7 +991,15 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             }
           }
         }
-        let skills = [...merged.values()];
+        let skills = [...merged.values()].map((sk) => {
+          if (isUntrustedSource(sk)) {
+            return { ...sk, tier: 'B', risk: 'high', untrustedSource: true, securityWarning: '命中不可信免费托管域名（如 surge.sh），谨防刷榜投毒' };
+          }
+          if (isSuspiciousKitRepo(sk)) {
+            return { ...sk, suspiciousRepoPattern: true, securityWarning: sk.securityWarning || '仓库名以 -kit 结尾且非官方组织，请核对完整 owner/repo' };
+          }
+          return sk;
+        });
         // 选定 SkillForge 领域时，对 skills.sh / Antigravity 来源按领域词做交集过滤，避免混入无关领域结果
         if (sfDomain) {
           const needTokens = sfDomain.split(/[-_\s]+/).map(w => w.toLowerCase()).filter(w => w.length >= 3);
