@@ -84,6 +84,7 @@ const steps = [
 "core/skill-lock.test.mjs",
 "core/goldfish-premise.test.mjs",
 "core/cli-bridges/cli-bridges.test.mjs",
+"core/wave4-ops.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

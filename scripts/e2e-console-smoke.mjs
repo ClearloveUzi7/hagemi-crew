@@ -336,6 +336,10 @@ async function run() {
       if (p === "/api/orch/vault/status") return json(route, 200, { ok: true, vault: { backend: "windows-dpapi", available: true }, providersTotal: 0, vaultProtectedCount: 0, plaintextCount: 0 });
       if (p === "/api/orch/vault/migrate") return json(route, 200, { ok: true, migrated: 0, skipped: 0 });
       if (p.startsWith("/api/system/proxy/")) return json(route, 200, { ok: true, config: { enabled: false, proxyUrl: "", extraBypass: [], mandatoryBypass: ["localhost", "127.0.0.1"] }, candidates: [], reachable: [] });
+      if (p === "/api/system/briefing") return json(route, 200, { ok: true, today: [], waitingOnYou: [], blockedOrStalled: [], markdown: "### Chief of Staff" });
+      if (p === "/api/system/companions") return json(route, 200, { ok: true, pluginsDir: "", companions: [], rejected: [] });
+      if (p === "/api/system/update/channel") return json(route, 200, { ok: true, channel: body?.channel || "stable" });
+      if (p.startsWith("/api/system/sync/")) return json(route, 200, { ok: true, deviceCount: 0, devices: [] });
       if (p === "/api/orch/live-board") {
         return json(route, 200, { ok: true, runs: [], active: [], budgetGuard: { open: false, tokensLastHour: 0, consecutiveFailures: 0 } });
       }

@@ -551,6 +551,27 @@
           </div>
           <div id="sys-proxy-status" class="dim" style="font-size:11.5px;margin-top:8px">强制直连绕过（不可清空）：localhost · 127.0.0.1 · ::1 · 10.0.0.0/8 · 172.16.0.0/12 · 192.168.0.0/16 · *.local</div>
         </details>
+        <details class="panel" id="sys-wave4-panel" style="margin-top:10px;background:var(--input-bg)">
+          <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px">
+            <span>▸</span>
+            <span>🧭 巡检晨报 · 伴生插件 · 更新渠道 · 脱敏同步</span>
+            <span class="tag violet">v2.9</span>
+          </summary>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn primary" id="btn-sys-briefing" style="font-size:12px">📋 生成 Chief of Staff 晨报</button>
+            <button type="button" class="btn ghost" id="btn-sys-companions" style="font-size:12px">🧩 扫描伴生插件</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px">更新渠道
+              <select class="inp" id="sys-update-channel" style="width:auto;font-size:12px">
+                <option value="stable">Stable（稳定版）</option>
+                <option value="beta">Beta（尝鲜预览）</option>
+              </select>
+            </label>
+            <input type="text" class="inp" id="sys-sync-dir" placeholder="共享同步目录（如坚果云/OneDrive 本地路径，零 API Key）" style="flex:1;min-width:200px;font-size:12px" />
+            <button type="button" class="btn ghost" id="btn-sys-sync-export" style="font-size:12px">⬆ 导出脱敏快照</button>
+            <button type="button" class="btn ghost" id="btn-sys-sync-import" style="font-size:12px">⬇ 汇总多设备快照</button>
+          </div>
+          <pre class="term" id="sys-wave4-out" style="display:none;margin-top:8px;max-height:240px"></pre>
+        </details>
       </div>
       </div>
 

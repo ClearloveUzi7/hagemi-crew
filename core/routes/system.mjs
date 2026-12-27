@@ -10,6 +10,17 @@ import {
   testProxyDualChannel,
   manageProxyShortcut,
 } from '../proxy-manager.mjs';
+import { buildChiefOfStaffBriefing } from '../chief-of-staff.mjs';
+import { discoverCompanionMods, resolveSiblingPluginsDir } from '../companion-mods.mjs';
+import { readUpdateChannel, saveUpdateChannel, selectReleaseForChannel } from '../update-channels.mjs';
+import {
+  buildSanitizedSyncSnapshot,
+  exportSnapshotToDirectory,
+  importSnapshotsFromDirectory,
+  pushSnapshotWebDav,
+  pullSnapshotWebDav,
+} from '../usage-sync.mjs';
+import { inspectWorkspaceLocks } from '../cli-bridges/runtime-busy.mjs';
 
 export function createSystemRoutes({ spaDir }) {
   // ── 模块 C：主会话上下文进度 HUD（GET /api/system/context-hud）────────────────────
@@ -203,20 +214,25 @@ export function createSystemRoutes({ spaDir }) {
           }
           return 0;
         };
+        const channelInfo = readUpdateChannel();
         const isRepo = existsSync(join(spaDir, '.git'));
         if (!isRepo) {
           try {
             const ac = new AbortController();
             const timer = setTimeout(() => ac.abort(), 10000);
-            const ghRes = await fetch('https://api.github.com/repos/ClearloveUzi7/hagemi-crew/releases/latest', {
+            const ghUrl = channelInfo.channel === 'beta'
+              ? 'https://api.github.com/repos/ClearloveUzi7/hagemi-crew/releases?per_page=10'
+              : 'https://api.github.com/repos/ClearloveUzi7/hagemi-crew/releases/latest';
+            const ghRes = await fetch(ghUrl, {
               headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'hagemi-crew' },
               signal: ac.signal,
             });
             clearTimeout(timer);
             if (!ghRes.ok) {
-              { send(200, { ok: false, hasRepo: false, source: 'github-release', currentVersion, error: `GitHub Releases 查询失败（HTTP ${ghRes.status}）` }); return true; }
+              { send(200, { ok: false, hasRepo: false, source: 'github-release', channel: channelInfo.channel, currentVersion, error: `GitHub Releases 查询失败（HTTP ${ghRes.status}）` }); return true; }
             }
-            const rel = await ghRes.json();
+            const rawRel = await ghRes.json();
+            const rel = Array.isArray(rawRel) ? selectReleaseForChannel(rawRel, channelInfo.channel) : rawRel;
             const latestTag = String(rel?.tag_name || '').trim();
             const latestVersion = latestTag.replace(/^v/i, '');
             const hasUpdate = Boolean(latestVersion && currentVersion !== 'unknown' && compareSemver(latestVersion, currentVersion) > 0);
@@ -224,6 +240,7 @@ export function createSystemRoutes({ spaDir }) {
               ok: true,
               hasRepo: false,
               source: 'github-release',
+              channel: channelInfo.channel,
               currentVersion,
               latestVersion,
               releaseUrl: String(rel?.html_url || 'https://github.com/ClearloveUzi7/hagemi-crew/releases/latest'),
@@ -232,7 +249,7 @@ export function createSystemRoutes({ spaDir }) {
               latestSubject: String(rel?.name || latestTag),
             }); return true; }
           } catch (e) {
-            { send(200, { ok: false, hasRepo: false, source: 'github-release', currentVersion, error: `无法连接 GitHub Releases 检查更新：${e?.message || e}` }); return true; }
+            { send(200, { ok: false, hasRepo: false, source: 'github-release', channel: channelInfo.channel, currentVersion, error: `无法连接 GitHub Releases 检查更新：${e?.message || e}` }); return true; }
           }
         }
         const headR = await runGit(['rev-parse', '--short', 'HEAD']);
@@ -325,6 +342,69 @@ export function createSystemRoutes({ spaDir }) {
           extraBypass: body?.extraBypass || cfg.extraBypass || [],
         });
         { send(res.ok ? 200 : 400, res); return true; }
+      }
+      // Wave 4 (v2.9.0): Chief of Staff 巡检晨报 + RELEASES.md 放行闸门
+      if (path === '/api/system/briefing') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const locks = inspectWorkspaceLocks({});
+        const briefing = buildChiefOfStaffBriefing({
+          cwd: spaDir,
+          cleanedZombieLocks: locks.cleaned,
+        });
+        { send(200, briefing); return true; }
+      }
+      // Wave 4 (v2.9.0): 伴生插件共存协议（扫描 hagemi-crew-mods-*）
+      if (path === '/api/system/companions') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const pluginsDir = resolveSiblingPluginsDir(spaDir);
+        const discovered = discoverCompanionMods(pluginsDir);
+        { send(200, discovered); return true; }
+      }
+      // Wave 4 (v2.9.0): 双更新渠道（stable / beta）
+      if (path === '/api/system/update/channel') {
+        if (req.method === 'GET') {
+          { send(200, { ok: true, ...readUpdateChannel() }); return true; }
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const saved = saveUpdateChannel(body?.channel || 'stable');
+          { send(200, saved); return true; }
+        }
+        { send(405, { error: 'method not allowed' }); return true; }
+      }
+      // Wave 4 (v2.9.0): 多设备脱敏同步（共享目录 / WebDAV，零 API Key）
+      if (path === '/api/system/sync/export') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        const body = await readBody(req);
+        const ch = readUpdateChannel();
+        const snapshot = buildSanitizedSyncSnapshot({
+          deviceId: body?.deviceId,
+          updateChannel: ch.channel,
+          usage: body?.usage || {},
+          providers: Array.isArray(body?.providers) ? body.providers : [],
+        });
+        if (body?.mode === 'webdav' && body?.url) {
+          const r = await pushSnapshotWebDav(snapshot, { url: body.url, username: body.username, password: body.password });
+          { send(r.ok ? 200 : 400, { ...r, snapshot }); return true; }
+        }
+        if (body?.targetDir) {
+          const r = exportSnapshotToDirectory(snapshot, body.targetDir);
+          { send(r.ok ? 200 : 400, { ...r, snapshot }); return true; }
+        }
+        { send(200, { ok: true, snapshot }); return true; }
+      }
+      if (path === '/api/system/sync/import') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        const body = await readBody(req);
+        if (body?.mode === 'webdav' && body?.url) {
+          const r = await pullSnapshotWebDav({ url: body.url, username: body.username, password: body.password });
+          { send(r.ok ? 200 : 400, r); return true; }
+        }
+        if (body?.targetDir) {
+          const r = importSnapshotsFromDirectory(body.targetDir);
+          { send(r.ok ? 200 : 400, r); return true; }
+        }
+        { send(400, { ok: false, error: '请提供 targetDir 或 WebDAV url' }); return true; }
       }
       { send(404, { error: `unknown endpoint: ${url}` }); return true; }
     return false;

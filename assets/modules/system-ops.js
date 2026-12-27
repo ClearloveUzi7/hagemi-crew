@@ -680,6 +680,57 @@
       }
     });
 
+    // Wave 4 (v2.9.0): Chief of Staff 晨报 + 伴生插件 + 更新渠道 + 多设备脱敏同步
+    const w4Out = document.getElementById('sys-wave4-out');
+    const showW4 = (txt) => {
+      if (!w4Out) return;
+      w4Out.style.display = 'block';
+      w4Out.textContent = txt;
+    };
+    document.getElementById('btn-sys-briefing')?.addEventListener('click', async () => {
+      try {
+        const r = await API.j('/api/system/briefing');
+        showW4(r?.markdown || JSON.stringify(r, null, 2));
+      } catch (e) { toast('生成晨报失败：' + (e?.message || e), 'err'); }
+    });
+    document.getElementById('btn-sys-companions')?.addEventListener('click', async () => {
+      try {
+        const r = await API.j('/api/system/companions');
+        const list = (r?.companions || []).map(c => `✓ ${c.id} (${c.name} v${c.version})`).join('\n') || '（未发现同级 hagemi-crew-mods-* 伴生插件）';
+        const rej = (r?.rejected || []).map(x => `✕ ${x.id}: ${x.reason}`).join('\n');
+        showW4(`扫描目录: ${r?.pluginsDir || '-'}\n\n[已加载伴生插件]\n${list}${rej ? `\n\n[安全拦截]\n${rej}` : ''}`);
+      } catch (e) { toast('扫描伴生插件失败：' + (e?.message || e), 'err'); }
+    });
+    const chSel = document.getElementById('sys-update-channel');
+    if (chSel) {
+      API.j('/api/system/update/channel').then(r => {
+        if (r?.channel) chSel.value = r.channel;
+      }).catch(() => {});
+      chSel.addEventListener('change', async () => {
+        try {
+          const r = await API.j('/api/system/update/channel', { method: 'POST', body: JSON.stringify({ channel: chSel.value }) });
+          toast(`更新渠道已切换为 ${r?.channel || chSel.value}`, 'ok');
+        } catch (e) { toast('切换渠道失败：' + (e?.message || e), 'err'); }
+      });
+    }
+    document.getElementById('btn-sys-sync-export')?.addEventListener('click', async () => {
+      const targetDir = (document.getElementById('sys-sync-dir')?.value || '').trim();
+      try {
+        const r = await API.j('/api/system/sync/export', { method: 'POST', body: JSON.stringify({ targetDir: targetDir || undefined }) });
+        showW4(r?.filePath ? `✓ 已写入脱敏快照（零 API Key）：${r.filePath} (${r.bytes || 0} bytes)` : JSON.stringify(r?.snapshot || r, null, 2));
+        toast('脱敏快照导出成功', 'ok');
+      } catch (e) { toast('导出失败：' + (e?.message || e), 'err'); }
+    });
+    document.getElementById('btn-sys-sync-import')?.addEventListener('click', async () => {
+      const targetDir = (document.getElementById('sys-sync-dir')?.value || '').trim();
+      if (!targetDir) return toast('请先填入共享同步目录路径', 'warn');
+      try {
+        const r = await API.j('/api/system/sync/import', { method: 'POST', body: JSON.stringify({ targetDir }) });
+        showW4(JSON.stringify(r, null, 2));
+        toast(`已汇总 ${r?.deviceCount || 0} 台设备的脱敏快照`, 'ok');
+      } catch (e) { toast('汇总导入失败：' + (e?.message || e), 'err'); }
+    });
+
     const backBtn = document.getElementById('btn-skills-back-top');
     const ps = document.getElementById('persp-skills');
     if (backBtn && ps && backBtn.dataset.backTopBound !== '1') {
