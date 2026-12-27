@@ -2867,6 +2867,159 @@ async function refreshWorkerHistory() {
 
 $('#btn-refresh-models-hub')?.addEventListener('click', refreshModelsHub);
 $('#btn-refresh-history').addEventListener('click', refreshWorkerHistory);
+
+// ---- Wave 3 (v2.8.0): 本机 CLI 桥接、委派树、并排 Git Diff 审查抽屉 ----
+async function refreshCliBridgeStatus() {
+  const box = $('#orch-cli-badges');
+  if (!box) return;
+  try {
+    const r = await fetch('/api/orch/cli/status').then(x => x.json());
+    const cx = r?.bridges?.codex;
+    const cl = r?.bridges?.claude;
+    const locks = r?.locks?.active?.length || 0;
+    const fmt = (name, info) => info?.available
+      ? `<span class="tag ok" title="${esc(info.path || '')}">${name}: ${esc(info.version || 'ready')}</span>`
+      : `<span class="tag warn">${name}: 未安装</span>`;
+    box.innerHTML = `${fmt('Codex', cx)} ${fmt('Claude', cl)}${locks ? ` <span class="tag ice">写锁:${locks}</span>` : ''}`;
+  } catch (e) {
+    box.textContent = 'CLI 状态读取失败';
+  }
+}
+$('#btn-orch-cli-refresh')?.addEventListener('click', refreshCliBridgeStatus);
+$$('[data-cli-chip]').forEach(btn => btn.addEventListener('click', () => {
+  const chip = btn.dataset.cliChip;
+  const ta = $('#orch-cli-prompt');
+  if (chip === 'review' && $('#orch-cli-lane')) $('#orch-cli-lane').value = 'review';
+  if (ta) {
+    const prefix = `#${chip} `;
+    if (!ta.value.trim().startsWith(prefix)) ta.value = prefix + ta.value;
+    ta.focus();
+  }
+}));
+$('#btn-orch-cli-run')?.addEventListener('click', async () => {
+  const promptEl = $('#orch-cli-prompt');
+  const outEl = $('#orch-cli-out');
+  const hintEl = $('#orch-cli-run-hint');
+  const raw = String(promptEl?.value || '').trim();
+  if (!raw) return toast('请输入派发任务内容');
+  let lane = $('#orch-cli-lane')?.value || 'feature';
+  let bridge = '';
+  let prompt = raw;
+  const m = /^#(codex|claude|review)\s+([\s\S]+)$/i.exec(raw);
+  if (m) {
+    const tag = m[1].toLowerCase();
+    prompt = m[2].trim();
+    if (tag === 'review') lane = 'review';
+    else bridge = tag;
+  }
+  if (hintEl) hintEl.textContent = '执行中…';
+  if (outEl) { outEl.style.display = 'block'; outEl.textContent = '// 正在派发到本机 CLI…'; }
+  try {
+    const r = await fetch('/api/orch/cli/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, lane, bridge, cwd: String($('#orch-cli-cwd')?.value || '').trim() || undefined }),
+    }).then(x => x.json());
+    const res = r?.result || {};
+    if (hintEl) hintEl.textContent = `状态: ${res.status || '-'} · 耗时: ${res.durationMs || 0}ms · Tokens: ${res.usage?.totalTokens || 0}`;
+    if (outEl) outEl.textContent = JSON.stringify(res, null, 2);
+    refreshCliBridgeStatus();
+  } catch (e) {
+    if (hintEl) hintEl.textContent = '派发失败';
+    if (outEl) outEl.textContent = '// ' + e.message;
+  }
+});
+
+function renderDelegationNodes(nodes, depth = 0) {
+  return (nodes || []).map(n => {
+    const pad = depth * 18;
+    const statusCls = (n.status === 'completed' || n.status === 'ok') ? 'ok' : (n.status === 'running' ? 'ice' : 'warn');
+    const childrenHtml = Array.isArray(n.children) && n.children.length ? renderDelegationNodes(n.children, depth + 1) : '';
+    return `<div style="padding:5px 6px;padding-left:${pad + 6}px;border-bottom:1px solid var(--border);font-size:12px">
+      ${depth > 0 ? '<span class="dim">└─ </span>' : ''}<span class="tag ${statusCls}" style="font-size:10px">${esc(n.status || '-')}</span>
+      <b>${esc(n.taskTitle || n.id)}</b>
+      <span class="dim" style="font-size:11px;margin-left:6px">${esc(n.providerId)}/${esc(n.model)} · ${n.totalTokens || 0} tok</span>
+    </div>${childrenHtml}`;
+  }).join('');
+}
+
+$('#btn-orch-tree-toggle')?.addEventListener('click', async () => {
+  const btn = $('#btn-orch-tree-toggle');
+  const listEl = $('#orch-runs-list');
+  const treeEl = $('#orch-tree-view');
+  if (!btn || !treeEl) return;
+  const next = btn.dataset.active !== '1';
+  btn.dataset.active = next ? '1' : '0';
+  btn.classList.toggle('primary', next);
+  btn.classList.toggle('ghost', !next);
+  if (listEl) listEl.style.display = next ? 'none' : '';
+  treeEl.style.display = next ? 'block' : 'none';
+  if (next) {
+    treeEl.innerHTML = '<div class="dim" style="padding:8px">加载委派树中…</div>';
+    try {
+      const d = await fetch('/api/orch/delegation-tree').then(x => x.json());
+      const roots = d?.roots || [];
+      treeEl.innerHTML = roots.length
+        ? `<div class="dim" style="font-size:11px;margin-bottom:6px">共 ${d.totalNodes || 0} 个任务 · ${d.edgeCount || 0} 条父子委派边 · 最大深度 ${d.maxDepth || 0}</div>` + renderDelegationNodes(roots, 0)
+        : '<div class="muted" style="padding:8px">暂无任务委派链路</div>';
+    } catch (e) {
+      treeEl.innerHTML = `<div class="dim">加载失败：${esc(e.message)}</div>`;
+    }
+  }
+});
+
+$('#btn-orch-diff-close')?.addEventListener('click', () => {
+  const d = $('#orch-diff-drawer');
+  if (d) d.style.display = 'none';
+});
+$('#btn-orch-diff-drawer')?.addEventListener('click', async () => {
+  const drawer = $('#orch-diff-drawer');
+  const body = $('#orch-diff-body');
+  const title = $('#orch-diff-title');
+  if (!drawer || !body) return;
+  drawer.style.display = 'block';
+  body.innerHTML = '<div class="dim">正在读取工作区 Git Diff…</div>';
+  try {
+    const cwd = String($('#orch-cli-cwd')?.value || '').trim();
+    const qs = cwd ? `?cwd=${encodeURIComponent(cwd)}` : '';
+    const d = await fetch('/api/orch/worktree/diff' + qs).then(x => x.json());
+    if (!d?.ok) {
+      body.innerHTML = `<div class="dim">${esc(d?.error || '无法读取 Diff')}</div>`;
+      return;
+    }
+    if (title) title.textContent = `并排 Git Diff 审查 · ${d.branch || 'HEAD'} (+${d.totalAdditions || 0} / -${d.totalDeletions || 0})`;
+    const files = d.files || [];
+    if (!files.length) {
+      body.innerHTML = '<div class="dim">当前工作区无未提交改动</div>';
+      return;
+    }
+    body.innerHTML = files.map(f => {
+      if (f.sensitive) {
+        return `<div style="padding:6px;border-bottom:1px solid var(--border)"><b>${esc(f.path)}</b> <span class="tag warn">敏感文件已脱敏隐藏</span></div>`;
+      }
+      const rows = (f.hunks || []).flatMap(h => [
+        `<tr style="background:rgba(125,133,144,.12)"><td colspan="4" style="padding:2px 6px;color:var(--dim)">${esc(h.header)}</td></tr>`,
+        ...(h.lines || []).map(l => {
+          const leftBg = l.type === 'del' ? 'rgba(248,113,113,.16)' : 'transparent';
+          const rightBg = l.type === 'add' ? 'rgba(74,222,128,.16)' : 'transparent';
+          return `<tr>
+            <td style="width:36px;color:var(--dim);text-align:right;padding:1px 4px;background:${leftBg}">${l.oldLine ?? ''}</td>
+            <td style="width:46%;padding:1px 6px;white-space:pre-wrap;word-break:break-all;background:${leftBg}">${l.type === 'add' ? '' : esc(l.text)}</td>
+            <td style="width:36px;color:var(--dim);text-align:right;padding:1px 4px;background:${rightBg}">${l.newLine ?? ''}</td>
+            <td style="width:46%;padding:1px 6px;white-space:pre-wrap;word-break:break-all;background:${rightBg}">${l.type === 'del' ? '' : esc(l.text)}</td>
+          </tr>`;
+        })
+      ]).join('');
+      return `<details open style="margin-bottom:8px;border:1px solid var(--border);border-radius:6px">
+        <summary style="cursor:pointer;padding:5px 8px;font-weight:600">${esc(f.path)} <span style="color:#4ade80">+${f.additions}</span> <span style="color:#f87171">-${f.deletions}</span></summary>
+        <table style="width:100%;border-collapse:collapse;table-layout:fixed">${rows}</table>
+      </details>`;
+    }).join('');
+  } catch (e) {
+    body.innerHTML = `<div class="dim">加载 Diff 失败：${esc(e.message)}</div>`;
+  }
+});
+if ($('#orch-cli-badges')) { setTimeout(refreshCliBridgeStatus, 400); }
 window.stituExportConfig = async function () {
   const includeKeys = await window.stituConfirm({
     title: '导出全插件配置',

@@ -83,6 +83,7 @@ const steps = [
 "core/proxy-manager.test.mjs",
 "core/skill-lock.test.mjs",
 "core/goldfish-premise.test.mjs",
+"core/cli-bridges/cli-bridges.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

@@ -329,6 +329,10 @@ async function run() {
       if (p === "/api/orch/health") return json(route, 200, { ok: true, health: {} });
       if (p === "/api/orch/ledger") return json(route, 200, { ok: true, analytics: {} });
       if (p === "/api/orch/requests") return json(route, 200, { ok: true, mode: "transcript-only", total: 0, anomalyCounts: {}, requests: [] });
+      if (p === "/api/orch/cli/status") return json(route, 200, { ok: true, bridges: { codex: { available: false, path: null, version: null }, claude: { available: false, path: null, version: null } }, lanes: {}, locks: { active: [], cleaned: 0 } });
+      if (p === "/api/orch/cli/execute") return json(route, 200, { ok: false, result: { schema: "delegate-relay.result.v1", status: "blocked", summary: "e2e-mock" } });
+      if (p === "/api/orch/worktree/diff") return json(route, 200, { ok: true, branch: "main", files: [], untracked: [], totalAdditions: 0, totalDeletions: 0 });
+      if (p === "/api/orch/delegation-tree") return json(route, 200, { ok: true, roots: [], totalNodes: 0, rootCount: 0, edgeCount: 0, maxDepth: 0 });
       if (p === "/api/orch/vault/status") return json(route, 200, { ok: true, vault: { backend: "windows-dpapi", available: true }, providersTotal: 0, vaultProtectedCount: 0, plaintextCount: 0 });
       if (p === "/api/orch/vault/migrate") return json(route, 200, { ok: true, migrated: 0, skipped: 0 });
       if (p.startsWith("/api/system/proxy/")) return json(route, 200, { ok: true, config: { enabled: false, proxyUrl: "", extraBypass: [], mandatoryBypass: ["localhost", "127.0.0.1"] }, candidates: [], reachable: [] });

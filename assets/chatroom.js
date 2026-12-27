@@ -1499,6 +1499,11 @@
       const budgetTxt = `💰 ${esc(t('budgetLabel'))}: <b>${fmtK(usedTok)}</b> / ${bCapEnabled ? fmtK(bCapNum) : '∞'}${bOver ? ` · <span style="color:var(--err)">${esc(t('budgetExhaustedHint'))}</span>` : ''}`;
 
       const allChip = `<button type="button" class="cr-mention-chip ${state.selectedMentions.has('__ALL__') ? 'active' : ''}" data-cr-mention="__ALL__" data-cr-mention-name="${esc(t('mentionAll'))}"><span class="cr-chip-glyph" style="background:var(--brand-grad)">📢</span><span>@${esc(t('mentionAll'))}</span></button>`;
+      const cliDispatchChips = [
+        { tag: 'codex', label: '#codex' },
+        { tag: 'claude', label: '#claude' },
+        { tag: 'review', label: '#review' },
+      ].map(c => `<button type="button" class="cr-mention-chip" data-cr-hash-dispatch="${c.tag}" title="行内插入 ${c.label} 派发标记"><span class="cr-chip-glyph" style="background:rgba(99,102,241,.25)">⚡</span><span>${c.label}</span></button>`).join('');
       const mentionChips = allChip + (r.members || []).filter(m => !m.muted).map(m => {
         const mid = m.memberId || m.id;
         const pObj = state.personas.find(x => x.id === m.personaId);
@@ -1508,7 +1513,7 @@
           ? `<img src="${esc(url)}" alt="" loading="lazy" />`
           : `<span class="cr-chip-glyph" style="background:${esc(col)}">${esc(m.avatar || pObj?.avatar || String(m.displayName || mid).slice(0, 1))}</span>`;
         return `<button type="button" class="cr-mention-chip ${state.selectedMentions.has(mid) ? 'active' : ''}" data-cr-mention="${esc(mid)}" data-cr-mention-name="${esc(m.displayName || mid)}">${av}<span>@${esc(m.displayName || mid)}</span></button>`;
-      }).join('');
+      }).join('') + cliDispatchChips;
 
       centerHtml = `
         <div class="cr-unified-bar" style="--ambient-col:${esc(roomAccent)}">
@@ -2454,6 +2459,15 @@
         ch.classList.toggle('active', state.selectedMentions.has(ch.dataset.crMention));
       });
       if (inputEl) inputEl.focus();
+    }));
+    root.querySelectorAll('[data-cr-hash-dispatch]').forEach(b => b.addEventListener('click', () => {
+      const tag = `#${b.dataset.crHashDispatch} `;
+      const inputEl = root.querySelector('#cr-input');
+      if (!inputEl) return;
+      if (!inputEl.value.includes(tag.trim())) {
+        inputEl.value = tag + inputEl.value;
+      }
+      inputEl.focus();
     }));
     root.querySelectorAll('[data-cr-regen]').forEach(b => b.addEventListener('click', async () => {
       try {

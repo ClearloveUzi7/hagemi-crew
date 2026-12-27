@@ -8,6 +8,11 @@ import { buildModelComparison, readHostTranscriptModels } from '../model-compare
 import { listXraySessions, groupXraySessions, analyzeSessionXray } from '../context-xray.mjs';
 import { readUnifiedTranscriptLedger, filterRequestEvents } from '../transcript-ledger.mjs';
 import { getSharedMemoryIndex, listFailureCandidates, promoteCandidateToRule, defaultRecallFlagFile, readMemoryRecallEnabled, writeMemoryRecallEnabled } from '../worker-memory-recall.mjs';
+import { detectCodexCli, runCodexBridge } from '../cli-bridges/codex-bridge.mjs';
+import { detectClaudeCli, runClaudeBridge } from '../cli-bridges/claude-bridge.mjs';
+import { DEFAULT_FLEET_LANES, resolveFleetLane } from '../cli-bridges/fleet-lanes.mjs';
+import { inspectWorkspaceLocks } from '../cli-bridges/runtime-busy.mjs';
+import { collectWorktreeDiff, buildDelegationTree } from '../cli-bridges/worktree-diff.mjs';
 
 function truncateUtf8Bytes(input, maxBytes) {
   let out = '';
@@ -449,6 +454,57 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             });
             const filtered = filterRequestEvents(unified.requests, { sinceMs, untilMs, source, anomaly, q, limit, offset });
             { send(200, { ok: true, mode: unified.mode, total: filtered.total, anomalyCounts: filtered.anomalyCounts, requests: filtered.requests }); return true; }
+          }
+          // GET /api/orch/cli/status — 本机 CLI 桥接器（Codex / Claude Code）探测、Fleet Lanes 路由与活跃写锁
+          if (sub === '/cli/status' && req.method === 'GET') {
+            const codex = detectCodexCli();
+            const claude = detectClaudeCli();
+            const locks = inspectWorkspaceLocks({ dataDir: orchStore.dataDir });
+            { send(200, { ok: true, bridges: { codex, claude }, lanes: DEFAULT_FLEET_LANES, locks }); return true; }
+          }
+          // POST /api/orch/cli/execute — 按 Fleet Lanes 派发任务到本机 CLI（带写锁、只读 Git 绊线与主账本记账）
+          if (sub === '/cli/execute' && req.method === 'POST') {
+            const body = await readBody(req);
+            const prompt = String(body?.prompt || '').trim();
+            if (!prompt) { send(400, { ok: false, error: 'prompt 不能为空' }); return true; }
+            const codex = detectCodexCli();
+            const claude = detectClaudeCli();
+            const routeCfg = resolveFleetLane({
+              lane: body?.lane || 'feature',
+              bridge: body?.bridge || '',
+              cwd: body?.cwd || process.cwd(),
+              dataDir: orchStore.dataDir,
+              readOnly: body?.readOnly === true,
+              goldfish: body?.goldfish === true,
+              stallTimeoutMs: body?.stallTimeoutMs,
+              available: { codex: codex.available, claude: claude.available },
+            });
+            const runner = routeCfg.bridge === 'claude' ? runClaudeBridge : runCodexBridge;
+            const result = await runner({
+              prompt,
+              cwd: body?.cwd || process.cwd(),
+              dataDir: orchStore.dataDir,
+              lane: routeCfg.lane,
+              readOnly: routeCfg.readOnly,
+              goldfish: routeCfg.goldfish,
+              model: body?.model || '',
+              stallTimeoutMs: routeCfg.stallTimeoutMs,
+              orchStore,
+            });
+            { send(200, { ok: result.status === 'completed', route: routeCfg, result }); return true; }
+          }
+          // GET /api/orch/worktree/diff — 工作区结构化 Git Diff（已脱敏，供并排 Diff 审查抽屉使用）
+          if (sub === '/worktree/diff' && req.method === 'GET') {
+            const qParams = url && url.searchParams ? url.searchParams : new URLSearchParams();
+            const targetCwd = String(qParams.get('cwd') || process.cwd()).trim() || process.cwd();
+            const diff = collectWorktreeDiff(targetCwd);
+            { send(200, diff); return true; }
+          }
+          // GET /api/orch/delegation-tree — 父子任务委派树投影
+          if (sub === '/delegation-tree' && req.method === 'GET') {
+            const rawRuns = typeof orchStore.listRuns === 'function' ? orchStore.listRuns(120, { includeArchived: false }) : [];
+            const tree = buildDelegationTree(rawRuns);
+            { send(200, { ok: true, ...tree }); return true; }
           }
           // GET /api/orch/live-board — 实时任务看板：活跃任务 + 最近 6 条任务（每条附 buildProgressDigest(run) 与 matchedConstraint）+ 预算熔断状态
           if (sub === '/live-board' && req.method === 'GET') {

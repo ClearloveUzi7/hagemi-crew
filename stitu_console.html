@@ -729,10 +729,49 @@
       </div>
 
       <div id="msub-archive" style="display:none">
+      <div class="panel" id="orch-cli-panel">
+        <div class="panel-hdr">
+          <div class="panel-title">本机 CLI 桥接 & Fleet Lanes <span class="tag ice">v2.8</span></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span id="orch-cli-badges" class="dim" style="font-size:11.5px">检测本机 CLI 中…</span>
+            <button class="btn ghost" style="padding:3px 9px;font-size:11.5px" id="btn-orch-cli-refresh">刷新 CLI</button>
+            <button class="btn ghost" style="padding:3px 9px;font-size:11.5px" id="btn-orch-diff-drawer">📄 并排 Diff 审查</button>
+          </div>
+        </div>
+        <details id="orch-cli-dispatch-box" style="margin-top:4px">
+          <summary style="cursor:pointer;font-size:12px;color:var(--dim)">⚡ 快捷派发到本机 CLI（支持 #codex / #claude / #review 通道，带工作区写锁与只读 Git 绊线）</summary>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 6px;align-items:center">
+            <select class="inp" id="orch-cli-lane" style="width:auto;min-width:140px;font-size:12px">
+              <option value="feature">feature · 功能开发 (Codex)</option>
+              <option value="tests">tests · 测试补全 (Codex)</option>
+              <option value="ui">ui · 前端交互 (Claude)</option>
+              <option value="review">review · 金鱼盲审 (只读)</option>
+            </select>
+            <input type="text" class="inp" id="orch-cli-cwd" style="flex:1;min-width:180px;font-size:12px" placeholder="工作区目录（留空默认当前目录）" />
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-cli-chip="codex">#codex</button>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-cli-chip="claude">#claude</button>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-cli-chip="review">#review</button>
+          </div>
+          <textarea class="inp" id="orch-cli-prompt" style="min-height:58px;font-size:12px" placeholder="输入派发给本机 CLI 的任务，例如：#review 检查本次改动有无回归风险"></textarea>
+          <div style="margin-top:6px;display:flex;gap:8px;align-items:center">
+            <button class="btn primary" style="padding:4px 12px;font-size:12px" id="btn-orch-cli-run">▶ 派发到本机 CLI</button>
+            <span id="orch-cli-run-hint" class="dim" style="font-size:11.5px"></span>
+          </div>
+          <pre class="term" id="orch-cli-out" style="display:none;margin-top:8px;max-height:220px"></pre>
+        </details>
+        <div id="orch-diff-drawer" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--input-bg)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <b style="font-size:12.5px" id="orch-diff-title">并排 Git Diff 审查抽屉</b>
+            <button class="btn ghost" style="padding:2px 8px;font-size:11px" id="btn-orch-diff-close">✕ 关闭</button>
+          </div>
+          <div id="orch-diff-body" style="max-height:360px;overflow:auto;font-family:var(--mono);font-size:11.5px"></div>
+        </div>
+      </div>
       <div class="panel">
         <div class="panel-hdr">
           <div class="panel-title">执行监控（实时工作状态 · 点击任务展开完整工具调用轨迹）</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn ghost" id="btn-orch-tree-toggle" data-active="0">🌳 委派树</button>
             <button class="btn ghost" id="btn-orch-only-running" data-active="0">仅看运行中</button>
             <button class="btn ghost" id="btn-orch-batch-toggle">批量选择</button>
             <button class="btn ghost" id="btn-refresh-history">刷新记录</button>
@@ -745,6 +784,7 @@
         </div>
         <div id="orch-live-status-bar" style="padding:8px 12px;border-radius:8px;background:var(--input-bg);border:1px solid var(--border);font-size:12px;margin-bottom:10px">● 实时工作状态：检测中…</div>
         <div id="orch-runs-list" style="max-height:360px;overflow-y:auto;margin-bottom:10px"></div>
+        <div id="orch-tree-view" style="display:none;max-height:360px;overflow-y:auto;margin-bottom:10px;border:1px solid var(--border);border-radius:8px;padding:8px"></div>
         <div id="orch-run-actions" style="display:none;gap:8px;align-items:center;margin-bottom:6px">
           <span class="dim" style="font-size:12px">当前任务操作：</span>
           <button class="btn ghost" style="padding:3px 10px;font-size:11.5px;color:#f87171" id="btn-orch-run-abort">⏹ 中止任务</button>
