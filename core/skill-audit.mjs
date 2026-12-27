@@ -1,5 +1,5 @@
 // skill-audit.mjs — Batch 4: Skill injection budget audit & static security scanner (zero execution)
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -65,6 +65,49 @@ function extractFrontmatterChars(md) {
     }
   }
   return { name, description, fmChars: name.length + description.length, bodyChars: txt.length - m[0].length };
+}
+
+export function estimateTokensFromChars(chars) {
+  return Math.max(0, Math.ceil((Number(chars) || 0) / 3.8));
+}
+
+export function validateSkillFrontmatter(md, { slug = '' } = {}) {
+  const txt = String(md || '');
+  const { name, description } = extractFrontmatterChars(txt);
+  const warnings = [];
+  if ((name || slug).length > 64) {
+    warnings.push({ id: 'name-too-long', label: 'Skill 名称超过 64 字符上限' });
+  }
+  if (/^\s*you\s+are\b/i.test(description)) {
+    warnings.push({ id: 'role-hijack-prefix', label: 'description 以 "You are" 开头（疑似越权角色声明）' });
+  }
+  if (/\bPROACTIVELY\b/.test(description)) {
+    warnings.push({ id: 'over-eager-trigger', label: 'description 含 "PROACTIVELY" 强制抢触发词' });
+  }
+  if (/\$ARGUMENTS\b|\[Extended thinking:/i.test(txt)) {
+    warnings.push({ id: 'claude-only-syntax', label: '含 Claude Code 专属语法（$ARGUMENTS / Extended thinking）' });
+  }
+  return { ok: warnings.length === 0, name, description, warnings };
+}
+
+const DIR_SIZE_EXT_RE = /\.(?:md|txt|json|js|mjs|cjs|py|sh)$/i;
+function estimateSkillDirBytes(rootDir, depth = 0, budget = { files: 0 }) {
+  if (depth > 2 || budget.files >= 60) return 0;
+  let entries = [];
+  try { entries = readdirSync(rootDir, { withFileTypes: true }); } catch { return 0; }
+  let total = 0;
+  for (const ent of entries) {
+    if (budget.files >= 60) break;
+    if (ent.name === 'node_modules' || ent.name === '.git') continue;
+    const p = join(rootDir, ent.name);
+    if (ent.isDirectory()) {
+      total += estimateSkillDirBytes(p, depth + 1, budget);
+    } else if (ent.isFile() && DIR_SIZE_EXT_RE.test(ent.name)) {
+      budget.files++;
+      try { total += statSync(p).size; } catch {}
+    }
+  }
+  return total;
 }
 
 /**
@@ -159,6 +202,10 @@ export function auditSkillBudget({ projectRoot = '', dirs = null, limitChars = S
       try { md = readFileSync(skillMd, 'utf8'); } catch { continue; }
       const { name, description, fmChars, bodyChars } = extractFrontmatterChars(md);
       const estChars = fmChars + SKILL_ENTRY_OVERHEAD_CHARS;
+      const descTokens = estimateTokensFromChars(estChars);
+      const skillMdTokens = estimateTokensFromChars(md.length);
+      const dirTokens = estimateTokensFromChars(estimateSkillDirBytes(fullDir));
+      const { warnings: fmWarnings } = validateSkillFrontmatter(md, { slug: ent.name });
       totalChars += estChars;
       items.push({
         slug: ent.name,
@@ -170,6 +217,10 @@ export function auditSkillBudget({ projectRoot = '', dirs = null, limitChars = S
         estChars,
         bodyChars,
         descriptionLen: description.length,
+        descTokens,
+        skillMdTokens,
+        dirTokens,
+        fmWarnings,
       });
     }
   }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EXTERNAL_CATALOG_SOURCES,
+  safeRelativeSkillPath,
   parseAnthropicMarketplace,
   parseCopilotSkillsPayload,
   parseOpenAiCuratedSkills,
@@ -10,10 +11,15 @@ import {
   parseClawHubSearchResults,
   validateCustomSourceInput,
   parseGenericSkillCatalog,
+  parseTlcSkillsRegistry,
+  parseAddySkillsReadme,
+  parseSamberGolangReadme,
+  parseIllySeoReadme,
+  parseAntigravityBundles,
 } from './skills-sources.mjs';
 
 test('EXTERNAL_CATALOG_SOURCES includes tier 1 and tier 2 sources', () => {
-  for (const id of ['antigravity', 'google', 'anthropic', 'copilot', 'openai', 'awesome', 'ash', 'agenticskills']) {
+  for (const id of ['antigravity', 'google', 'anthropic', 'copilot', 'openai', 'addy', 'tlc', 'samberGo', 'illySeo', 'awesome', 'ash', 'agenticskills']) {
     assert.ok(EXTERNAL_CATALOG_SOURCES[id], `missing source ${id}`);
   }
 });
@@ -97,4 +103,59 @@ test('parseGenericSkillCatalog handles marketplace and array shapes', () => {
   assert.equal(fromArr.length, 1);
   assert.equal(fromArr[0].slug, 'my-skill');
   assert.equal(fromArr[0].category, 'ops');
+});
+
+test('safeRelativeSkillPath allows parenthesized category dirs and blocks traversal', () => {
+  assert.equal(
+    safeRelativeSkillPath('packages/skills-catalog/skills/(quality)/web-accessibility/SKILL.md'),
+    'packages/skills-catalog/skills/(quality)/web-accessibility/SKILL.md'
+  );
+  assert.equal(safeRelativeSkillPath('../evil/SKILL.md'), '');
+  assert.equal(safeRelativeSkillPath('foo;rm/SKILL.md'), '');
+});
+
+test('curated direct parsers (TLC, Addy, samberGo, IllySeo, AGY bundles) extract metadata and tokens', () => {
+  const tlc = parseTlcSkillsRegistry({
+    skills: [{
+      name: 'accessibility',
+      description: 'Audit and improve web accessibility',
+      category: 'quality',
+      path: '(quality)/web-accessibility',
+      author: 'web-quality-skills',
+      contentHash: 'abc123',
+    }],
+  });
+  assert.equal(tlc.length, 1);
+  assert.equal(tlc[0].attribution, 'Tech Leads Club (CC-BY-4.0)');
+  assert.equal(tlc[0].contentHash, 'abc123');
+  assert.ok(tlc[0].estDescTokens > 0);
+
+  const addy = parseAddySkillsReadme('### Define - Clarify\n| [interview-me](skills/interview-me/SKILL.md) | One-question interview | Ask is vague |\n');
+  assert.equal(addy.length, 1);
+  assert.equal(addy[0].category, 'define');
+  assert.match(addy[0].description, /One-question interview/);
+
+  const samber = parseSamberGolangReadme([
+    '| ⭐️ | ✅ `golang-safety` | ⚡ | -58% | 78 | 2,614 | 5,384 |',
+    '|  | ❌ `golang-temporal` |  | — | 0 | 0 | 0 |',
+    '#### `golang-safety`',
+    'Defensive Go coding.',
+  ].join('\n'));
+  assert.equal(samber.length, 1);
+  assert.equal(samber[0].slug, 'golang-safety');
+  assert.equal(samber[0].estDescTokens, 78);
+  assert.equal(samber[0].skillMdTokens, 2614);
+  assert.equal(samber[0].dirTokens, 5384);
+  assert.equal(samber[0].description, 'Defensive Go coding.');
+
+  const illy = parseIllySeoReadme('| [`on-page`](seo/on-page/SKILL.md) | Technical + on-page SEO fixes | *"Run /on-page"* |');
+  assert.equal(illy.length, 1);
+  assert.equal(illy[0].category, 'seo');
+  assert.equal(illy[0].source, 'Illyism/seo-skills');
+
+  const bundles = parseAntigravityBundles({
+    bundles: { 'core-dev': { description: 'Essentials', skills: ['api-design-principles', 'debugger'] } },
+  });
+  assert.equal(bundles.length, 1);
+  assert.equal(bundles[0].count, 2);
 });

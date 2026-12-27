@@ -18,6 +18,12 @@ import {
   parseGenericSkillCatalog,
   matchCatalogSkills,
   buildCatalogSkillRawUrls,
+  estimateSkillDescTokens,
+  parseTlcSkillsRegistry,
+  parseAddySkillsReadme,
+  parseSamberGolangReadme,
+  parseIllySeoReadme,
+  parseAntigravityBundles,
 } from '../skills-sources.mjs';
 
 export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) {
@@ -600,6 +606,19 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         send(200, { ok: true, builtin, custom: loadCustomSources() });
         return true;
       }
+      if (path === '/api/skills/bundles' && req.method === 'GET') {
+        const bundles = await loadExternalCatalogTextOrJson({
+          id: 'antigravity-bundles',
+          cacheFile: 'ag-bundles-cache.json',
+          ttlMs: 6 * 3600 * 1000,
+          urls: [
+            'https://cdn.jsdelivr.net/gh/rmyndharis/antigravity-skills@main/bundles.json',
+            'https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/bundles.json',
+          ],
+        }, parseAntigravityBundles);
+        send(200, { ok: true, bundles });
+        return true;
+      }
       if (path === '/api/skills/sources' && req.method === 'POST') {
         const body = await readBody(req);
         const input = String(body?.input || body?.url || body?.repo || '').trim();
@@ -738,10 +757,11 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           return 'B';
         };
 
-        // 11 内置源 + 自定义订阅源分桶收集
+        // 15 内置源 + 自定义订阅源分桶收集
         const resultSets = {
           anthropic: [], google: [], copilot: [], openai: [],
-          antigravity: [], ash: [], awesome: [], agenticskills: [],
+          antigravity: [], addy: [], tlc: [], samberGo: [], illySeo: [],
+          ash: [], awesome: [], agenticskills: [],
           skillsSh: [], clawhub: [], skillforge: [], custom: [],
         };
         let lastErr = null;
@@ -929,13 +949,39 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           } catch {}
         })) : Promise.resolve();
 
+        const addySkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.addy, parseAddySkillsReadme);
+            resultSets.addy.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const tlcSkillsPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.tlc, parseTlcSkillsRegistry);
+            resultSets.tlc.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const samberGoPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.samberGo, parseSamberGolangReadme);
+            resultSets.samberGo.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+        const illySeoPromise = (eco === 'skills') ? (async () => {
+          try {
+            const items = await loadExternalCatalog(EXTERNAL_CATALOG_SOURCES.illySeo, parseIllySeoReadme);
+            resultSets.illySeo.push(...matchCatalogSkills(items, { isDefaultHot, tokens: qTokens, limit: 60 }));
+          } catch {}
+        })() : Promise.resolve();
+
         await Promise.allSettled([
           anthropicSkillsPromise, googleSkillsPromise, copilotSkillsPromise, openaiSkillsPromise,
-          agSkillsPromise, ashSkillsPromise, awesomeSkillsPromise, agenticSkillsPromise,
+          agSkillsPromise, addySkillsPromise, tlcSkillsPromise, samberGoPromise, illySeoPromise,
+          ashSkillsPromise, awesomeSkillsPromise, agenticSkillsPromise,
           skillsShPromise, clawHubPromise, skillforgePromise, customTapsPromise,
         ]);
 
-        // 确定性合并优先级：官方四大家 > 社区精编 > 聚合与生态 > 自定义订阅源
+        // 确定性合并优先级：官方四大家 > 社区精编与审计直连源 > 聚合与生态（排在 skills.sh 前可屏蔽刷榜仿冒） > 自定义订阅源
         const merged = new Map();
         const mergeOrder = [
           ['anthropic', resultSets.anthropic],
@@ -943,6 +989,10 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           ['copilot', resultSets.copilot],
           ['openai', resultSets.openai],
           ['antigravity', resultSets.antigravity],
+          ['addy', resultSets.addy],
+          ['tlc', resultSets.tlc],
+          ['samberGo', resultSets.samberGo],
+          ['illySeo', resultSets.illySeo],
           ['ash', resultSets.ash],
           ['awesome', resultSets.awesome],
           ['agenticskills', resultSets.agenticskills],
@@ -958,11 +1008,12 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
             const existing = merged.get(key);
             if (!existing) {
               const item = { ...rec, slug: rec.slug || key, sources: [srcKey] };
-              if (srcKey === 'anthropic' || srcKey === 'google' || srcKey === 'copilot' || srcKey === 'openai' || srcKey === 'antigravity') item.tier = 'A';
+              if (srcKey === 'anthropic' || srcKey === 'google' || srcKey === 'copilot' || srcKey === 'openai' || srcKey === 'antigravity' || srcKey === 'addy' || srcKey === 'tlc' || srcKey === 'samberGo' || srcKey === 'illySeo') item.tier = 'A';
               else if (srcKey === 'skills.sh') item.tier = computeTier(item.source, item.installs);
               else if (srcKey === 'clawhub') item.tier = item.tier === 'A' ? 'A' : computeTier(item.author || item.source, item.installs, item.stars ? 4.8 : 0, item.stars || 0);
               else if (srcKey === 'awesome' || srcKey === 'ash' || srcKey === 'agenticskills' || srcKey === 'custom') item.tier = item.tier || 'B';
               else item.tier = computeTier(item.author || item.source, item.installs, item.rating, item.ratingCount);
+              if (item.estDescTokens == null && item.description) item.estDescTokens = estimateSkillDescTokens(item.description);
               merged.set(key, item);
             } else {
               if (!existing.sources.includes(srcKey)) existing.sources.push(srcKey);
@@ -973,6 +1024,12 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               if (!existing.category && rec.category) existing.category = rec.category;
               if (!existing.domain && rec.domain) existing.domain = rec.domain;
               if (!existing.author && rec.author) existing.author = rec.author;
+              if (!existing.attribution && rec.attribution) existing.attribution = rec.attribution;
+              if (!existing.license && rec.license) existing.license = rec.license;
+              if (!existing.contentHash && rec.contentHash) existing.contentHash = rec.contentHash;
+              if (existing.estDescTokens == null && rec.estDescTokens != null) existing.estDescTokens = rec.estDescTokens;
+              if (existing.skillMdTokens == null && rec.skillMdTokens != null) existing.skillMdTokens = rec.skillMdTokens;
+              if (existing.dirTokens == null && rec.dirTokens != null) existing.dirTokens = rec.dirTokens;
               if (!existing.sfId && rec.sfId) existing.sfId = rec.sfId;
               if (!existing.skillPath && rec.skillPath) existing.skillPath = rec.skillPath;
               if (!existing.entrypoint && rec.entrypoint) existing.entrypoint = rec.entrypoint;
@@ -1045,6 +1102,10 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               copilot: new Set(resultSets.copilot.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               openai: new Set(resultSets.openai.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               antigravity: new Set(resultSets.antigravity.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              addy: new Set(resultSets.addy.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              tlc: new Set(resultSets.tlc.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              samberGo: new Set(resultSets.samberGo.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
+              illySeo: new Set(resultSets.illySeo.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               ash: new Set(resultSets.ash.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               awesome: new Set(resultSets.awesome.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,
               agenticskills: new Set(resultSets.agenticskills.map(r => String(r.slug || r.name || r.id || '').trim().toLowerCase()).filter(Boolean)).size,

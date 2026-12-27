@@ -112,13 +112,73 @@ export const EXTERNAL_CATALOG_SOURCES = Object.freeze({
       'https://agenticskills.io/sitemap.xml',
     ]),
   },
+  addy: {
+    id: 'addy',
+    label: 'Addy Osmani Engineering',
+    tier: 'A',
+    group: 'curated',
+    repo: 'addyosmani/agent-skills',
+    cacheFile: 'addy-skills-cache.json',
+    ttlMs: 6 * 3600 * 1000,
+    format: 'text',
+    urls: Object.freeze([
+      'https://cdn.jsdelivr.net/gh/addyosmani/agent-skills@main/README.md',
+      'https://raw.githubusercontent.com/addyosmani/agent-skills/main/README.md',
+    ]),
+  },
+  tlc: {
+    id: 'tlc',
+    label: 'Tech Leads Club (Verified)',
+    tier: 'A',
+    group: 'curated',
+    repo: 'tech-leads-club/agent-skills',
+    cacheFile: 'tlc-skills-cache.json',
+    ttlMs: 6 * 3600 * 1000,
+    urls: Object.freeze([
+      'https://cdn.jsdelivr.net/gh/tech-leads-club/agent-skills@main/packages/skills-catalog/skills-registry.json',
+      'https://raw.githubusercontent.com/tech-leads-club/agent-skills/main/packages/skills-catalog/skills-registry.json',
+    ]),
+  },
+  samberGo: {
+    id: 'samberGo',
+    label: 'Golang Production Skills',
+    tier: 'A',
+    group: 'curated',
+    repo: 'samber/cc-skills-golang',
+    cacheFile: 'samber-go-skills-cache.json',
+    ttlMs: 6 * 3600 * 1000,
+    format: 'text',
+    urls: Object.freeze([
+      'https://cdn.jsdelivr.net/gh/samber/cc-skills-golang@main/README.md',
+      'https://raw.githubusercontent.com/samber/cc-skills-golang/main/README.md',
+    ]),
+  },
+  illySeo: {
+    id: 'illySeo',
+    label: 'SEO & GEO Skills',
+    tier: 'A',
+    group: 'curated',
+    repo: 'Illyism/seo-skills',
+    cacheFile: 'illy-seo-skills-cache.json',
+    ttlMs: 6 * 3600 * 1000,
+    format: 'text',
+    urls: Object.freeze([
+      'https://cdn.jsdelivr.net/gh/Illyism/seo-skills@main/README.md',
+      'https://raw.githubusercontent.com/Illyism/seo-skills/main/README.md',
+    ]),
+  },
 });
 
 export function safeRelativeSkillPath(rawPath) {
   const p = String(rawPath || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
   if (!p || p.includes('..') || !/SKILL\.md$/i.test(p)) return '';
-  if (!/^[a-zA-Z0-9._\-\/]+$/.test(p)) return '';
+  if (!/^[a-zA-Z0-9._\-\/()]+$/.test(p)) return '';
   return p;
+}
+
+export function estimateSkillDescTokens(text) {
+  const len = String(text || '').trim().length;
+  return len > 0 ? Math.max(1, Math.ceil(len / 3.6)) : null;
 }
 
 export function extractRawSkillPath(entrypoint, repo) {
@@ -500,4 +560,206 @@ export function buildCatalogSkillRawUrls(repo, skillPath) {
     `https://cdn.jsdelivr.net/gh/${repo}@main/${rel}`,
     `https://raw.githubusercontent.com/${repo}/main/${rel}`,
   ];
+}
+
+export function parseTlcSkillsRegistry(payload) {
+  const arr = Array.isArray(payload?.skills) ? payload.skills : (Array.isArray(payload) ? payload : []);
+  const out = [];
+  const seen = new Set();
+  for (const s of arr) {
+    const folderSlug = String(s?.path || '').split('/').filter(Boolean).pop() || '';
+    const slug = String(s?.name || folderSlug || '').trim();
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    const relDir = String(s?.path || slug).trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const skillPath = safeRelativeSkillPath(`packages/skills-catalog/skills/${relDir}/SKILL.md`)
+      || safeRelativeSkillPath(`packages/skills-catalog/skills/${slug}/SKILL.md`);
+    const treePath = skillPath ? skillPath.replace(/\/SKILL\.md$/i, '') : `packages/skills-catalog/skills/${relDir}`;
+    const desc = String(s?.description || '').trim();
+    const cat = String(s?.category || 'engineering').trim() || 'engineering';
+    out.push({
+      id: slug,
+      name: slug,
+      slug,
+      source: 'tech-leads-club/agent-skills',
+      author: String(s?.author || 'Tech Leads Club').trim(),
+      attribution: 'Tech Leads Club (CC-BY-4.0)',
+      license: 'CC-BY-4.0',
+      contentHash: String(s?.contentHash || '').trim(),
+      description: desc,
+      installs: null,
+      tier: 'A',
+      eco: 'skills',
+      category: cat,
+      tags: ['verified', 'snyk-scanned', 'tlc', cat],
+      estDescTokens: estimateSkillDescTokens(desc),
+      skillPath,
+      entrypoint: skillPath ? `https://cdn.jsdelivr.net/gh/tech-leads-club/agent-skills@main/${skillPath}` : '',
+      url: `https://github.com/tech-leads-club/agent-skills/tree/main/${treePath}`,
+    });
+  }
+  return out;
+}
+
+export function parseAddySkillsReadme(mdText) {
+  const text = String(mdText || '');
+  const out = [];
+  const seen = new Set();
+  let phase = 'engineering';
+  for (const line of text.split(/\r?\n/)) {
+    const hm = line.match(/^###\s+([A-Za-z]+)\s+-/);
+    if (hm) { phase = hm[1].toLowerCase(); continue; }
+    const m = line.match(/^\|\s*\[([a-zA-Z0-9._-]+)\]\((skills\/[a-zA-Z0-9._-]+\/SKILL\.md)\)\s*\|\s*([^|]+)\|\s*([^|]*)\|/);
+    if (!m) continue;
+    const slug = m[1].trim();
+    const skillPath = safeRelativeSkillPath(m[2].trim());
+    if (!slug || !skillPath || seen.has(slug)) continue;
+    seen.add(slug);
+    const what = m[3].trim();
+    const when = m[4].trim();
+    const desc = when ? `${what} — Use when: ${when}` : what;
+    const treePath = skillPath.replace(/\/SKILL\.md$/i, '');
+    out.push({
+      id: slug,
+      name: slug,
+      slug,
+      source: 'addyosmani/agent-skills',
+      author: 'addyosmani',
+      description: desc,
+      installs: null,
+      tier: 'A',
+      eco: 'skills',
+      category: phase,
+      tags: ['engineering', 'addyosmani', phase],
+      estDescTokens: estimateSkillDescTokens(desc),
+      skillPath,
+      entrypoint: `https://cdn.jsdelivr.net/gh/addyosmani/agent-skills@main/${skillPath}`,
+      url: `https://github.com/addyosmani/agent-skills/tree/main/${treePath}`,
+    });
+  }
+  return out;
+}
+
+export function parseSamberGolangReadme(mdText) {
+  const text = String(mdText || '');
+  const lines = text.split(/\r?\n/);
+  const descMap = new Map();
+  const tokMap = new Map();
+  const orderedSlugs = [];
+  const seenOrder = new Set();
+  const pushSlug = (s) => {
+    if (s && !seenOrder.has(s)) { seenOrder.add(s); orderedSlugs.push(s); }
+  };
+
+  // Pass 1: section descriptions `#### \`golang-...\``
+  for (let i = 0; i < lines.length; i++) {
+    const hm = lines[i].match(/^####\s+`?(golang-[a-z0-9-]+)`?\s*$/);
+    if (!hm) continue;
+    const slug = hm[1].trim();
+    for (let j = i + 1; j < lines.length && j <= i + 5; j++) {
+      const nxt = lines[j].trim();
+      if (!nxt) continue;
+      if (/^#{1,6}\s/.test(nxt)) break;
+      descMap.set(slug, nxt);
+      break;
+    }
+  }
+
+  // Pass 2: published table rows (`✅`) with optional 3-tier token weights
+  for (const line of lines) {
+    if (!line.startsWith('|') || !line.includes('✅')) continue;
+    const sm = line.match(/`(golang-[a-z0-9-]+)`/);
+    if (!sm) continue;
+    const slug = sm[1].trim();
+    pushSlug(slug);
+    const tm = line.match(/\|\s*(\d[\d,]*)\s*\|\s*(\d[\d,]*)\s*\|\s*(\d[\d,]*)\s*\|?\s*$/);
+    if (tm) {
+      tokMap.set(slug, {
+        descTokens: Number(tm[1].replace(/,/g, '')) || null,
+        skillMdTokens: Number(tm[2].replace(/,/g, '')) || null,
+        dirTokens: Number(tm[3].replace(/,/g, '')) || null,
+      });
+    }
+  }
+  for (const slug of descMap.keys()) pushSlug(slug);
+
+  const out = [];
+  for (const slug of orderedSlugs) {
+    const skillPath = safeRelativeSkillPath(`skills/${slug}/SKILL.md`);
+    if (!skillPath) continue;
+    const desc = descMap.get(slug) || `Production Golang skill: ${slugToTitle(slug)}`;
+    const toks = tokMap.get(slug) || {};
+    out.push({
+      id: slug,
+      name: slug,
+      slug,
+      source: 'samber/cc-skills-golang',
+      author: 'samber',
+      description: desc,
+      installs: null,
+      tier: 'A',
+      eco: 'skills',
+      category: 'golang',
+      tags: ['golang', 'go', 'production'],
+      estDescTokens: toks.descTokens ?? estimateSkillDescTokens(desc),
+      ...(toks.skillMdTokens ? { skillMdTokens: toks.skillMdTokens } : {}),
+      ...(toks.dirTokens ? { dirTokens: toks.dirTokens } : {}),
+      skillPath,
+      entrypoint: `https://cdn.jsdelivr.net/gh/samber/cc-skills-golang@main/${skillPath}`,
+      url: `https://github.com/samber/cc-skills-golang/tree/main/skills/${slug}`,
+    });
+  }
+  return out;
+}
+
+export function parseIllySeoReadme(mdText) {
+  const text = String(mdText || '');
+  const out = [];
+  const seen = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\|\s*\[`?([a-zA-Z0-9._-]+)`?\]\(([a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+\/SKILL\.md)\)\s*\|\s*([^|]+)\|/);
+    if (!m) continue;
+    const slug = m[1].trim();
+    const skillPath = safeRelativeSkillPath(m[2].trim());
+    if (!slug || !skillPath || seen.has(slug)) continue;
+    seen.add(slug);
+    const desc = m[3].trim();
+    const cat = skillPath.split('/')[0] || 'seo';
+    const treePath = skillPath.replace(/\/SKILL\.md$/i, '');
+    out.push({
+      id: slug,
+      name: slug,
+      slug,
+      source: 'Illyism/seo-skills',
+      author: 'Illyism',
+      description: desc,
+      installs: null,
+      tier: 'A',
+      eco: 'skills',
+      category: cat,
+      tags: ['seo', 'geo', 'aeo', cat],
+      estDescTokens: estimateSkillDescTokens(desc),
+      skillPath,
+      entrypoint: `https://cdn.jsdelivr.net/gh/Illyism/seo-skills@main/${skillPath}`,
+      url: `https://github.com/Illyism/seo-skills/tree/main/${treePath}`,
+    });
+  }
+  return out;
+}
+
+export function parseAntigravityBundles(payload) {
+  const raw = payload && typeof payload.bundles === 'object' && !Array.isArray(payload.bundles) ? payload.bundles : {};
+  const out = [];
+  for (const [id, entry] of Object.entries(raw)) {
+    const cleanId = String(id || '').trim();
+    const skills = Array.isArray(entry?.skills) ? entry.skills.map(s => String(s || '').trim()).filter(Boolean) : [];
+    if (!cleanId || !skills.length) continue;
+    out.push({
+      id: cleanId,
+      description: String(entry?.description || '').trim(),
+      skills,
+      count: skills.length,
+    });
+  }
+  return out;
 }

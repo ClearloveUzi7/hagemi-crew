@@ -74,6 +74,10 @@ function updateSkillSourceSummary(r) {
       ['GitHub', sc.copilot],
       ['OpenAI', sc.openai],
       ['AGY', sc.antigravity],
+      ['Addy', sc.addy],
+      ['TLC', sc.tlc],
+      ['Go', sc.samberGo],
+      ['SEO', sc.illySeo],
       ['ASH', sc.ash],
       ['Awesome', sc.awesome],
       ['AgenticSkills', sc.agenticskills],
@@ -87,8 +91,8 @@ function updateSkillSourceSummary(r) {
       + (isEn ? ' (merged & deduped)' : '（已去重合并）');
   } else {
     el.textContent = isEn
-      ? '11 Built-in Sources: Anthropic · Google · GitHub · OpenAI · AGY · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + Custom Taps'
-      : '11 源聚合：Anthropic · Google · GitHub · OpenAI 官方 + AGY · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + 自定义订阅源';
+      ? '15 Built-in Sources: Anthropic · Google · GitHub · OpenAI · AGY · Addy · TLC · Go · SEO · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + Custom Taps'
+      : '15 源聚合：Anthropic · Google · GitHub · OpenAI 官方 + AGY · Addy · TLC · Go · SEO · ASH · Awesome · AgenticSkills · skills.sh · ClawHub · SkillForge + 自定义订阅源';
   }
 }
 
@@ -962,6 +966,10 @@ function renderSkillCards() {
     const trTitle = isEn ? (tr === 'S' ? 'Tier S · Featured' : (tr === 'A' ? 'Tier A · High Quality' : 'Tier B · Functional')) : (tr === 'S' ? 'S级 · 精选推荐' : (tr === 'A' ? 'A级 · 高品质' : 'B级 · 功能性'));
     const srcs = Array.isArray(s.sources) ? s.sources : [];
     const hasAg = srcs.includes('antigravity') || s.source === 'rmyndharis/antigravity-skills';
+    const hasAddy = srcs.includes('addy') || s.source === 'addyosmani/agent-skills';
+    const hasTlc = srcs.includes('tlc') || s.source === 'tech-leads-club/agent-skills';
+    const hasSamberGo = srcs.includes('samberGo') || s.source === 'samber/cc-skills-golang';
+    const hasIllySeo = srcs.includes('illySeo') || s.source === 'Illyism/seo-skills';
     const hasAnthropic = srcs.includes('anthropic') || s.source === 'anthropics/skills';
     const hasGoogle = srcs.includes('google') || s.source === 'google/skills';
     const hasCopilot = srcs.includes('copilot') || s.source === 'github/awesome-copilot';
@@ -974,9 +982,10 @@ function renderSkillCards() {
     const hasSh = srcs.includes('skills.sh');
     const hasSf = srcs.includes('skillforge') || s.source === 'skillforge' || !!s.sfId;
     const repoUrl = skillRepoUrl(s);
-    const srcLine = s.source === 'skillforge'
+    const srcLine = (s.source === 'skillforge'
       ? `skillforge${s.author ? ' · ' + s.author : ''}`
-      : `${s.source}${s.author && !String(s.source || '').includes(s.author) ? ' · ' + s.author : ''}`;
+      : `${s.source}${s.author && !String(s.source || '').includes(s.author) ? ' · ' + s.author : ''}`)
+      + (s.attribution ? ` · ${s.attribution}` : '');
     return `
       <div class="skill-card" data-open-slug="${esc(s.slug)}" style="cursor:pointer">
         <div class="skill-card-head">
@@ -992,6 +1001,10 @@ function renderSkillCards() {
           ${hasCopilot ? '<span class="tag ok" title="GitHub 官方 Copilot 技能库 (github/awesome-copilot)">GitHub 官方</span>' : ''}
           ${hasOpenai ? '<span class="tag ok" title="OpenAI 官方 Codex 精选技能库 (openai/skills)">OpenAI 官方</span>' : ''}
           ${hasAg ? '<span class="tag violet" title="Antigravity 专属精编技能包">AGY 专属</span>' : ''}
+          ${hasAddy ? `<span class="tag ok" title="Addy Osmani Production Engineering Skills">${isEn ? 'Addy Eng' : 'Addy 工程'}</span>` : ''}
+          ${hasTlc ? `<span class="tag ok" title="Tech Leads Club · Snyk Verified (CC-BY-4.0)">${isEn ? 'TLC Verified' : 'TLC 安全认证'}</span>` : ''}
+          ${hasSamberGo ? `<span class="tag ice" title="samber/cc-skills-golang Production Go Skills">${isEn ? 'Go Pro' : 'Go 专精'}</span>` : ''}
+          ${hasIllySeo ? '<span class="tag violet" title="Illyism SEO & GEO/AEO Skills">SEO/GEO</span>' : ''}
           ${hasAsh ? '<span class="tag ice" title="Agent Skills Hub 跨平台注册表">ASH</span>' : ''}
           ${hasAwesome ? '<span class="tag warn" title="Agentic Awesome Skills 社区技能集">Awesome</span>' : ''}
           ${hasAgentic ? '<span class="tag ice" title="AgenticSkills 已验证目录">AgenticSkills</span>' : ''}
@@ -1007,6 +1020,7 @@ function renderSkillCards() {
         <div class="skill-card-stats">
           <span class="tag warn" data-star-idx="${_i}" title="GitHub Star 数" style="display:${typeof s.stars === 'number' ? 'inline-flex' : 'none'};align-items:center;gap:3px;white-space:nowrap">★ ${typeof s.stars === 'number' ? formatCompactNum(s.stars) : ''}</span>
           ${s.installs != null ? `<span class="tag ice" title="全网累计安装次数：${Number(s.installs).toLocaleString()} 次" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>${formatCompactNum(s.installs)}</span>` : '<span class="tag">SKILL</span>'}
+          ${s.estDescTokens ? `<span class="tag" title="${isEn ? 'Estimated startup context cost (frontmatter)' : '预计常驻上下文开销（frontmatter）'}">~${Number(s.estDescTokens)} tok</span>` : ''}
           ${repoUrl ? `<button class="btn ghost skill-copy-url" data-copy-repo="${esc(repoUrl)}" onclick="event.stopPropagation()" title="一键复制项目地址：${esc(repoUrl)}">📋 复制地址</button>` : ''}
         </div>
         <div class="muted skill-desc" data-desc-idx="${_i}" style="min-height:36px">${skillDescHtml(s)}</div>

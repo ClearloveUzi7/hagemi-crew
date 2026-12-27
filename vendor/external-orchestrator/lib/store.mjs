@@ -432,7 +432,11 @@ function applyRunDeltaToLedger(ledger, run, sign, providerMap) {
     }
   }
 
-  const projectPath = String(run.cwd || "").trim() || "unknown";
+  const rawProjectPath = String(run.cwd || "").trim() || "unknown";
+  // Windows 盘符大小写归一化（f:\... 与 F:\... 视为同一项目，避免 PowerShell ConvertFrom-Json 报重复键）
+  const projectPath = rawProjectPath === "unknown"
+    ? "unknown"
+    : rawProjectPath.replace(/^([a-z]):([\\/])/, (_, d, sep) => `${d.toUpperCase()}:${sep}`).replace(/[\\/]+$/, "") || rawProjectPath;
   let proj = ledger.projects[projectPath];
   if (!proj && s > 0) {
     const seg = projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);

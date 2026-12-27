@@ -36,6 +36,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getProxyMetrics = getProxyMetrics;
 exports.stopCustomRequests = stopCustomRequests;
 exports.buildFallbackChain = buildFallbackChain;
+exports.formatModelAttribution = formatModelAttribution;
+exports.prependModelAttribution = prependModelAttribution;
 exports.runCustomModelRequest = runCustomModelRequest;
 const http = __importStar(require("http"));
 const https = __importStar(require("https"));
@@ -224,6 +226,29 @@ function buildFallbackChain(primary, allModels) {
     }
     return chain;
 }
+function formatModelAttribution(primaryModel, actualModel, fellBack) {
+    const labelOf = (m) => String(m?.displayName || m?.externalModelName || m?.name || 'unknown')
+        .replace(/^models\//, '')
+        .trim();
+    const actual = labelOf(actualModel);
+    if (fellBack && primaryModel && primaryModel.name !== actualModel?.name) {
+        const requested = labelOf(primaryModel);
+        return `[本轮由 ${actual} 回答 · 已从 ${requested} 回退]\n\n`;
+    }
+    return `[本轮由 ${actual} 回答]\n\n`;
+}
+function prependModelAttribution(candidate, prefix, state) {
+    if (!prefix || !state || state.injected || !candidate?.content?.parts || !Array.isArray(candidate.content.parts)) {
+        return candidate;
+    }
+    const idx = candidate.content.parts.findIndex((part) => part && part.thought !== true && typeof part.text === 'string' && part.text.length > 0);
+    if (idx < 0)
+        return candidate;
+    state.injected = true;
+    const parts = candidate.content.parts.slice();
+    parts[idx] = { ...parts[idx], text: prefix + parts[idx].text };
+    return { ...candidate, content: { ...candidate.content, parts } };
+}
 /** The sole retry/fallback owner; nothing is retried after any model output was received. */
 async function runCustomModelRequest(res, primary, originalBody, isStream, allModels, cloudEnvelope = true, kind = 'request') {
     const resolveSubagent = (selector) => (0, subagentModels_1.resolveConfiguredSubagentModel)(allModels, selector)?.name;
@@ -262,6 +287,11 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
     const deadline = Date.now() + (primary.retryBudgetMs ?? Math.max(primary.timeout ?? 120000, 120000));
     let failure = new UpstreamError('No configured model is currently available.', 503);
     let effectiveModel = primary;
+    let effectiveFellBack = false;
+    const attributionState = { injected: false };
+    const attributionPrefix = () => (kind === 'generation-test'
+        ? ''
+        : formatModelAttribution(primary, effectiveModel, effectiveFellBack));
     const diagnostic = (0, diagnostics_1.beginDiagnosticRequest)({
         model: primary.name,
         provider: primary.provider,
@@ -272,7 +302,8 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
         if (signal.aborted || res.destroyed)
             throw new Error('Cancelled');
         prepared.context.modelName = effectiveModel.name;
-        const routed = subagentRouting_1.subagentRouting.rewriteCandidate(candidate, prepared.context, resolveSubagent);
+        const attributed = prependModelAttribution(candidate, attributionPrefix(), attributionState);
+        const routed = subagentRouting_1.subagentRouting.rewriteCandidate(attributed, prepared.context, resolveSubagent);
         if (!res.headersSent)
             res.writeHead(200, {
                 'Content-Type': 'text/event-stream',
@@ -340,6 +371,7 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                     if (remaining <= 0)
                         throw new UpstreamError('Request retry budget exhausted.', 504, false);
                     effectiveModel = model;
+                    effectiveFellBack = modelIndex > 0;
                     diagnostic.resetUsage();
                     const format = (0, providers_1.resolveApiFormat)(model.provider, model.apiFormat);
                     const externalName = model.externalModelName || model.name.replace(/^models\//, '');
@@ -616,7 +648,11 @@ async function runCustomModelRequest(res, primary, originalBody, isStream, allMo
                         }
                         else {
                             prepared.context.modelName = effectiveModel.name;
-                            const routed = subagentRouting_1.subagentRouting.rewriteResponse(mapped, prepared.context, resolveSubagent);
+                            const attributedMapped = {
+                                ...mapped,
+                                candidates: mapped.candidates.map((candidate) => prependModelAttribution(candidate, attributionPrefix(), attributionState)),
+                            };
+                            const routed = subagentRouting_1.subagentRouting.rewriteResponse(attributedMapped, prepared.context, resolveSubagent);
                             res.writeHead(200, { 'Content-Type': 'application/json' });
                             res.end(JSON.stringify(envelope(routed, cloudEnvelope)));
                         }

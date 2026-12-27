@@ -61,6 +61,29 @@ if (!fs.existsSync(DST) && !dryRun) {
 let copied = 0;
 let unchanged = 0;
 let preserved = 0;
+const deferredManifests = [];
+
+function syncSingleFile(srcPath, dstPath, relPosix) {
+  if (PRESERVE_IF_EXISTS.has(relPosix) && fs.existsSync(dstPath)) {
+    preserved++;
+    return;
+  }
+  if (fs.existsSync(dstPath)) {
+    const a = fs.readFileSync(srcPath);
+    const b = fs.readFileSync(dstPath);
+    if (a.equals(b)) {
+      unchanged++;
+      return;
+    }
+  }
+  copied++;
+  if (dryRun) {
+    if (copied <= 20) console.log(`[dry-run] COPY ${relPosix}`);
+  } else {
+    fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+    fs.copyFileSync(srcPath, dstPath);
+  }
+}
 
 function walk(dir) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -79,29 +102,19 @@ function walk(dir) {
       walk(srcPath);
       continue;
     }
-    if (PRESERVE_IF_EXISTS.has(relPosix) && fs.existsSync(dstPath)) {
-      preserved++;
+    // 最后写入 plugin.json，防止同步中途触发宿主热重载撕裂文件
+    if (relPosix === "plugin.json") {
+      deferredManifests.push({ srcPath, dstPath, relPosix });
       continue;
     }
-    if (fs.existsSync(dstPath)) {
-      const a = fs.readFileSync(srcPath);
-      const b = fs.readFileSync(dstPath);
-      if (a.equals(b)) {
-        unchanged++;
-        continue;
-      }
-    }
-    copied++;
-    if (dryRun) {
-      if (copied <= 20) console.log(`[dry-run] COPY ${relPosix}`);
-    } else {
-      fs.mkdirSync(path.dirname(dstPath), { recursive: true });
-      fs.copyFileSync(srcPath, dstPath);
-    }
+    syncSingleFile(srcPath, dstPath, relPosix);
   }
 }
 
 walk(SRC);
+for (const item of deferredManifests) {
+  syncSingleFile(item.srcPath, item.dstPath, item.relPosix);
+}
 console.log(
   JSON.stringify(
     {

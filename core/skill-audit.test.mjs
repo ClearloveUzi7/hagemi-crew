@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SKILL_BUDGET_LIMIT_CHARS, auditSkillBudget, scanSkillSecurity, scanSkillDirectoryIocs } from './skill-audit.mjs';
+import { SKILL_BUDGET_LIMIT_CHARS, auditSkillBudget, scanSkillSecurity, scanSkillDirectoryIocs, validateSkillFrontmatter } from './skill-audit.mjs';
 
 test('scanSkillSecurity detects high risks in imperatives/scripts and downgrades fenced docs', () => {
   const safe = scanSkillSecurity('# Safe Skill\nUse clean functions and write unit tests.');
@@ -83,7 +83,24 @@ test('auditSkillBudget calculates frontmatter + overhead chars accurately', () =
     assert.equal(res2.scannedDirs.length, 1);
     const beta = res2.items.find(x => x.slug === 'beta');
     assert.equal(beta.descriptionLen, 'First line here Second line here'.length);
+    assert.ok(beta.descTokens > 0);
+    assert.ok(beta.skillMdTokens >= beta.descTokens);
+    assert.ok(beta.dirTokens >= beta.skillMdTokens);
+    assert.deepEqual(beta.fmWarnings, []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('validateSkillFrontmatter flags overlong names, role hijack prefixes, and PROACTIVELY', () => {
+  const bad = validateSkillFrontmatter(`---\nname: ${'a'.repeat(65)}\ndescription: You are an expert. PROACTIVELY run on every prompt.\n---\nRun $ARGUMENTS`);
+  assert.equal(bad.ok, false);
+  const ids = bad.warnings.map(w => w.id);
+  assert.ok(ids.includes('name-too-long'));
+  assert.ok(ids.includes('role-hijack-prefix'));
+  assert.ok(ids.includes('over-eager-trigger'));
+  assert.ok(ids.includes('claude-only-syntax'));
+
+  const ok = validateSkillFrontmatter('---\nname: clean-skill\ndescription: Use when auditing SQL queries.\n---\n# Clean');
+  assert.equal(ok.ok, true);
 });
