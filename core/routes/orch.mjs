@@ -346,6 +346,23 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             };
             { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled(), config: cfg, breakers, runs, activeRuns, archivedRuns, analytics }); return true; }
           }
+          // GET /api/orch/vault/status — 系统凭据库状态与渠道脱敏统计
+          if (sub === '/vault/status' && req.method === 'GET') {
+            const pub = orchStore.getPublicConfig();
+            const provs = Array.isArray(pub?.providers) ? pub.providers : [];
+            const vaultProtectedCount = provs.filter((p) => p && p.secretStorage === 'vault').length;
+            const plaintextCount = provs.filter((p) => p && p.secretStorage === 'plaintext').length;
+            const vaultProbe = typeof orchStore._getVault === 'function' ? orchStore._getVault().probe() : { backend: 'none', available: false };
+            { send(200, { ok: true, vault: vaultProbe, providersTotal: provs.length, vaultProtectedCount, plaintextCount }); return true; }
+          }
+          // POST /api/orch/vault/migrate — 一键将明文 API Key 迁入系统凭据库（先备份 + SHA-256 回读校验）
+          if (sub === '/vault/migrate' && req.method === 'POST') {
+            if (typeof orchStore.migrateKeysToVault !== 'function') {
+              { send(501, { ok: false, error: '当前版本不支持凭据库迁移' }); return true; }
+            }
+            const res = orchStore.migrateKeysToVault();
+            { send(res.ok ? 200 : 400, res); return true; }
+          }
           // GET /api/orch/health — 渠道级健康分（滑动窗口 + 灰度降权状态）
           if (sub === '/health' && req.method === 'GET') {
             { send(200, { ok: true, health: collectHealth() }); return true; }

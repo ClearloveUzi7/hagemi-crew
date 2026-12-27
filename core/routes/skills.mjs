@@ -25,6 +25,7 @@ import {
   parseIllySeoReadme,
   parseAntigravityBundles,
 } from '../skills-sources.mjs';
+import { syncSkillLock, verifySkillLock } from '../skill-lock.mjs';
 
 export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) {
   // ── Skill 真实简介磁盘缓存（id -> { d:描述, ts:写入时间 }）─────────────────────────
@@ -617,6 +618,24 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           ],
         }, parseAntigravityBundles);
         send(200, { ok: true, bundles });
+        return true;
+      }
+      if (path === '/api/skills/lock/verify' && req.method === 'GET') {
+        const sp = new URL('http://localhost' + url).searchParams;
+        const customRoot = String(sp.get('skillsRoot') || '').trim();
+        const skillsRoot = customRoot || join(homedir(), '.gemini', 'config', 'skills');
+        const lockPath = join(DESC_CACHE_DIR, 'skills-lock.json');
+        const report = verifySkillLock(lockPath, skillsRoot);
+        send(200, { ok: true, lockPath, skillsRoot, ...report });
+        return true;
+      }
+      if (path === '/api/skills/lock/sync' && req.method === 'POST') {
+        const body = await readBody(req);
+        const customRoot = String(body?.skillsRoot || '').trim();
+        const skillsRoot = customRoot || join(homedir(), '.gemini', 'config', 'skills');
+        const lockPath = join(DESC_CACHE_DIR, 'skills-lock.json');
+        const res = syncSkillLock(lockPath, skillsRoot);
+        send(200, { ok: true, lockPath, skillsRoot, ...res });
         return true;
       }
       if (path === '/api/skills/sources' && req.method === 'POST') {

@@ -3,6 +3,13 @@ import { spawn, execFile } from 'node:child_process';
 import { readFileSync, existsSync, statSync, readdirSync, openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import {
+  readProxyConfig,
+  saveProxyConfig,
+  detectLocalProxies,
+  testProxyDualChannel,
+  manageProxyShortcut,
+} from '../proxy-manager.mjs';
 
 export function createSystemRoutes({ spaDir }) {
   // ── 模块 C：主会话上下文进度 HUD（GET /api/system/context-hud）────────────────────
@@ -283,6 +290,41 @@ export function createSystemRoutes({ spaDir }) {
           output: pullR.stdout,
           needRestart: !/Already up to date/i.test(pullR.stdout),
         }); return true; }
+      }
+      // Wave 2 (W2.2): 免 TUN 独立进程代理管理（严格遵循 NET-01，不改系统代理/TUN/DNS）
+      if (path === '/api/system/proxy/config') {
+        if (req.method === 'GET') {
+          { send(200, { ok: true, config: readProxyConfig() }); return true; }
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const saved = saveProxyConfig(undefined, body || {});
+          { send(saved.ok ? 200 : 400, saved); return true; }
+        }
+        { send(405, { error: 'method not allowed' }); return true; }
+      }
+      if (path === '/api/system/proxy/detect') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const detected = await detectLocalProxies();
+        { send(200, detected); return true; }
+      }
+      if (path === '/api/system/proxy/test') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        const body = await readBody(req);
+        const tested = await testProxyDualChannel(body?.proxyUrl || '');
+        { send(200, tested); return true; }
+      }
+      if (path === '/api/system/proxy/shortcut') {
+        if (req.method !== 'POST') { send(405, { error: 'method not allowed' }); return true; }
+        const body = await readBody(req);
+        const action = body?.action === 'remove' ? 'remove' : 'create';
+        const cfg = readProxyConfig();
+        const res = await manageProxyShortcut({
+          action,
+          proxyUrl: body?.proxyUrl || cfg.proxyUrl || '',
+          extraBypass: body?.extraBypass || cfg.extraBypass || [],
+        });
+        { send(res.ok ? 200 : 400, res); return true; }
       }
       { send(404, { error: `unknown endpoint: ${url}` }); return true; }
     return false;

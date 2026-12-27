@@ -7,6 +7,8 @@ import { normalizeStabilityTier, normalizeComplianceTag } from "./response-guard
 import { normalizeReasoningEffort, normalizeModelReasoningEffortMap } from "./reasoning-effort.mjs";
 import { normalizeReinforceMode, normalizeSubagentRoute } from "./reinforce-mode.mjs";
 import { emptyEvidenceSummary } from "./evidence.mjs";
+import { isVaultRef, makeProviderVaultRef, createCredentialVault, sha256Hex } from "../../../core/credential-vault.mjs";
+import { redactObjectSecrets } from "../../../core/sensitive-text.mjs";
 
 export const PROVIDER_PRESETS = [
   {
@@ -806,7 +808,8 @@ export class OrchestratorStore {
       ...rest,
       headers: safeHeaders,
       hasApiKey: Boolean(apiKey && String(apiKey).trim()),
-      apiKeyMasked: maskApiKey(apiKey)
+      apiKeyMasked: isVaultRef(apiKey) ? "🔒 [VAULT]" : maskApiKey(apiKey),
+      secretStorage: isVaultRef(apiKey) ? "vault" : (apiKey && String(apiKey).trim() ? "plaintext" : "none")
     };
   }
 
@@ -818,14 +821,87 @@ export class OrchestratorStore {
     };
   }
 
+  exportSanitizedConfig() {
+    return redactObjectSecrets(this.getPublicConfig());
+  }
+
+  _getVault(vaultOverride = null) {
+    if (vaultOverride) return vaultOverride;
+    if (!this._vault) this._vault = createCredentialVault({ dataDir: this.dataDir });
+    return this._vault;
+  }
+
   /** 脱敏渠道列表（供 model-probe 等调用方兜底选择健康渠道） */
   listProviders() {
     return this.getPublicConfig().providers;
   }
 
-  getProviderWithSecret(providerId) {
+  getProviderWithSecret(providerId, vaultOverride = null) {
     const cfg = this.readRawConfig();
-    return cfg.providers.find((p) => p.id === providerId) || null;
+    const p = cfg.providers.find((item) => item.id === providerId);
+    if (!p) return null;
+    if (isVaultRef(p.apiKey)) {
+      if (!this._vaultCache) this._vaultCache = new Map();
+      const cacheKey = `${p.id}:${p.apiKey}`;
+      let resolved = vaultOverride ? undefined : this._vaultCache.get(cacheKey);
+      if (resolved === undefined) {
+        try {
+          const v = this._getVault(vaultOverride);
+          resolved = v.getSecret(p.apiKey);
+        } catch {
+          resolved = null;
+        }
+        if (!vaultOverride && typeof resolved === "string") this._vaultCache.set(cacheKey, resolved);
+      }
+      return { ...p, apiKey: typeof resolved === "string" ? resolved : "" };
+    }
+    return p;
+  }
+
+  migrateKeysToVault(vaultOverride = null) {
+    const v = this._getVault(vaultOverride);
+    const probe = v.probe();
+    if (!probe.available) {
+      return { ok: false, error: `系统凭据库不可用 (${probe.backend})`, migrated: 0, skipped: 0 };
+    }
+    const cfg = this.readRawConfig();
+    const targets = (cfg.providers || []).filter((p) => p && typeof p.apiKey === "string" && p.apiKey.trim() && !isVaultRef(p.apiKey));
+    if (targets.length === 0) {
+      return { ok: true, backend: probe.backend, migrated: 0, skipped: (cfg.providers || []).length, backupPath: "" };
+    }
+    const backupPath = `${this.configPath}.bak-pre-vault-${Date.now()}`;
+    if (fs.existsSync(this.configPath)) {
+      fs.copyFileSync(this.configPath, backupPath);
+    }
+    const staged = [];
+    for (const p of targets) {
+      const ref = makeProviderVaultRef(p.id);
+      const plain = p.apiKey.trim();
+      const expectedHash = sha256Hex(plain);
+      v.setSecret(ref, plain);
+      const readBack = v.getSecret(ref);
+      if (typeof readBack !== "string" || sha256Hex(readBack) !== expectedHash) {
+        return {
+          ok: false,
+          error: `凭据库回读 SHA-256 校验失败（provider: ${p.id}），已中止迁移，原配置未改动`,
+          migrated: 0,
+          backupPath,
+        };
+      }
+      staged.push({ p, ref });
+    }
+    for (const { p, ref } of staged) {
+      p.apiKey = ref;
+    }
+    this.saveRawConfig(cfg);
+    if (this._vaultCache) this._vaultCache.clear();
+    return {
+      ok: true,
+      backend: probe.backend,
+      migrated: staged.length,
+      skipped: (cfg.providers || []).length - staged.length,
+      backupPath,
+    };
   }
 
   upsertProvider(input) {
@@ -926,6 +1002,7 @@ export class OrchestratorStore {
       cfg.providers.push(record);
     }
     this.saveRawConfig(cfg);
+    if (this._vaultCache) this._vaultCache.clear();
     return this.getSanitizedProvider(record);
   }
 
@@ -948,6 +1025,7 @@ export class OrchestratorStore {
       throw new Error(`未找到渠道：${providerId}`);
     }
     this.saveRawConfig(cfg);
+    if (this._vaultCache) this._vaultCache.clear();
     this.resetCircuit(providerId);
     return { deleted: true, id: providerId };
   }

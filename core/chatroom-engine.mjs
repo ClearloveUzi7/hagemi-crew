@@ -1012,9 +1012,9 @@ export class ChatroomEngine {
     return lines.join("\n");
   }
 
-  _buildChatMessages(room, messages, member, { blind, contextText, mentionedMe = false }) {
+  _buildChatMessages(room, messages, member, { blind, contextText, mentionedMe = false, goldfish = false }) {
     const myId = memberKey(member);
-    const visible = [];
+    let visible = [];
     for (const m of messages) {
       if (blind && m?.visibility === "blind" && m?.memberId && String(m.memberId) !== myId) {
         continue; // 同轮盲答互不可见
@@ -1023,10 +1023,14 @@ export class ChatroomEngine {
       if (m.role !== "user" && !splitThinkBlocks(m.content).content) continue;
       visible.push(m);
     }
-    const hasPeerMessages = visible.some((m) => m.role !== "user" && m.memberId && String(m.memberId) !== myId);
-    const timeGapHint = this._formatTimeGapHint(visible);
+    if (goldfish) {
+      const lastUser = [...visible].reverse().find((m) => m.role === "user");
+      visible = lastUser ? [lastUser] : [];
+    }
+    const hasPeerMessages = !goldfish && visible.some((m) => m.role !== "user" && m.memberId && String(m.memberId) !== myId);
+    const timeGapHint = goldfish ? "" : this._formatTimeGapHint(visible);
     let recalledHistory = "";
-    if (this.memoryIndex && visible.length > 30) {
+    if (!goldfish && this.memoryIndex && visible.length > 30) {
       try {
         const lastUser = [...visible].reverse().find((m) => m.role === "user" && m.content);
         if (lastUser) {
@@ -1045,13 +1049,16 @@ export class ChatroomEngine {
         }
       } catch {}
     }
-    const loreBlock = matchLorebookEntries(room?.lorebook || [], messages);
+    const loreBlock = goldfish ? "" : matchLorebookEntries(room?.lorebook || [], messages);
+    const goldfishBanner = goldfish
+      ? "\n[🐟 金鱼盲审模式（Goldfish Blind Review）] 已清空所有前序讨论记录与立场包袱，请仅依据当前消息中的客观代码、Diff 与测试输出独立审查并指出真实风险。"
+      : "";
     const sys = this._buildSystemPrompt(room, member, contextText, room?.rules?.antiSycophancy === true, blind, {
       mentionedMe,
       hasPeerMessages,
       timeGapHint,
       recalledHistory
-    }) + loreBlock;
+    }) + loreBlock + goldfishBanner;
     const chat = visible.slice(-30).map((m) => {
       if (m.role === "user") {
         const uName = m.senderName || this._getUserProfile().name || "群主";
@@ -1171,7 +1178,7 @@ export class ChatroomEngine {
 
   // ---------------- 用户回合 ----------------
 
-  async runUserTurn(roomId, { content, mentions, replyTo, attachments } = {}) {
+  async runUserTurn(roomId, { content, mentions, replyTo, attachments, goldfish = false } = {}) {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
 
@@ -1229,8 +1236,8 @@ export class ChatroomEngine {
     // 如果当前已有回合正在思考：排队等待其结束后紧接着自动回应用户刚发的消息，绝不丢弃！
     const pending = this._runningTurns.get(roomId);
     const work = pending
-      ? pending.catch(() => {}).then(() => this._runAfterUserMsg(roomId, { turnSeq, resolved }))
-      : this._runAfterUserMsg(roomId, { turnSeq, resolved });
+      ? pending.catch(() => {}).then(() => this._runAfterUserMsg(roomId, { turnSeq, resolved, goldfish }))
+      : this._runAfterUserMsg(roomId, { turnSeq, resolved, goldfish });
 
     let tracked = null;
     tracked = work.finally(() => {
@@ -1240,7 +1247,7 @@ export class ChatroomEngine {
     return tracked;
   }
 
-  async _runAfterUserMsg(roomId, { turnSeq, resolved }) {
+  async _runAfterUserMsg(roomId, { turnSeq, resolved, goldfish = false }) {
     const room = this.store.getRoom(roomId);
     if (!room) throw new Error(`未找到房间：${roomId}`);
 
@@ -1287,7 +1294,8 @@ export class ChatroomEngine {
         mentions: resolved.mentions,
         contextRefs: room?.contextRefs,
         workspacePath: room?.workspacePath,
-        extraContextText: prefetchedContext
+        extraContextText: prefetchedContext,
+        goldfish
       });
       // 首轮结束后、进入 autoCrossDiscuss 第 2 轮前检查缺事实刹车
       const mf = detectMissingFacts(result.messages);
@@ -1424,7 +1432,7 @@ export class ChatroomEngine {
 
   // ---------------- 单轮执行核心 ----------------
 
-  async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath, extraContextText = "" }) {
+  async _executeRound(roomId, { turnSeq, blind, mentions, contextRefs, workspacePath, extraContextText = "", goldfish = false }) {
     const room = this.store.getRoom(roomId);
     const round = (room?.state?.round || 0) + 1;
     const messages = this.store.listMessages(roomId);
@@ -1490,7 +1498,8 @@ export class ChatroomEngine {
           const chatMessages = this._buildChatMessages(room, latestMessages, member, {
             blind,
             contextText: ctx.text,
-            mentionedMe
+            mentionedMe,
+            goldfish
           });
           const started = Date.now();
           let lastEmitAt = 0;

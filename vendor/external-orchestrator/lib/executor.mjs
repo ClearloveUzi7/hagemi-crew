@@ -160,7 +160,7 @@ export function resolveCandidates(store, { profile, provider, model } = {}) {
   return list;
 }
 
-function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profileSystemPrompt, systemHint, allowedPaths = [], readonlyPaths = [], reviewProtocol = false }) {
+function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profileSystemPrompt, systemHint, allowedPaths = [], readonlyPaths = [], reviewProtocol = false, goldfish = false }) {
   const roleDesc = profileLabel && profileLabel !== profileName
     ? `${profileLabel} (${profileName})`
     : (profileName || "default");
@@ -195,6 +195,12 @@ function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profile
       "",
       "异构复核判词协议（强制）：你当前处于只读复核模式，最终回复首行必须以 APPROVED: / CHANGES_REQUESTED (P1): / CHANGES_REQUESTED (P2): 三者之一开头，冒号后写一句结论摘要；P1 为阻断性缺陷，P2 为非阻断改进项。若首行写 APPROVED，正文不得再出现 FAIL 或 P1 阻断项，否则会被判定为自相矛盾并强制改判 CHANGES_REQUESTED (P1)。",
       "超时预算说明：复核同样受硬预算约束（maxTurns 轮数上限、累计 token 上限与费用上限）。接近预算上限时请优先给出首行判词与关键证据，不要在无关细节上消耗轮次；预算耗尽会被标记为 budget_exhausted 并中止。"
+    );
+  }
+  if (goldfish) {
+    lines.push(
+      "",
+      "[🐟 金鱼零前文盲审模式（Goldfish Blind Review）] 你未继承任何起草阶段的对话上下文或作者辩解。请仅依据当前提供的源码文件、Git Diff 与客观测试输出独立审查，主动质疑隐含前提，拒绝附和任何未经代码证实的说法。"
     );
   }
   if (systemHint && String(systemHint).trim()) {
@@ -431,6 +437,20 @@ export function detectOverDelegatedHint({ mode, step, durationMs, createdFiles, 
   return null;
 }
 
+export function shouldTriggerPremiseChallenge(consecutiveAllErrorSteps, premiseChallenged = false) {
+  return Boolean(Number(consecutiveAllErrorSteps) >= 2 && !premiseChallenged);
+}
+
+export function buildPremiseChallengePrompt(recentErrorSummary = "") {
+  const detail = String(recentErrorSummary || "").trim();
+  return [
+    "[前提质疑刹车 · 2-Strike Premise Challenge]",
+    "你已连续 2 步出现工具/验证全部失败。按工程原则，禁止基于同一前提继续打第 3 次补丁。",
+    detail ? `近期失败摘要：${detail.slice(0, 300)}` : "",
+    "请先明确写出：1) 你刚才隐含依赖的哪个前提可能错了；2) 用哪一条最小只读命令或文件读取直接证伪/验证该前提。验证通过后再决定下一步，否则立即停手如实汇报阻塞原因。"
+  ].filter(Boolean).join("\n");
+}
+
 /**
  * 振荡型软死循环检测（精确重复签名检测之外的补充）：
  * 1. 最近 4 次调用呈 A→B→A→B，或最近 6 次呈 A→B→C 周期，且半数以上失败；
@@ -592,7 +612,8 @@ export function prepareWorkerTask(store, opts = {}) {
   const enforceMaxTurnsBudget = budget.explicitTurns;
   const maxTotalTokens = budget.maxTotalTokens;
   const maxCostUsd = budget.maxCostUsd;
-  const reviewMode = isReviewMode(mode, opts, profileName);
+  const goldfishMode = opts.goldfish === true;
+  const reviewMode = goldfishMode || isReviewMode(mode, opts, profileName);
 
   const candidates = resolveCandidates(store, {
     profile: profileName,
@@ -714,6 +735,7 @@ export function prepareWorkerTask(store, opts = {}) {
     maxTotalTokens,
     maxCostUsd,
     reviewMode,
+    goldfishMode,
     candidates
   };
 }
@@ -924,6 +946,7 @@ export async function executeWorkerTask(store, opts = {}) {
     maxTotalTokens,
     maxCostUsd,
     reviewMode,
+    goldfishMode = false,
     candidates
   } = prep;
 
@@ -1119,7 +1142,7 @@ export async function executeWorkerTask(store, opts = {}) {
   const effectiveTaskText = workerTask || task;
   const preloadText = preloadContextFiles(workerCwd, effectiveContextFiles, Boolean(workerCfg.allowOutsideWorkspace), Boolean(workerCfg.allowSensitiveFiles));
   let messages;
-  if (resumedSession && Array.isArray(resumedSession.messages) && resumedSession.messages.length > 0) {
+  if (resumedSession && !goldfishMode && Array.isArray(resumedSession.messages) && resumedSession.messages.length > 0) {
     // 续聊时折叠较早的大块工具输出，只保留最近 6 条完整结果
     messages = compactOldToolResults(resumedSession.messages.map((m) => ({ ...m })));
     let followUp = effectiveTaskText + preloadText;
@@ -1141,7 +1164,8 @@ export async function executeWorkerTask(store, opts = {}) {
           systemHint: workerSystemHint,
           allowedPaths,
           readonlyPaths,
-          reviewProtocol: reviewMode
+          reviewProtocol: reviewMode,
+          goldfish: goldfishMode
         })
       },
       { role: "user", content: effectiveTaskText + preloadText }
@@ -1163,6 +1187,7 @@ export async function executeWorkerTask(store, opts = {}) {
   let recentCalls = [];
   let consecutiveAllErrorSteps = 0;
   let loopNudged = false;
+  let premiseChallenged = false;
   let stopReason = "";
   let stopKind = "";
   const softAnomalyCounts = new Map();
@@ -1744,6 +1769,16 @@ export async function executeWorkerTask(store, opts = {}) {
 
       const allFailedThisStep = stepToolLogs.length > 0 && stepToolLogs.every((t) => !t.ok);
       consecutiveAllErrorSteps = allFailedThisStep ? consecutiveAllErrorSteps + 1 : 0;
+
+      // 2-Strike 前提质疑刹车：连续 2 步全败时，在撞到第 3 次硬停前强制要求质疑隐含前提
+      if (shouldTriggerPremiseChallenge(consecutiveAllErrorSteps, premiseChallenged) && step < maxSteps && consecutiveAllErrorSteps < loopThreshold) {
+        premiseChallenged = true;
+        const errHint = stepToolLogs.map((t) => `${t.tool}: ${t.preview}`).join(" | ");
+        messages.push({
+          role: "user",
+          content: buildPremiseChallengePrompt(errHint)
+        });
+      }
 
       // 死循环软故障保护：先给 1 次纠偏机会，再次撞墙则早停不烧钱
       if (repeatedLoopTriggered || oscillation || consecutiveAllErrorSteps >= loopThreshold) {

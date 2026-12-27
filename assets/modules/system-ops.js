@@ -600,6 +600,86 @@
     if (exp) exp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; if (typeof window.stituExportConfig === 'function') window.stituExportConfig(); });
     if (imp) imp.addEventListener('click', () => { if (menu) menu.style.display = 'none'; if (typeof window.stituImportConfig === 'function') window.stituImportConfig(); });
 
+    // Wave 2: 系统凭据库迁移 + 免 TUN 独立代理控制绑定
+    const vaultBtn = document.getElementById('btn-orch-vault-migrate');
+    if (vaultBtn && vaultBtn.dataset.bound !== '1') {
+      vaultBtn.dataset.bound = '1';
+      vaultBtn.addEventListener('click', async () => {
+        vaultBtn.disabled = true;
+        try {
+          const r = await API.j('/api/orch/vault/migrate', { method: 'POST', body: '{}' });
+          if (r && r.ok) {
+            toast(`凭据库迁移完成：已保护 ${r.migrated || 0} 个渠道，跳过 ${r.skipped || 0} 个`, 'ok');
+            if (typeof refreshModelsHub === 'function') refreshModelsHub();
+          } else {
+            toast('凭据库迁移失败：' + (r?.error || '未知错误'), 'err');
+          }
+        } catch (e) {
+          toast('凭据库迁移异常：' + (e?.message || e), 'err');
+        } finally {
+          vaultBtn.disabled = false;
+        }
+      });
+    }
+    const proxyUrlInp = document.getElementById('sys-proxy-url');
+    const proxyStatus = document.getElementById('sys-proxy-status');
+    document.getElementById('btn-sys-proxy-detect')?.addEventListener('click', async () => {
+      try {
+        const r = await API.j('/api/system/proxy/detect');
+        const hit = Array.isArray(r?.reachable) && r.reachable[0];
+        if (hit && proxyUrlInp) {
+          proxyUrlInp.value = hit.url;
+          if (proxyStatus) proxyStatus.textContent = `探测到可用本机代理：${hit.url} (${hit.latencyMs ?? 0}ms) · 强制回环/内网直连已锁定`;
+          toast(`已自动填入可用代理：${hit.url}`, 'ok');
+        } else {
+          if (proxyStatus) proxyStatus.textContent = '未探测到常见本机代理端口（7897/7890/10808/10809/1080/20171），请手动输入。';
+        }
+      } catch (e) {
+        toast('扫描本机代理失败：' + (e?.message || e), 'err');
+      }
+    });
+    document.getElementById('btn-sys-proxy-test')?.addEventListener('click', async () => {
+      const urlVal = (proxyUrlInp?.value || '').trim();
+      try {
+        const r = await API.j('/api/system/proxy/test', { method: 'POST', body: JSON.stringify({ proxyUrl: urlVal }) });
+        if (r?.ok) {
+          await API.j('/api/system/proxy/config', { method: 'POST', body: JSON.stringify({ enabled: true, proxyUrl: r.proxyUrl }) });
+          if (proxyStatus) proxyStatus.textContent = `✓ 双通道测活通过：直连回环正常 · 代理 ${r.proxyUrl} 可达 (${r.latencyMs ?? 0}ms)`;
+          toast('双通道测活通过并已保存配置', 'ok');
+        } else {
+          if (proxyStatus) proxyStatus.textContent = `✕ 测活未通过：${r?.error || '端口不可达'}`;
+          toast('代理测活失败：' + (r?.error || ''), 'err');
+        }
+      } catch (e) {
+        toast('代理测活异常：' + (e?.message || e), 'err');
+      }
+    });
+    document.getElementById('btn-sys-proxy-shortcut-create')?.addEventListener('click', async () => {
+      const urlVal = (proxyUrlInp?.value || '').trim();
+      try {
+        const r = await API.j('/api/system/proxy/shortcut', { method: 'POST', body: JSON.stringify({ action: 'create', proxyUrl: urlVal }) });
+        if (r?.ok) {
+          if (proxyStatus) proxyStatus.textContent = `✓ 已生成独立直启快捷方式：${r.shortcutPath}`;
+          toast('已生成桌面独立代理快捷方式（未改动系统代理/TUN）', 'ok');
+        } else {
+          toast('生成快捷方式失败：' + (r?.error || ''), 'err');
+        }
+      } catch (e) {
+        toast('生成快捷方式异常：' + (e?.message || e), 'err');
+      }
+    });
+    document.getElementById('btn-sys-proxy-shortcut-remove')?.addEventListener('click', async () => {
+      try {
+        const r = await API.j('/api/system/proxy/shortcut', { method: 'POST', body: JSON.stringify({ action: 'remove' }) });
+        if (r?.ok) {
+          if (proxyStatus) proxyStatus.textContent = '已移除桌面独立代理快捷方式，回到原生启动方式。';
+          toast('已移除独立代理快捷方式', 'ok');
+        }
+      } catch (e) {
+        toast('移除快捷方式异常：' + (e?.message || e), 'err');
+      }
+    });
+
     const backBtn = document.getElementById('btn-skills-back-top');
     const ps = document.getElementById('persp-skills');
     if (backBtn && ps && backBtn.dataset.backTopBound !== '1') {

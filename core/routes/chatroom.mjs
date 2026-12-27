@@ -578,6 +578,7 @@ export async function handleChatroomRoutes(ctx) {
             const body = await readBody(req);
             const testSummary = String(body?.testSummary || '').trim().slice(0, 3000);
             const diffMode = ['unstaged', 'staged', 'last_commit'].includes(body?.diffMode) ? body.diffMode : 'unstaged';
+            const goldfish = body?.goldfish === true;
             const cur = crStore.getRoom(roomId);
             if (!cur) { send(404, { ok: false, error: 'room not found' }); return true; }
             if (cur.rules?.intimate) { send(403, { ok: false, error: 'intimate room blocks git diff verify' }); return true; }
@@ -587,8 +588,10 @@ export async function handleChatroomRoutes(ctx) {
               sanitize: engineMod.sanitizeContextText,
             });
             const prompt = [
-              '【执行结果回流 · 红队验收】',
-              '已按上一阶段圆桌共识完成代码修改，请对照你们之前提出的风险与假设逐条核销（通过/未覆盖/新引入风险）：',
+              goldfish ? '【🐟 金鱼零前文盲审 · 红队验收】' : '【执行结果回流 · 红队验收】',
+              goldfish
+                ? '你处于金鱼零前文盲审模式（已清空过往讨论记录）。请仅基于下方客观代码变更与测试输出独立挑刺，核查潜在缺陷、遗漏边界与回归风险：'
+                : '已按上一阶段圆桌共识完成代码修改，请对照你们之前提出的风险与假设逐条核销（通过/未覆盖/新引入风险）：',
               testSummary ? `\n【测试输出摘要】\n${testSummary}` : '',
               diffEv.ok ? `\n${diffEv.block}` : '\n（当前工作区未检测到新的 Git Diff）',
             ].filter(Boolean).join('\n');
@@ -598,8 +601,9 @@ export async function handleChatroomRoutes(ctx) {
             const result = await crEngine.runUserTurn(roomId, {
               content: prompt,
               mentions: redTeam.length ? redTeam : ['__all__'],
+              goldfish,
             });
-            send(200, { ok: true, result }); return true;
+            send(200, { ok: true, goldfish, result }); return true;
           }
           if (action === 'auto-assign' && req.method === 'POST') {
             const cur = crStore.getRoom(roomId);
