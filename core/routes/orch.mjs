@@ -6,6 +6,7 @@ import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.
 import { parseSpec } from '../model-probe.mjs';
 import { buildModelComparison, readHostTranscriptModels } from '../model-compare.mjs';
 import { listXraySessions, groupXraySessions, analyzeSessionXray } from '../context-xray.mjs';
+import { readUnifiedTranscriptLedger, filterRequestEvents } from '../transcript-ledger.mjs';
 import { getSharedMemoryIndex, listFailureCandidates, promoteCandidateToRule, defaultRecallFlagFile, readMemoryRecallEnabled, writeMemoryRecallEnabled } from '../worker-memory-recall.mjs';
 
 function truncateUtf8Bytes(input, maxBytes) {
@@ -303,7 +304,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             };
             const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
             const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
-            const mainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const rawMainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const unified = readUnifiedTranscriptLedger({ dataDir: orchStore.dataDir, proxyEntries: rawMainEntries });
+            const mainEntries = unified.externalTimeline;
             const mainSummary = summarizeMainSessionUsage(mainEntries);
             const mainPaths = mainUsagePaths(orchStore.dataDir);
             const recorderInstalled = detectMainUsageRecorder();
@@ -323,11 +326,20 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               timeline: storeAnalytics.timeline || [],
               hourlyTimeline: storeAnalytics.hourlyTimeline || [],
               ledgerUpdatedAt: storeAnalytics.ledgerUpdatedAt || 0,
+              unifiedMainSession: {
+                mode: unified.mode,
+                patchFreeReady: true,
+                filesScanned: unified.filesScanned,
+                nativeSummary: unified.nativeSummary,
+                externalSummary: unified.externalSummary,
+                anomalyCounts: unified.anomalyCounts,
+              },
               mainSession: {
                 enabled: mainEnabled,
                 summary: mainSummary,
                 timeline: mainEnabled ? mainEntries.slice() : [],
                 recorderInstalled,
+                patchFreeMode: unified.mode,
                 logPath: mainPaths.log,
                 logExists: existsSync(mainPaths.log),
               },
@@ -354,11 +366,13 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             tracker.reset(resetAll && !targetId ? '' : targetId);
             { send(200, { ok: true, health: collectHealth() }); return true; }
           }
-          // GET /api/orch/ledger — 轻量省流账本（只读 analytics + 主会话用量，不触发 MCP 模型列表/历史查询）
+          // GET /api/orch/ledger — 轻量省流账本（只读 analytics + 双轨主会话用量，不触发 MCP 模型列表/历史查询）
           if (sub === '/ledger' && req.method === 'GET') {
             const storeAnalytics = typeof orchStore.getAnalytics === 'function' ? orchStore.getAnalytics() : {};
             const mainEnabled = readMainUsageEnabled(orchStore.dataDir);
-            const mainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const rawMainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const unified = readUnifiedTranscriptLedger({ dataDir: orchStore.dataDir, proxyEntries: rawMainEntries });
+            const mainEntries = unified.externalTimeline;
             const mainSummary = summarizeMainSessionUsage(mainEntries);
             const mainPaths = mainUsagePaths(orchStore.dataDir);
             const recorderInstalled = detectMainUsageRecorder();
@@ -372,16 +386,52 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               hourlyTimeline: storeAnalytics.hourlyTimeline || [],
               ledgerUpdatedAt: storeAnalytics.ledgerUpdatedAt || 0,
               generatedAt: Date.now(),
+              unifiedMainSession: {
+                mode: unified.mode,
+                patchFreeReady: true,
+                filesScanned: unified.filesScanned,
+                nativeSummary: unified.nativeSummary,
+                externalSummary: unified.externalSummary,
+                anomalyCounts: unified.anomalyCounts,
+              },
               mainSession: {
                 enabled: mainEnabled,
                 summary: mainSummary,
                 timeline: mainEnabled ? mainEntries.slice() : [],
                 recorderInstalled,
+                patchFreeMode: unified.mode,
                 logPath: mainPaths.log,
                 logExists: existsSync(mainPaths.log),
               },
             };
             { send(200, { ok: true, analytics }); return true; }
+          }
+          // GET /api/orch/requests — 单次请求流水与 9 类异常筛选（免补丁只读 + 外派融合）
+          if (sub === '/requests' && req.method === 'GET') {
+            const qParams = url && url.searchParams ? url.searchParams : new URLSearchParams();
+            const range = String(qParams.get('range') || '7d').trim();
+            const nowMs = Date.now();
+            let sinceMs = Number(qParams.get('sinceMs') || 0) || 0;
+            let untilMs = Number(qParams.get('untilMs') || 0) || 0;
+            if (!sinceMs && !untilMs && range !== 'all') {
+              const span = range === '24h' ? 86400 * 1000 : (range === '30d' ? 30 * 86400 * 1000 : 7 * 86400 * 1000);
+              sinceMs = nowMs - span;
+              untilMs = nowMs;
+            }
+            const source = String(qParams.get('source') || 'all').trim();
+            const anomaly = String(qParams.get('anomaly') || '').trim();
+            const q = String(qParams.get('q') || '').trim();
+            const limit = Math.max(1, Math.min(300, Number(qParams.get('limit') || 80) || 80));
+            const offset = Math.max(0, Number(qParams.get('offset') || 0) || 0);
+            const rawMainEntries = readMainSessionTimeline(orchStore.dataDir);
+            const rawRuns = typeof orchStore.listRuns === 'function' ? orchStore.listRuns(200, { includeArchived: false }) : [];
+            const unified = readUnifiedTranscriptLedger({
+              dataDir: orchStore.dataDir,
+              proxyEntries: rawMainEntries,
+              orchestratorRuns: rawRuns,
+            });
+            const filtered = filterRequestEvents(unified.requests, { sinceMs, untilMs, source, anomaly, q, limit, offset });
+            { send(200, { ok: true, mode: unified.mode, total: filtered.total, anomalyCounts: filtered.anomalyCounts, requests: filtered.requests }); return true; }
           }
           // GET /api/orch/live-board — 实时任务看板：活跃任务 + 最近 6 条任务（每条附 buildProgressDigest(run) 与 matchedConstraint）+ 预算熔断状态
           if (sub === '/live-board' && req.method === 'GET') {

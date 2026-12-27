@@ -328,6 +328,7 @@ async function run() {
       }
       if (p === "/api/orch/health") return json(route, 200, { ok: true, health: {} });
       if (p === "/api/orch/ledger") return json(route, 200, { ok: true, analytics: {} });
+      if (p === "/api/orch/requests") return json(route, 200, { ok: true, mode: "transcript-only", total: 0, anomalyCounts: {}, requests: [] });
       if (p === "/api/orch/live-board") {
         return json(route, 200, { ok: true, runs: [], active: [], budgetGuard: { open: false, tokensLastHour: 0, consecutiveFailures: 0 } });
       }

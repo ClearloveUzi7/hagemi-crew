@@ -4,8 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>哈基米工程队 · HaGemi Crew</title>
-  <link rel="stylesheet" href="/assets/console.css?v=2.5.7">
-<link rel="stylesheet" href="/assets/chatroom.css?v=2.5.7" />
+  <link rel="stylesheet" href="/assets/console.css?v=2.6.0">
+<link rel="stylesheet" href="/assets/chatroom.css?v=2.6.0" />
 <link rel="stylesheet" href="/assets/visuals.css" />
 </head>
 <body>
@@ -613,14 +613,25 @@
             <div style="font-size:18px;font-weight:700;color:var(--indigo,#818cf8)" id="kpi-weekly-pct">-</div>
             <div class="dim" style="font-size:11px" id="kpi-weekly-sub">-</div>
           </div>
-          <div class="metric-box" style="padding:10px 12px"><div class="dim">缓存命中省流率</div><div style="font-size:18px;font-weight:700" id="kpi-cache-rate">-</div><div class="dim" style="font-size:11px" id="kpi-cache-sub">-</div></div>
+          <div class="metric-box" id="kpi-cache-box" style="padding:10px 12px"><div class="dim">缓存命中省流率</div><div style="font-size:18px;font-weight:700" id="kpi-cache-rate">-</div><div class="dim" style="font-size:11px" id="kpi-cache-sub">-</div></div>
           <div class="metric-box" style="padding:10px 12px"><div class="dim">协作派单成功率</div><div style="font-size:18px;font-weight:700" id="kpi-run-rate">-</div><div class="dim" style="font-size:11px" id="kpi-run-sub">-</div></div>
+        </div>
+        <div id="orch-bento-observability" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px">
+          <div class="metric-box" style="padding:9px 12px"><div class="dim" style="display:flex;justify-content:space-between;align-items:center"><span>双轨主会话流量（免补丁）</span><span class="tag ok" id="kpi-dual-track-badge" style="font-size:10px;padding:0 5px">只读双轨</span></div><div style="font-size:15px;font-weight:700;margin-top:2px" id="kpi-dual-track">-</div><div class="dim" style="font-size:11px" id="kpi-dual-track-sub">-</div></div>
+          <div class="metric-box" id="kpi-anomaly-box" style="padding:9px 12px;cursor:pointer" title="点击跳转到单次请求流水与异常筛选"><div class="dim">请求健康与异常雷达</div><div style="font-size:15px;font-weight:700;margin-top:2px" id="kpi-anomaly-radar">-</div><div class="dim" style="font-size:11px" id="kpi-anomaly-sub">点击查看异常流水</div></div>
+          <div class="metric-box" style="padding:9px 12px"><div class="dim">宿主额度匀速参考（只读）</div><div style="font-size:15px;font-weight:700;margin-top:2px" id="kpi-quota-pace-mini">-</div><div class="dim" style="font-size:11px" id="kpi-quota-pace-sub">仅读本地快照</div></div>
         </div>
         <div id="orch-ledger-main-session-summary" class="dim" style="font-size:11.5px;margin:-4px 0 10px"></div>
         <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">
             <b style="font-size:12.5px">📈 各时段省流走势图（柱状：单时段节省主脑 Token · 折线：累计走势）</b>
-            <span class="dim" style="font-size:11px" id="orch-chart-summary">-</span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <div style="display:inline-flex;gap:3px">
+                <button type="button" class="btn ghost active" id="btn-ledger-chart-bars" style="padding:2px 8px;font-size:11px">📊 柱状走势</button>
+                <button type="button" class="btn ghost" id="btn-ledger-chart-heatmap" style="padding:2px 8px;font-size:11px">🟩 日历热力图</button>
+              </div>
+              <span class="dim" style="font-size:11px" id="orch-chart-summary">-</span>
+            </div>
           </div>
           <div id="orch-analytics-chart" style="width:100%;overflow-x:auto"></div>
         </div>
@@ -630,6 +641,7 @@
             <button class="view-tab active" data-ltab="projects">📁 按项目统计</button>
             <button class="view-tab" data-ltab="sessions">💬 按会话明细</button>
             <button class="view-tab" data-ltab="channels">⚡ 按渠道与模型</button>
+            <button class="view-tab" data-ltab="requests">🔍 单次请求流水</button>
           </div>
           <select class="inp" id="orch-ledger-proj-filter" style="width:auto;min-width:170px;padding:4px 10px;font-size:12px;display:none" title="按项目筛选会话明细">
             <option value="">全部项目</option>
@@ -638,6 +650,8 @@
         <div id="orch-analytics-projects" class="muted">加载中…</div>
         <div id="orch-analytics-sessions" class="muted" style="display:none">加载中…</div>
         <div id="orch-analytics-table" class="muted" style="display:none">加载中…</div>
+        <div id="orch-analytics-requests" class="muted" style="display:none">加载中…</div>
+        <div id="orch-request-drawer" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--indigo,#818cf8);border-radius:10px;background:var(--input-bg)"></div>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
           <b style="font-size:13px;display:block;margin-bottom:8px">渠道单价配置（用于省流账本估算花费，每百万 Tokens 单价）</b>
           <div id="orch-pricing-list" class="muted">加载中…</div>
@@ -1756,30 +1770,30 @@
   </div>
 </div>
 
-<script src="/assets/modules/app-core.js?v=2.5.7"></script>
-<script src="/assets/modules/ui-store.js?v=2.5.7"></script>
-<script src="/assets/modules/lang-detect.js?v=2.5.7"></script>
-<script src="/assets/modules/i18n.js?v=2.5.7"></script>
-<script src="/assets/modules/health-sparkline.js?v=2.5.7"></script>
-<script src="/assets/modules/cockpit-swimlane.js?v=2.5.7"></script>
-<script src="/assets/modules/weekly-poster.js?v=2.5.7"></script>
-<script src="/assets/modules/models-ledger.js?v=2.5.7"></script>
-<script src="/assets/modules/orch-xray.js?v=2.5.7"></script>
-<script src="/assets/modules/experts.js?v=2.5.7"></script>
-<script src="/assets/modules/cockpit.js?v=2.5.7"></script>
-<script src="/assets/modules/skills.js?v=2.5.7"></script>
-<script src="/assets/modules/guard.js?v=2.5.7"></script>
-<script src="/assets/modules/system-ops.js?v=2.5.7"></script>
-<script src="/assets/modules/roi-viz.js?v=2.5.7"></script>
-<script src="/assets/modules/pipeline-ui.js?v=2.5.7"></script>
-<script src="/assets/modules/chatroom-visuals.js?v=2.5.7"></script>
-<script src="/assets/modules/chatroom-bridge.js?v=2.5.7"></script>
-<script src="/assets/modules/chatroom-theater.js?v=2.5.7"></script>
+<script src="/assets/modules/app-core.js?v=2.6.0"></script>
+<script src="/assets/modules/ui-store.js?v=2.6.0"></script>
+<script src="/assets/modules/lang-detect.js?v=2.6.0"></script>
+<script src="/assets/modules/i18n.js?v=2.6.0"></script>
+<script src="/assets/modules/health-sparkline.js?v=2.6.0"></script>
+<script src="/assets/modules/cockpit-swimlane.js?v=2.6.0"></script>
+<script src="/assets/modules/weekly-poster.js?v=2.6.0"></script>
+<script src="/assets/modules/models-ledger.js?v=2.6.0"></script>
+<script src="/assets/modules/orch-xray.js?v=2.6.0"></script>
+<script src="/assets/modules/experts.js?v=2.6.0"></script>
+<script src="/assets/modules/cockpit.js?v=2.6.0"></script>
+<script src="/assets/modules/skills.js?v=2.6.0"></script>
+<script src="/assets/modules/guard.js?v=2.6.0"></script>
+<script src="/assets/modules/system-ops.js?v=2.6.0"></script>
+<script src="/assets/modules/roi-viz.js?v=2.6.0"></script>
+<script src="/assets/modules/pipeline-ui.js?v=2.6.0"></script>
+<script src="/assets/modules/chatroom-visuals.js?v=2.6.0"></script>
+<script src="/assets/modules/chatroom-bridge.js?v=2.6.0"></script>
+<script src="/assets/modules/chatroom-theater.js?v=2.6.0"></script>
 
-<script src="/assets/chatroom.js?v=2.5.7"></script>
-<script src="/assets/modules/cmd-palette.js?v=2.5.7"></script>
-<script src="/assets/modules/onboarding-wizard.js?v=2.5.7"></script>
-<script src="/assets/modules/host-quota.js?v=2.5.7"></script>
+<script src="/assets/chatroom.js?v=2.6.0"></script>
+<script src="/assets/modules/cmd-palette.js?v=2.6.0"></script>
+<script src="/assets/modules/onboarding-wizard.js?v=2.6.0"></script>
+<script src="/assets/modules/host-quota.js?v=2.6.0"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

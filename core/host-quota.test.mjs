@@ -14,6 +14,8 @@ import {
   writeQuotaSnapshot,
   createHostQuotaService,
   quotaSnapshotPath,
+  computeQuotaPacing,
+  attachSnapshotPacing,
 } from "./host-quota.mjs";
 import { createHostQuotaRoutes } from "./routes/host-quota.mjs";
 
@@ -392,4 +394,29 @@ test("REST 路由：只接管 /api/host-quota 与 /refresh；GET 只读缓存；
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("computeQuotaPacing computes 5h and weekly pacing status, ahead/on-track/behind, and handles missing resetTime", () => {
+  const now = Date.parse("2026-12-27T00:00:00Z");
+  const weeklyReset = new Date(now + 3.5 * 86400 * 1000).toISOString(); // 50% elapsed -> expected 50%
+  const ahead = computeQuotaPacing({ window: "weekly", remainingFraction: 0.72, resetTime: weeklyReset }, now);
+  assert.equal(ahead.expectedRemainingPct, 50);
+  assert.equal(ahead.deltaPct, 22);
+  assert.equal(ahead.status, "ahead");
+
+  const onTrack = computeQuotaPacing({ window: "weekly", remainingFraction: 0.52, resetTime: weeklyReset }, now);
+  assert.equal(onTrack.status, "on-track");
+
+  const behind = computeQuotaPacing({ window: "5h", remainingFraction: 0.2, resetTime: new Date(now + 2.5 * 3600 * 1000).toISOString() }, now);
+  assert.equal(behind.expectedRemainingPct, 50);
+  assert.equal(behind.deltaPct, -30);
+  assert.equal(behind.status, "behind");
+
+  assert.equal(computeQuotaPacing({ window: "weekly", remainingFraction: 0.5, resetTime: null }, now), null);
+
+  const attached = attachSnapshotPacing({
+    schema: HOST_QUOTA_SCHEMA,
+    groups: [{ name: "G", buckets: [{ id: "b1", window: "weekly", remainingFraction: 0.72, resetTime: weeklyReset }] }],
+  }, now);
+  assert.equal(attached.groups[0].buckets[0].pacing.status, "ahead");
 });

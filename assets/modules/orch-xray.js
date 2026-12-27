@@ -144,7 +144,12 @@
       const d = await API.j('/api/orch/xray?sessionId=' + encodeURIComponent(id));
       if (seq !== xrayReqSeq) return;
       const bd = d.breakdown || {};
-      const bar = `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--border);margin:6px 0 10px">
+      const cats = Array.isArray(d.categories10) && d.categories10.length ? d.categories10 : null;
+      const bar = cats
+        ? `<div style="margin:6px 0 4px;font-size:11px;font-weight:600">${tr('10 维上下文窗口拆解', '10-Dimension Context Breakdown')} <span class="dim" style="font-weight:400">· ${d.lines || 0} ${tr('行', 'lines')} · ${d.cached ? tr('命中缓存', 'cached') : tr('实时扫描', 'live scan')}</span></div>
+           <div style="display:flex;height:14px;border-radius:6px;overflow:hidden;border:1px solid var(--border);margin:4px 0 8px">${cats.filter(c => c.pct > 0).map(c => `<div title="${esc(tr(c.labelZh, c.labelEn))} ${c.pct}% (~${Number(c.estTokens || 0).toLocaleString()} tok)" style="width:${c.pct}%;background:${esc(c.color)}"></div>`).join('')}</div>
+           <div class="dim" style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;margin-bottom:10px">${cats.filter(c => c.bytes > 0).map(c => `<span><b style="color:${esc(c.color)}">■</b> ${esc(tr(c.labelZh, c.labelEn))} ${c.pct}% (~${Number(c.estTokens || 0).toLocaleString()})</span>`).join('')}</div>`
+        : `<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--border);margin:6px 0 10px">
         <div title="${tr('钩子注入', 'Hook inject')} ${bd.hookPct || 0}%" style="width:${bd.hookPct || 0}%;background:#818cf8"></div>
         <div title="${tr('重复读文件', 'Dup reads')} ${bd.dupReadPct || 0}%" style="width:${bd.dupReadPct || 0}%;background:#f59e0b"></div>
         <div title="${tr('超大回包', 'Oversized')} ${bd.oversizedPct || 0}%" style="width:${bd.oversizedPct || 0}%;background:#ef4444"></div>

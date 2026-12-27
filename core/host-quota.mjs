@@ -161,6 +161,62 @@ function isValidSnapshot(obj) {
   );
 }
 
+/** 计算 5h / weekly 额度桶的匀速参考刻度（纯函数）。 */
+export function computeQuotaPacing(bucket, now = Date.now()) {
+  if (!bucket || typeof bucket !== "object") return null;
+  const win = String(bucket.window || "").trim();
+  const windowMs = win === "5h" ? 5 * 3600 * 1000 : (win === "weekly" ? 7 * 86400 * 1000 : 0);
+  if (!windowMs) return null;
+
+  let remFrac = typeof bucket.remainingFraction === "number" && Number.isFinite(bucket.remainingFraction)
+    ? bucket.remainingFraction
+    : null;
+  if (remFrac === null && typeof bucket.remainingPct === "number" && Number.isFinite(bucket.remainingPct)) {
+    remFrac = bucket.remainingPct / 100;
+  }
+  if (remFrac === null || remFrac < 0 || remFrac > 1) return null;
+
+  const resetMs = typeof bucket.resetTime === "string" && bucket.resetTime.trim()
+    ? Date.parse(bucket.resetTime)
+    : NaN;
+  const nowMs = Number(now);
+  if (!Number.isFinite(resetMs) || !Number.isFinite(nowMs)) return null;
+
+  const timeLeftMs = Math.min(windowMs, Math.max(0, resetMs - nowMs));
+  const elapsedFraction = Math.min(1, Math.max(0, 1 - (timeLeftMs / windowMs)));
+  const expectedRemaining = Math.min(1, Math.max(0, 1 - elapsedFraction));
+  const delta = remFrac - expectedRemaining;
+  const status = delta >= 0.08 ? "ahead" : (delta <= -0.08 ? "behind" : "on-track");
+
+  return {
+    windowMs,
+    timeLeftMs,
+    elapsedFraction: Math.round(elapsedFraction * 10000) / 10000,
+    expectedRemaining: Math.round(expectedRemaining * 10000) / 10000,
+    expectedRemainingPct: Math.round(expectedRemaining * 1000) / 10,
+    delta: Math.round(delta * 10000) / 10000,
+    deltaPct: Math.round(delta * 1000) / 10,
+    status,
+  };
+}
+
+/** 为快照的每个 bucket 附加只读 pacing 字段（不改变落盘结构）。 */
+export function attachSnapshotPacing(snapshot, now = Date.now()) {
+  if (!snapshot || typeof snapshot !== "object" || !Array.isArray(snapshot.groups)) return snapshot;
+  return {
+    ...snapshot,
+    groups: snapshot.groups.map((g) => ({
+      ...g,
+      buckets: Array.isArray(g?.buckets)
+        ? g.buckets.map((b) => ({
+            ...b,
+            pacing: computeQuotaPacing(b, now),
+          }))
+        : [],
+    })),
+  };
+}
+
 /** 只读本地快照；文件不存在：存在性 false；损坏：ok:false + 原因（不抛异常）。 */
 export function readQuotaSnapshot({ dataDir, now = Date.now(), staleMs = DEFAULT_QUOTA_STALE_MS } = {}) {
   const file = quotaSnapshotPath(dataDir);
@@ -185,7 +241,7 @@ export function readQuotaSnapshot({ dataDir, now = Date.now(), staleMs = DEFAULT
   return {
     ok: true,
     exists: true,
-    snapshot: obj,
+    snapshot: attachSnapshotPacing(obj, Number.isFinite(nowMs) ? nowMs : Date.now()),
     ageMs,
     ageSec: Math.round(ageMs / 1000),
     stale: ageMs > clampStaleMs(staleMs),
@@ -309,7 +365,7 @@ export function createHostQuotaService({
       } catch (e) {
         return failure(prev, "QUOTA_CACHE_WRITE_FAILED", e && e.message ? e.message : String(e));
       }
-      return { ok: true, snapshot, ageSec: 0, stale: false, refreshed: true };
+      return { ok: true, snapshot: attachSnapshotPacing(snapshot, Number(now())), ageSec: 0, stale: false, refreshed: true };
     })().finally(() => { inFlight = null; });
     return inFlight;
   }

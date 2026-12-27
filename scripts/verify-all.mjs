@@ -77,6 +77,8 @@ const steps = [
 "core/worker-memory-recall.test.mjs",
 "core/context-xray.test.mjs",
 "core/skill-audit.test.mjs",
+"core/transcript-ledger.test.mjs",
+"core/zero-quota-shortcut.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

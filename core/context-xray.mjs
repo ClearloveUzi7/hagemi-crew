@@ -281,6 +281,29 @@ function buildSuggestions({ hookSources, dupSummary, oversizedSummary, cacheDrop
   return tips.slice(0, 4);
 }
 
+const CAT10_META = [
+  ['assistantReply', '助手回复', 'Assistant', '#10b981'],
+  ['toolResults', '工具结果', 'Tool results', '#f59e0b'],
+  ['userMessages', '用户消息', 'User messages', '#38bdf8'],
+  ['subagentNotices', '子代理通知', 'Subagent notices', '#a78bfa'],
+  ['compactionSummary', '压缩摘要', 'Compaction', '#fb7185'],
+  ['systemPrompt', '系统提示', 'System prompt', '#64748b'],
+  ['systemTools', '系统工具', 'System tools', '#60a5fa'],
+  ['mcpTools', 'MCP 工具', 'MCP tools', '#c084fc'],
+  ['skills', 'Skills 载荷', 'Skills', '#2dd4bf'],
+  ['userRules', '规则与钩子', 'Rules & hooks', '#818cf8'],
+];
+
+function classifySystemBlockCategory10(blk) {
+  const s = String(blk || '');
+  if (/<CONTEXT_SUMMARY>|POST-COMPACT REHYDRATION/i.test(s)) return 'compactionSummary';
+  if (/\[Message\]\s*timestamp=|BROWSER_HOST_FACTS|subagent/i.test(s)) return 'subagentNotices';
+  if (/<skills>|SKILL\.md/i.test(s)) return 'skills';
+  if (/<mcp_servers>|mcp_servers/i.test(s)) return 'mcpTools';
+  if (/<identity>|<guidelines>|<plan_execute_protocol>|<communication_style>/i.test(s)) return 'systemPrompt';
+  return 'userRules';
+}
+
 /**
  * Analyze a transcript.jsonl stream without loading the whole file into memory.
  */
@@ -291,6 +314,7 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
   const oversized = [];
   const cacheCurve = [];
   const cacheDrops = [];
+  const cat10Bytes = Object.fromEntries(CAT10_META.map(([id]) => [id, 0]));
 
   let lines = 0;
   let hookBytes = 0;
@@ -326,8 +350,28 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
         cur.bytes += blkBytes;
         hookMap.set(src, cur);
         hookBytes += blkBytes;
+        const catId = classifySystemBlockCategory10(blk);
+        cat10Bytes[catId] += blkBytes;
       }
+    } else if (type === 'CHECKPOINT') {
+      cat10Bytes.compactionSummary += contentBytes;
+      dialogBytes += contentBytes;
+    } else if (type === 'USER_INPUT') {
+      let userText = content;
+      if (/<CONTEXT_SUMMARY>|POST-COMPACT REHYDRATION/i.test(content)) {
+        cat10Bytes.compactionSummary += contentBytes;
+      } else {
+        const reqMatch = content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
+        if (reqMatch) userText = reqMatch[1];
+        cat10Bytes.userMessages += Buffer.byteLength(userText, 'utf8');
+      }
+      dialogBytes += contentBytes;
+    } else if (type === 'PLANNER_RESPONSE' || row.source === 'MODEL') {
+      const thoughtStr = typeof row.thought === 'string' ? row.thought : '';
+      cat10Bytes.assistantReply += contentBytes + Buffer.byteLength(thoughtStr, 'utf8');
+      dialogBytes += contentBytes;
     } else if (type === 'GENERIC' || type === 'TOOL_RESPONSE' || type === 'COMMAND_STATUS') {
+      cat10Bytes.toolResults += contentBytes;
       if (contentBytes > OVERSIZED_BYTES) {
         oversizedBytes += contentBytes;
         oversized.push({ step: row.step_index ?? lines, type, bytes: contentBytes });
@@ -338,11 +382,18 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
       dialogBytes += contentBytes;
     }
 
-    // 2. Duplicate file read detection (lower-bound on non-truncated tool_calls)
+    // 2. Duplicate file read detection & tool schema attribution (lower-bound on non-truncated tool_calls)
     if (Array.isArray(row.tool_calls)) {
       if (isTruncated && row.truncated_fields.includes('tool_calls')) truncatedToolCalls++;
       for (const tc of row.tool_calls) {
         const fn = String(tc?.name || tc?.function?.name || '').toLowerCase();
+        let tcBytes = 0;
+        try { tcBytes = Buffer.byteLength(JSON.stringify(tc), 'utf8'); } catch { tcBytes = 0; }
+        if (fn === 'call_mcp_tool' || fn.startsWith('mcp_')) {
+          cat10Bytes.mcpTools += tcBytes;
+        } else {
+          cat10Bytes.systemTools += tcBytes;
+        }
         if (fn !== 'read_file' && fn !== 'view_file') continue;
         const args = tc?.arguments || tc?.args || tc?.input || tc?.function?.arguments;
         let obj = args;
@@ -355,6 +406,9 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
         const cur = fileReads.get(key) || { path: target, count: 0 };
         cur.count++;
         fileReads.set(key, cur);
+        if (key.endsWith('/skill.md') || key.endsWith('skill.md')) {
+          cat10Bytes.skills += tcBytes;
+        }
       }
     }
 
@@ -414,12 +468,28 @@ export async function analyzeTranscriptStream(inputStream, { sessionId = 'unknow
     topSteps: oversized.slice(0, 5),
   };
 
+  const totalCatBytes = Math.max(1, Object.values(cat10Bytes).reduce((s, v) => s + v, 0));
+  const categories10 = CAT10_META.map(([id, labelZh, labelEn, color]) => {
+    const bytes = cat10Bytes[id] || 0;
+    return {
+      id,
+      labelZh,
+      labelEn,
+      color,
+      bytes,
+      estTokens: estTokens(Math.round(bytes / 1.5)),
+      pct: Math.round((bytes / totalCatBytes) * 1000) / 10,
+    };
+  });
+
   return {
     sessionId,
     size,
     mtimeMs,
     lines,
     breakdown,
+    categories10,
+    hookChannels5: hookSources.slice(0, 5),
     hookSources: hookSources.slice(0, 10),
     dupReads: dupSummary,
     oversized: oversizedSummary,
@@ -444,7 +514,7 @@ export async function analyzeSessionXray(sessionId, { brainDir = DEFAULT_BRAIN_D
     try { cache = JSON.parse(readFileSync(cacheFile, 'utf8')) || {}; } catch { cache = {}; }
   }
   const hit = cache[sessionId];
-  if (hit && hit.size === meta.size && hit.mtimeMs === meta.mtimeMs && hit.data) {
+  if (hit && hit.size === meta.size && hit.mtimeMs === meta.mtimeMs && hit.data && Array.isArray(hit.data.categories10)) {
     return { ...hit.data, cached: true };
   }
 

@@ -33,6 +33,38 @@
     if (n >= 20) return 'warn';
     return 'err';
   }
+  function calcPacing(b) {
+    if (b && b.pacing && typeof b.pacing === 'object') return b.pacing;
+    if (!b || typeof b !== 'object') return null;
+    const win = String(b.window || '').trim();
+    const windowMs = win === '5h' ? 5 * 3600 * 1000 : (win === 'weekly' ? 7 * 86400 * 1000 : 0);
+    if (!windowMs || !b.resetTime) return null;
+    const resetMs = Date.parse(b.resetTime);
+    const rem = pctValue(b);
+    if (!Number.isFinite(resetMs) || rem === null) return null;
+    const remFrac = Math.min(1, Math.max(0, rem / 100));
+    const leftMs = Math.min(windowMs, Math.max(0, resetMs - Date.now()));
+    const elapsed = Math.min(1, Math.max(0, 1 - (leftMs / windowMs)));
+    const expected = Math.min(1, Math.max(0, 1 - elapsed));
+    const delta = remFrac - expected;
+    return {
+      expectedRemainingPct: Math.round(expected * 1000) / 10,
+      deltaPct: Math.round(delta * 1000) / 10,
+      status: delta >= 0.08 ? 'ahead' : (delta <= -0.08 ? 'behind' : 'on-track'),
+    };
+  }
+  function pacingPillHtml(pacing) {
+    if (!pacing) return '';
+    const d = Number(pacing.deltaPct);
+    const sign = d > 0 ? '+' : '';
+    if (pacing.status === 'ahead') {
+      return '<span class="tag ok" style="font-size:10px;padding:0 5px">富裕 ' + sign + d.toFixed(1) + '%</span>';
+    }
+    if (pacing.status === 'behind') {
+      return '<span class="tag warn" style="font-size:10px;padding:0 5px">偏快 ' + d.toFixed(1) + '%</span>';
+    }
+    return '<span class="tag" style="font-size:10px;padding:0 5px">匀速</span>';
+  }
   function fmtTime(iso) {
     if (!iso) return '';
     const d = new Date(iso);
@@ -123,12 +155,27 @@
       html += '<div style="font-size:12px;font-weight:600;margin-bottom:2px">' + safeEsc(g.name || '额度分组') + '</div>';
       for (const b of buckets) {
         const reset = fmtTime(b.resetTime);
-        const title = [b.name || b.id || '', b.description || '', reset ? '重置 ' + reset : '重置时间未知'].filter(Boolean).join(' · ');
+        const pacing = calcPacing(b);
+        const pct = pctValue(b);
+        const barColor = pct === null ? '#64748b' : (pct >= 50 ? '#10b981' : (pct >= 20 ? '#f59e0b' : '#ef4444'));
+        const title = [b.name || b.id || '', b.description || '', reset ? '重置 ' + reset : '重置时间未知', pacing ? '匀速参考应剩 ' + pacing.expectedRemainingPct + '%' : ''].filter(Boolean).join(' · ');
+        html += '<div style="margin-bottom:5px">';
         html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:1px 0;font-size:12px">'
           + '<span class="tag ' + pctTagClass(b) + '" data-quota-bucket="' + safeEsc(b.id || '') + '" data-quota-window="' + safeEsc(b.window || '') + '" title="' + safeEsc(title) + '">'
           + safeEsc(windowLabel(b.window)) + ' ' + safeEsc(pctText(b)) + '</span>'
+          + pacingPillHtml(pacing)
           + '<span class="dim">' + safeEsc(b.name || b.id || '') + (reset ? ' · 重置 ' + safeEsc(reset) : ' · 重置时间未知') + '</span>'
           + '</div>';
+        if (pct !== null) {
+          const tick = pacing
+            ? '<div title="匀速参考刻度: 应剩 ' + safeEsc(String(pacing.expectedRemainingPct)) + '%" style="position:absolute;left:' + Math.min(99, Math.max(1, pacing.expectedRemainingPct)) + '%;top:-2px;bottom:-2px;width:2px;background:var(--fg,#e2e8f0);border-radius:1px"></div>'
+            : '';
+          html += '<div style="position:relative;height:6px;border-radius:999px;background:var(--border);margin-top:3px;overflow:visible">'
+            + '<div style="height:100%;width:' + Math.min(100, Math.max(0, pct)) + '%;background:' + barColor + ';border-radius:999px"></div>'
+            + tick
+            + '</div>';
+        }
+        html += '</div>';
       }
       html += '</div>';
     }

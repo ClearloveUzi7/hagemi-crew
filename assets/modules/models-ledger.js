@@ -770,7 +770,11 @@ async function refreshModelsHub() {
               : '主会话外接模型统计：已开启 · 暂无主会话外接模型流量（仅统计外接模型，不含 Gemini 自带模型）';
           }
           if (mainEnabled && allCount === 0) {
-            if (ms.recorderInstalled === false) {
+            if (liveAn.unifiedMainSession && liveAn.unifiedMainSession.patchFreeReady) {
+              msTxt += enLang
+                ? ' · Patch-free dual-track transcript reader active (client upgrades will not lose tracking).'
+                : ' · 免补丁只读双轨统计已激活（客户端升级不掉账）。';
+            } else if (ms.recorderInstalled === false) {
               msTxt += enLang
                 ? ' · ⚠ Installed Antigravity client patch is outdated (does not write main-session usage log). Close Antigravity and re-run the Azure Orbit runtime patch to start recording.'
                 : ' · ⚠ 当前反重力客户端补丁为旧版（不会写入主会话用量日志），请关闭反重力后重跑 Azure Orbit 运行时补丁脚本即可开始记录';
@@ -791,11 +795,69 @@ async function refreshModelsHub() {
         if ($('#kpi-saved-sub')) $('#kpi-saved-sub').textContent = enLang
           ? `External ${fmtTok(sumTot)} tok · ${sumRuns} runs` + (mainTl.length ? ` · main session ${mainTl.length}` : '')
           : `外接分流 ${fmtTok(sumTot)} tok · 派单 ${sumRuns} 次` + (mainTl.length ? ` · 主会话 ${mainTl.length} 次` : '');
-        if ($('#kpi-cache-rate')) $('#kpi-cache-rate').textContent = `${cacheRate}%`;
+        if ($('#kpi-cache-rate')) {
+          $('#kpi-cache-rate').textContent = `${cacheRate}%`;
+          $('#kpi-cache-rate').style.color = cacheRate >= 60 ? '#34d399' : (cacheRate >= 30 ? '#fbbf24' : '#f87171');
+        }
+        if ($('#kpi-cache-box')) {
+          $('#kpi-cache-box').style.borderColor = cacheRate >= 60 ? 'rgba(52,211,153,0.45)' : (cacheRate >= 30 ? 'rgba(251,191,36,0.4)' : 'rgba(248,113,113,0.45)');
+        }
         if ($('#kpi-cache-sub')) $('#kpi-cache-sub').textContent = `命中 ${fmtTok(sumCached)} tok`;
         if ($('#kpi-run-rate')) {
           $('#kpi-run-rate').textContent = sumRuns > 0 ? `${Math.round((sumOk / sumRuns) * 1000) / 10}%` : '-';
           if ($('#kpi-run-sub')) $('#kpi-run-sub').textContent = `完成 ${sumOk} / ${sumRuns} 次 · ¥${Number(tot.estimatedCostCNY || 0).toFixed(3)}`;
+        }
+
+        // Bento 观测卡：双轨主会话 / 异常雷达 / 宿主额度匀速只读摘要
+        const ums = liveAn.unifiedMainSession || null;
+        if ($('#kpi-dual-track')) {
+          if (ums) {
+            const extT = Number(ums.externalSummary?.totalTokens || 0);
+            const natT = Number(ums.nativeSummary?.totalTokens || 0);
+            $('#kpi-dual-track').textContent = enLang
+              ? `Ext ${fmtTok(extT)} · Native ${fmtTok(natT)}`
+              : `外接 ${fmtTok(extT)} · 原生 ${fmtTok(natT)}`;
+            if ($('#kpi-dual-track-badge')) $('#kpi-dual-track-badge').textContent = ums.mode === 'transcript+proxy' ? '双信源增强' : '免补丁只读';
+            if ($('#kpi-dual-track-sub')) $('#kpi-dual-track-sub').textContent = enLang
+              ? `${ums.filesScanned || 0} sessions scanned · Ext ${ums.externalSummary?.count || 0} / Native ${ums.nativeSummary?.count || 0} turns`
+              : `已扫描 ${ums.filesScanned || 0} 会话 · 外接 ${ums.externalSummary?.count || 0} 轮 / 原生 ${ums.nativeSummary?.count || 0} 轮`;
+          } else {
+            $('#kpi-dual-track').textContent = fmtTok(mainTot) + ' tok';
+            if ($('#kpi-dual-track-sub')) $('#kpi-dual-track-sub').textContent = `${mainAll.length} 次主会话外接记录`;
+          }
+        }
+        if ($('#kpi-anomaly-radar')) {
+          const ac = ums?.anomalyCounts || {};
+          const drops = Number(ac.shortIntervalCacheDrop || 0);
+          const swaps = Number(ac.modelChanged || 0);
+          const comps = Number(ac.compactionBefore || 0);
+          $('#kpi-anomaly-radar').textContent = drops > 0
+            ? (enLang ? `${drops} Cache Drops` : `${drops} 次掉缓存断崖`)
+            : (enLang ? 'Healthy (0 Cliffs)' : '健康（0 断崖）');
+          $('#kpi-anomaly-radar').style.color = drops > 0 ? '#fbbf24' : '#34d399';
+          if ($('#kpi-anomaly-box')) $('#kpi-anomaly-box').style.borderColor = drops > 0 ? 'rgba(251,191,36,0.45)' : 'rgba(52,211,153,0.45)';
+          if ($('#kpi-anomaly-sub')) $('#kpi-anomaly-sub').textContent = enLang
+            ? `Model swaps ${swaps} · Compactions ${comps} · Click to inspect`
+            : `切模 ${swaps} · 压缩 ${comps} · 点击看流水`;
+        }
+        if ($('#kpi-quota-pace-mini') && typeof API?.hostQuota === 'function' && !window._BENTO_QUOTA_LOADING) {
+          window._BENTO_QUOTA_LOADING = true;
+          API.hostQuota().then((qRes) => {
+            const snap = qRes && qRes.snapshot ? qRes.snapshot : null;
+            if (!snap || !Array.isArray(snap.groups)) {
+              $('#kpi-quota-pace-mini').textContent = enLang ? 'No snapshot' : '暂无快照';
+              if ($('#kpi-quota-pace-sub')) $('#kpi-quota-pace-sub').textContent = enLang ? 'Read-only cache' : '仅读本地缓存，不调 CLI';
+              return;
+            }
+            const buckets = snap.groups.flatMap((g) => Array.isArray(g?.buckets) ? g.buckets : []);
+            const wk = buckets.find((b) => b.window === 'weekly') || buckets[0];
+            if (wk) {
+              const p = wk.pacing;
+              const pTxt = p ? (p.status === 'ahead' ? `富裕 +${p.deltaPct}%` : (p.status === 'behind' ? `偏快 ${p.deltaPct}%` : '匀速')) : '';
+              $('#kpi-quota-pace-mini').textContent = `${wk.window === 'weekly' ? '周剩余' : '5h剩余'} ${wk.remainingPct ?? '?'}%`;
+              if ($('#kpi-quota-pace-sub')) $('#kpi-quota-pace-sub').textContent = pTxt ? `7d 刻度：${pTxt}` : (wk.name || '');
+            }
+          }).catch(() => {}).finally(() => { window._BENTO_QUOTA_LOADING = false; });
         }
 
         // 近 7 天周参考额度节省百分比估算（含主会话外接模型省流）
@@ -871,11 +933,50 @@ async function refreshModelsHub() {
           for (const x of mainTl) addPoint(x, true);
           const pts = Array.from(buckets.values()).sort((a, b) => a.keyTs - b.keyTs);
           const totalInPts = pts.reduce((s, p) => s + (p.saved || 0), 0);
+          const spanDays = pts.length >= 2 ? (pts[pts.length - 1].keyTs - pts[0].keyTs) / 86400000 : 0;
+          const useHeatmap = window._LEDGER_CHART_MODE === 'heatmap' || (window._LEDGER_CHART_MODE !== 'bars' && spanDays > 90);
+          if ($('#btn-ledger-chart-bars')) $('#btn-ledger-chart-bars').classList.toggle('active', !useHeatmap);
+          if ($('#btn-ledger-chart-heatmap')) $('#btn-ledger-chart-heatmap').classList.toggle('active', useHeatmap);
           if (!pts.length || totalInPts === 0) {
             chartEl.innerHTML = `<div class="muted" style="padding:22px;text-align:center">${enLang ? 'No delegation / main-session external savings in this period (try another range or dispatch a task first)' : '当前时间段暂无外派/主会话外接省流记录（可切换时间范围查看历史，或先派发一次协作）'}</div>`;
             if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = enLang
               ? `${pts.length} ${pts.length === 1 ? 'slot' : 'slots'} · 0 tok`
               : `${pts.length} 个时段 · 0 tok`;
+          } else if (useHeatmap && !hourly) {
+            const dailyMap = new Map();
+            for (const p of pts) {
+              const dk = dayKey(p.keyTs);
+              const prev = dailyMap.get(dk) || { saved: 0, runs: 0 };
+              prev.saved += p.saved || 0;
+              prev.runs += (p.runs || 0) + (p.mainRuns || 0);
+              dailyMap.set(dk, prev);
+            }
+            const endDay = startOfDay(pts[pts.length - 1].keyTs);
+            const firstDay = startOfDay(pts[0].keyTs);
+            const totalDays = Math.min(366, Math.max(7, Math.round((endDay - firstDay) / 86400000) + 1));
+            const weeks = Math.ceil(totalDays / 7);
+            const cell = 13, gap = 3, padL = 24, padT = 18;
+            const W = Math.max(420, padL + weeks * (cell + gap) + 12);
+            const H = padT + 7 * (cell + gap) + 10;
+            const maxDay = Math.max(1, ...Array.from(dailyMap.values()).map(v => v.saved));
+            const colors = ['rgba(148,163,184,0.14)', '#065f46', '#059669', '#10b981', '#34d399'];
+            let rects = '';
+            for (let i = 0; i < totalDays; i++) {
+              const dTs = firstDay + i * 86400000;
+              const dk = dayKey(dTs);
+              const info = dailyMap.get(dk) || { saved: 0, runs: 0 };
+              const lvl = info.saved <= 0 ? 0 : Math.min(4, Math.ceil((info.saved / maxDay) * 4));
+              const col = Math.floor(i / 7);
+              const row = new Date(dTs).getDay();
+              const x = padL + col * (cell + gap);
+              const y = padT + row * (cell + gap);
+              const tip = `${dk} · 省 ${fmtTok(info.saved)} tok (${info.runs} 次)`;
+              rects += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="2" fill="${colors[lvl]}"><title>${esc(tip)}</title></rect>`;
+            }
+            chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:100%;height:150px;display:block">${rects}</svg>`;
+            if ($('#orch-chart-summary')) $('#orch-chart-summary').textContent = enLang
+              ? `${totalDays} days heatmap · total ${fmtTok(totalInPts)} tok`
+              : `${totalDays} 天日历热力图 · 累计省 ${fmtTok(totalInPts)} tok`;
           } else {
             let cum = 0;
             pts.forEach(p => { cum += p.saved; p.cum = cum; });
@@ -1631,8 +1732,107 @@ $$('#orch-ledger-tabs [data-ltab]').forEach(btn => btn.addEventListener('click',
   if ($('#orch-analytics-projects')) $('#orch-analytics-projects').style.display = tab === 'projects' ? '' : 'none';
   if ($('#orch-analytics-sessions')) $('#orch-analytics-sessions').style.display = tab === 'sessions' ? '' : 'none';
   if ($('#orch-analytics-table')) $('#orch-analytics-table').style.display = tab === 'channels' ? '' : 'none';
+  if ($('#orch-analytics-requests')) $('#orch-analytics-requests').style.display = tab === 'requests' ? '' : 'none';
+  if ($('#orch-request-drawer') && tab !== 'requests') $('#orch-request-drawer').style.display = 'none';
   if ($('#orch-ledger-proj-filter')) $('#orch-ledger-proj-filter').style.display = tab === 'sessions' ? '' : 'none';
+  if (tab === 'requests' && typeof window.loadAndRenderLedgerRequests === 'function') {
+    window.loadAndRenderLedgerRequests();
+  }
 }));
+$('#kpi-anomaly-box')?.addEventListener('click', () => {
+  const reqBtn = $('#orch-ledger-tabs [data-ltab="requests"]');
+  if (reqBtn) reqBtn.click();
+});
+$('#btn-ledger-chart-bars')?.addEventListener('click', () => {
+  window._LEDGER_CHART_MODE = 'bars';
+  if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+});
+$('#btn-ledger-chart-heatmap')?.addEventListener('click', () => {
+  window._LEDGER_CHART_MODE = 'heatmap';
+  if (typeof window._renderLedgerByRange === 'function') window._renderLedgerByRange();
+});
+window.loadAndRenderLedgerRequests = async function loadAndRenderLedgerRequests() {
+  const box = $('#orch-analytics-requests');
+  const drawer = $('#orch-request-drawer');
+  if (!box) return;
+  const st = window._LEDGER_REQ_STATE || (window._LEDGER_REQ_STATE = { anomaly: '', q: '' });
+  const range = window._LEDGER_RANGE || '7d';
+  const params = new URLSearchParams({ range, limit: '80' });
+  if (st.anomaly) params.set('anomaly', st.anomaly);
+  if (st.q) params.set('q', st.q);
+  try {
+    const r = await API.j('/api/orch/requests?' + params.toString());
+    const ac = r.anomalyCounts || {};
+    const list = Array.isArray(r.requests) ? r.requests : [];
+    const chips = [
+      ['', `全部 (${ac.total || 0})`],
+      ['shortIntervalCacheDrop', `掉缓存断崖 (${ac.shortIntervalCacheDrop || 0})`],
+      ['modelChanged', `切模/回退 (${ac.modelChanged || 0})`],
+      ['compactionBefore', `压缩 (${ac.compactionBefore || 0})`],
+      ['lowCache', `低缓存 (${ac.lowCache || 0})`],
+      ['highContext', `高上下文 (${ac.highContext || 0})`],
+      ['slowLatency', `慢响应 (${ac.slowLatency || 0})`],
+      ['failed', `失败 (${ac.failed || 0})`],
+      ['hostProxy', `外接代理 (${ac.hostProxy || 0})`],
+      ['hostNative', `宿主原生 (${ac.hostNative || 0})`],
+    ];
+    const bar = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      ${chips.map(([k, lbl]) => `<button type="button" class="btn ghost${st.anomaly === k ? ' active' : ''}" data-req-anom="${esc(k)}" style="padding:2px 8px;font-size:11px">${esc(lbl)}</button>`).join('')}
+      <input type="search" class="inp" id="orch-req-search" value="${esc(st.q)}" placeholder="搜模型 / 会话 ID…" style="margin-left:auto;min-width:170px;width:auto;padding:3px 8px;font-size:11.5px" />
+    </div>`;
+    const rowsHtml = list.length
+      ? `<div style="display:grid;gap:6px">${list.map((ev, idx) => {
+          const dt = ev.ts ? new Date(ev.ts).toLocaleString() : '-';
+          const srcTag = ev.source === 'host-proxy' ? '<span class="tag ok" style="font-size:10px">外接代理</span>' : (ev.source === 'orchestrator' ? '<span class="tag ice" style="font-size:10px">协作派单</span>' : '<span class="tag" style="font-size:10px">宿主原生</span>');
+          const flags = ev.flags || {};
+          const fTags = [
+            flags.shortIntervalCacheDrop ? '<span class="tag warn" style="font-size:10px">掉缓存</span>' : '',
+            flags.modelChanged ? '<span class="tag ice" style="font-size:10px">切模</span>' : '',
+            flags.compactionBefore ? '<span class="tag" style="font-size:10px">压缩</span>' : '',
+            flags.failed ? '<span class="tag err" style="font-size:10px">失败</span>' : '',
+          ].filter(Boolean).join(' ');
+          return `<div class="orch-req-row" data-req-idx="${idx}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);cursor:pointer;font-size:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${srcTag} <b style="font-family:var(--mono)">${esc(ev.model || '')}</b> ${fTags}</div>
+              <span class="dim" style="font-size:11px">${esc(dt)}</span>
+            </div>
+            <div class="dim" style="font-size:11px;margin-top:3px">输入 ${fmtTok(ev.inputTokens || 0)} · 缓存 ${fmtTok(ev.cacheReadTokens || 0)} (${ev.cacheHitPercent ?? '-'}%) · 输出 ${fmtTok(ev.outputTokens || 0)}${ev.latencyMs ? ` · 耗时 ${ev.latencyMs}ms` : ''}</div>
+          </div>`;
+        }).join('')}</div>`
+      : '<div class="muted" style="padding:10px">当前筛选条件下暂无单次请求流水</div>';
+    box.innerHTML = bar + rowsHtml;
+    box.querySelectorAll('[data-req-anom]').forEach((b) => b.addEventListener('click', () => {
+      st.anomaly = b.dataset.reqAnom || '';
+      window.loadAndRenderLedgerRequests();
+    }));
+    const sInp = $('#orch-req-search');
+    if (sInp) {
+      sInp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          st.q = sInp.value.trim();
+          window.loadAndRenderLedgerRequests();
+        }
+      });
+    }
+    box.querySelectorAll('.orch-req-row').forEach((row) => row.addEventListener('click', () => {
+      const ev = list[Number(row.dataset.reqIdx)];
+      if (!ev || !drawer) return;
+      drawer.style.display = 'block';
+      drawer.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <b style="font-size:12.5px">请求详情 · ${esc(ev.id)}</b>
+        <button type="button" class="btn ghost" id="btn-close-req-drawer" style="padding:2px 8px;font-size:11px">关闭</button>
+      </div>
+      <div class="dim" style="font-size:11.5px;line-height:1.6">
+        会话 ID：<span style="font-family:var(--mono)">${esc(ev.convId)}</span> · 步号：${esc(String(ev.stepIndex ?? '-'))} · 渠道：${esc(ev.providerId || '-')}<br/>
+        模型迁移：${ev.prevModel ? `<span style="font-family:var(--mono)">${esc(ev.prevModel)} → ${esc(ev.model)}</span>` : `<span style="font-family:var(--mono)">${esc(ev.model)}</span>`}<br/>
+        Token 明细：总计 ${fmtTok(ev.totalTokens)}（未命中 ${fmtTok(ev.inputTokens)} + 缓存读 ${fmtTok(ev.cacheReadTokens)} + 输出 ${fmtTok(ev.outputTokens)}）· 估算省主脑 ${fmtTok(ev.savedMainTokens || 0)}
+      </div>`;
+      $('#btn-close-req-drawer')?.addEventListener('click', () => { drawer.style.display = 'none'; });
+    }));
+  } catch (e) {
+    box.innerHTML = `<div class="dim" style="padding:8px">加载单次请求流水失败：${esc(e?.message || e)}</div>`;
+  }
+};
 $$('#orch-ledger-range-tabs [data-lrange]').forEach(btn => btn.addEventListener('click', () => {
   const next = btn.dataset.lrange || '7d';
   const prev = window._LEDGER_RANGE || '7d';

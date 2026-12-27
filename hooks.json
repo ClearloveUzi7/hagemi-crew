@@ -10,6 +10,11 @@
     "PreInvocation": [
       {
         "type": "command",
+        "command": "node ./core/zero-quota-shortcut.mjs",
+        "timeout": 5
+      },
+      {
+        "type": "command",
         "command": "node ./vendor/auto-continue/hooks/pre-invocation.mjs",
         "timeout": 5
       },

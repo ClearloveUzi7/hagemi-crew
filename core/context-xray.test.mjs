@@ -140,3 +140,35 @@ test('reads renamed annotation titles, filters by q (id/title/project), and grou
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('analyzeTranscriptStream computes 10-dimension categories10 and upgrades stale cache', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-xray10-'));
+  try {
+    const logDir = path.join(dir, 'sess-10', '.system_generated', 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    const fp = path.join(logDir, 'transcript.jsonl');
+    const content = [
+      JSON.stringify({ step_index: 0, type: 'SYSTEM_MESSAGE', content: '<SYSTEM_MESSAGE><skills>skill</skills><mcp_servers>mcp</mcp_servers></SYSTEM_MESSAGE>' }),
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>hello</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: 'hi there', tool_calls: [{ name: 'read_file', arguments: { Path: 'a.js' } }] }),
+    ].join('\n') + '\n';
+    fs.writeFileSync(fp, content, 'utf8');
+    const st = fs.statSync(fp);
+    const cacheFile = path.join(dir, 'cache.json');
+    fs.writeFileSync(cacheFile, JSON.stringify({
+      'sess-10': { size: st.size, mtimeMs: Math.round(st.mtimeMs), data: { sessionId: 'sess-10', breakdown: {} } },
+    }), 'utf8');
+
+    const res = await analyzeSessionXray('sess-10', { brainDir: dir, cacheFile });
+    assert.equal(res.cached, false, 'stale cache without categories10 should auto-upgrade');
+    assert.equal(Array.isArray(res.categories10), true);
+    assert.equal(res.categories10.length, 10);
+    const byId = Object.fromEntries(res.categories10.map(c => [c.id, c]));
+    assert.ok(byId.skills.bytes > 0);
+    assert.ok(byId.userMessages.bytes > 0);
+    assert.ok(byId.assistantReply.bytes > 0);
+    assert.ok(byId.systemTools.bytes > 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
