@@ -2671,9 +2671,10 @@ $('#btn-orch-save-provider')?.addEventListener('click', async () => {
     if (window._ORCH_MODAL_EFFORTS?.[m]) modelReasoningEffort[m] = window._ORCH_MODAL_EFFORTS[m];
   }
   if (!id || !baseUrl) { toast('请填写渠道 ID 与 Base URL', 'err'); return; }
+  const previousId = (window._ORCH_MODAL_PID || '').trim();
   const tag = ($('#orch-new-tag')?.value || '').trim();
   try {
-    const saved = await API.orchProviderSave({ id, name, protocol, baseUrl, timeoutMs, defaultReasoningEffort, modelReasoningEffort, ...(tag ? { tag } : {}), ...(defaultModel ? { defaultModel } : {}), ...(headers ? { headers } : {}), ...(clearApiKey ? { clearApiKey: true } : {}), ...(apiKey ? { apiKey } : {}), ...(models.length ? { models } : {}), enabled: true });
+    const saved = await API.orchProviderSave({ id, ...(previousId ? { previousId } : {}), name, protocol, baseUrl, timeoutMs, defaultReasoningEffort, modelReasoningEffort, ...(tag ? { tag } : {}), ...(defaultModel ? { defaultModel } : {}), ...(headers ? { headers } : {}), ...(clearApiKey ? { clearApiKey: true } : {}), ...(apiKey ? { apiKey } : {}), ...(models.length ? { models } : {}), enabled: true });
     const savedId = saved?.provider?.id || id;
     window._ORCH_MODAL_PID = savedId;
     if ($('#orch-new-id')) $('#orch-new-id').value = savedId;

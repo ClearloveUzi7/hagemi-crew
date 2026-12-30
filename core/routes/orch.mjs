@@ -184,7 +184,7 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             try { return await import(pathToFileURL(join(orchDir, relPath)).href); } catch { return null; }
           };
           // 将协奏台渠道镜像到苍蓝星轨 (azure-orbit) 渠道库，确保「挂载所选」能找到新渠道
-          const syncProviderToOrbit = async (providerId) => {
+          const syncProviderToOrbit = async (providerId, previousId = '') => {
             try {
               const full = orchStore.getProviderWithSecret(providerId);
               if (!full) return { synced: false, error: 'Provider not found: ' + providerId };
@@ -192,8 +192,10 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
               const orbitLibDir = existsSync(cfgOrbitLib) ? cfgOrbitLib : join(spaDir, 'vendor', 'azure-orbit', 'lib');
               const orbitMod = await import(pathToFileURL(join(orbitLibDir, 'orbit-store.mjs')).href);
               const oStore = new orbitMod.OrbitStore();
+              const prev = previousId && previousId !== full.id ? previousId : '';
               oStore.upsertProvider({
                 id: full.id,
+                ...(prev ? { previousId: prev } : {}),
                 name: full.name || full.id,
                 preset: full.preset || 'custom',
                 tag: full.tag || '自定义',
@@ -712,8 +714,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
             { send(200, { ok: true, masterEnabled: orchStore.isMasterEnabled() }); return true; }
           }
           if (sub === '/provider' && req.method === 'POST') {
+            const previousId = String(body.previousId || body.originalId || '').trim();
             const p = orchStore.upsertProvider(body);
-            const orbitSync = await syncProviderToOrbit(p.id);
+            const orbitSync = await syncProviderToOrbit(p.id, previousId && previousId !== p.id ? previousId : '');
             { send(200, { ok: true, provider: orchStore.getSanitizedProvider(p), orbitSync }); return true; }
           }
           if (sub === '/provider/priority' && req.method === 'POST') {

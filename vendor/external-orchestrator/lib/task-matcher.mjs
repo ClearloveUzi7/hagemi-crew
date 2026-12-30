@@ -421,4 +421,24 @@ export function buildConstraintHint(match) {
   return match.summary;
 }
 
-export default { matchTaskConstraints, buildConstraintHint, collectCandidates };
+const STRONG_TIER_RE = /(跨文件|多文件|架构重构|全量重构|并发|死锁|安全审计|认证|鉴权|权限|加密|对抗盲审|金鱼盲审|adversarial|cross[- ]file|security\s+audit|concurrency|race\s+condition|architecture\s+refactor)/i;
+const FREE_TIER_RE = /(总结|汇总|翻译|摘要|提炼|记忆整理|grill\s*me|需求对齐|选择题|格式转换|润色|解释|summarize|translate|memory\s+distill|format\s+convert|paraphrase)/i;
+
+/**
+ * OmniRoute + CC Switch 思路的前置分层路由：
+ * 不等主渠道撞 429 才被动切换，先按任务类型分流到 free / cheap / strong 池。
+ */
+export function classifyTaskTier({ task = "", mode = "edit", review = false, goldfish = false, profile = "" } = {}) {
+  const txt = String(task || "");
+  const prof = String(profile || "").toLowerCase();
+
+  if (review || goldfish || prof === "reviewer" || prof === "architect" || STRONG_TIER_RE.test(txt)) {
+    return { tier: "strong", preferredPool: "strong", reason: review || goldfish ? "review_or_goldfish" : "high_complexity_signal" };
+  }
+  if (FREE_TIER_RE.test(txt) || prof === "fast" || prof === "translator" || (mode === "readonly" && txt.length < 400 && !/审查|review|audit|bug|报错/i.test(txt))) {
+    return { tier: "free", preferredPool: "free", reason: "lightweight_or_distill_task" };
+  }
+  return { tier: "cheap", preferredPool: "cheap", reason: "standard_coding_or_test" };
+}
+
+export default { matchTaskConstraints, buildConstraintHint, collectCandidates, classifyTaskTier };

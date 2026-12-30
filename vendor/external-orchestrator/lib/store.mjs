@@ -917,19 +917,32 @@ export class OrchestratorStore {
     if (!baseUrl) throw new Error("Base URL 不能为空");
 
     const cfg = this.readRawConfig();
-    const existingIdx = input.id ? cfg.providers.findIndex((p) => p.id === input.id) : -1;
+    const requestedId = input.id !== undefined ? String(input.id || "").trim() : "";
+    const previousId = String(input.previousId || input.originalId || "").trim();
+    const lookupId = previousId || requestedId;
+    const existingIdx = lookupId ? cfg.providers.findIndex((p) => p.id === lookupId) : -1;
     const existing = existingIdx >= 0 ? cfg.providers[existingIdx] : null;
+    const oldId = existing ? existing.id : "";
 
     const existingIds = new Set(cfg.providers.map((p) => p.id));
     let id;
     if (existing) {
-      id = existing.id;
-    } else if (input.id) {
-      const customId = String(input.id).trim();
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(customId)) {
+      if (requestedId && requestedId !== existing.id) {
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(requestedId)) {
+          throw new Error("渠道 ID 仅允许 1~64 位英文字母、数字、连字符(-)或下划线(_)");
+        }
+        if (cfg.providers.some((p, i) => i !== existingIdx && p.id === requestedId)) {
+          throw new Error(`渠道 ID 已存在：${requestedId}`);
+        }
+        id = requestedId;
+      } else {
+        id = existing.id;
+      }
+    } else if (requestedId) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(requestedId)) {
         throw new Error("渠道 ID 仅允许 1~64 位英文字母、数字、连字符(-)或下划线(_)");
       }
-      id = customId;
+      id = requestedId;
     } else {
       id = slugifyId(name, existingIds);
     }
@@ -1001,7 +1014,29 @@ export class OrchestratorStore {
     } else {
       cfg.providers.push(record);
     }
+    const renamed = Boolean(oldId && id !== oldId);
+    if (renamed) {
+      const replaceRef = (ref) => {
+        const s = String(ref || "").trim();
+        if (!s) return ref;
+        const oldPrefix = `${oldId}:`;
+        if (s.startsWith(oldPrefix)) return `${id}:${s.slice(oldPrefix.length)}`;
+        const oldSlash = `${oldId}/`;
+        if (s.startsWith(oldSlash)) return `${id}/${s.slice(oldSlash.length)}`;
+        return ref;
+      };
+      if (cfg.routing && cfg.routing.profiles && typeof cfg.routing.profiles === "object") {
+        for (const prof of Object.values(cfg.routing.profiles)) {
+          if (!prof || typeof prof !== "object") continue;
+          if (typeof prof.primary === "string") prof.primary = replaceRef(prof.primary);
+          if (Array.isArray(prof.fallbacks)) {
+            prof.fallbacks = prof.fallbacks.map((fb) => replaceRef(fb));
+          }
+        }
+      }
+    }
     this.saveRawConfig(cfg);
+    if (renamed) this.resetCircuit(oldId);
     if (this._vaultCache) this._vaultCache.clear();
     return this.getSanitizedProvider(record);
   }

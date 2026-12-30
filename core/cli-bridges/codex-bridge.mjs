@@ -11,6 +11,8 @@ import {
   buildRelayResultV1,
   captureGitStatusSnapshot,
   diffGitStatusSnapshots,
+  computeReadOnlyViolation,
+  detectFakeExitZero,
   resolveCliExecutable,
   sanitizeEnvPath,
 } from "./fleet-lanes.mjs";
@@ -183,12 +185,22 @@ export async function runCodexBridge(opts = {}) {
 
     const afterSnap = captureGitStatusSnapshot(cwd);
     const gitDiff = diffGitStatusSnapshots(beforeSnap, afterSnap);
-    const readOnlyViolation = readOnly && gitDiff.changed;
-    if (readOnlyViolation) {
+    const readOnlyViolation = computeReadOnlyViolation(readOnly, gitDiff);
+    if (readOnlyViolation === true) {
       warnings.push(`只读绊线触发：检测到工作区文件变动 (${gitDiff.changedFiles.slice(0, 8).join(", ")})`);
+    } else if (readOnlyViolation === null) {
+      warnings.push("只读绊线覆盖不完整（非 Git 仓库），readOnlyViolation=null");
     }
 
     const parsed = parseCodexNdjson(spawnRes.stdout);
+    const summaryText = parsed.summary || spawnRes.stderr.trim().slice(0, 1000);
+    const fakeExit = detectFakeExitZero({
+      code: spawnRes.code,
+      stdout: spawnRes.stdout,
+      stderr: spawnRes.stderr,
+      summary: summaryText,
+      changedFiles: gitDiff.changedFiles,
+    });
     let status = "completed";
     let stopReason = null;
     if (spawnRes.stalled) {
@@ -201,9 +213,13 @@ export async function runCodexBridge(opts = {}) {
     } else if (spawnRes.code !== 0) {
       status = "failed";
       stopReason = `exit_${spawnRes.code}`;
-    } else if (readOnlyViolation) {
+    } else if (readOnlyViolation === true) {
       status = "failed";
       stopReason = "read_only_violation";
+    } else if (fakeExit.fake) {
+      status = "failed";
+      stopReason = "fake_exit_zero";
+      warnings.push(`检测到假 exit 0（原因：${fakeExit.reason}）`);
     }
 
     const result = buildRelayResultV1({
@@ -215,7 +231,7 @@ export async function runCodexBridge(opts = {}) {
       readOnly,
       readOnlyViolation,
       changedFiles: gitDiff.changedFiles,
-      summary: parsed.summary || spawnRes.stderr.trim().slice(0, 1000),
+      summary: summaryText,
       usage: parsed.usage,
       durationMs: Date.now() - t0,
       warnings,

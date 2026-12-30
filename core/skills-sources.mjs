@@ -763,3 +763,137 @@ export function parseAntigravityBundles(payload) {
   }
   return out;
 }
+
+/**
+ * 标准 SKILL.md 仓库精选索引（与 EXTERNAL_CATALOG_SOURCES 的解析契约一致）。
+ * 仅收录已核实仓名与标准 SKILL.md 结构，不包含外部 CLI / Python / MCP 工具。
+ */
+export const CURATED_SKILL_REPOS_EXTRA = Object.freeze([
+  Object.freeze({
+    id: 'mattpocock-skills',
+    label: 'Matt Pocock Skills',
+    repo: 'mattpocock/skills',
+    category: 'workflow',
+    workflowStyle: 'workflow:minimal',
+    highlights: Object.freeze(['grilling', 'to-spec', 'to-ticket', 'retro']),
+  }),
+  Object.freeze({
+    id: 'gstack',
+    label: 'GStack',
+    repo: 'garrytan/gstack',
+    category: 'workflow',
+    workflowStyle: 'workflow:heavy',
+    highlights: Object.freeze(['office-hours', 'plan-ceo-review', 'plan-eng-review']),
+  }),
+  Object.freeze({
+    id: 'pstack',
+    label: 'pstack',
+    repo: 'backnotprop/pstack',
+    category: 'engineering',
+    workflowStyle: 'workflow:minimal',
+    highlights: Object.freeze(['arena', 'blast-radius', 'correct', 'benchmark-checklist']),
+  }),
+  Object.freeze({
+    id: 'arnstack',
+    label: 'Arnstack',
+    repo: 'fossasia/arnstack',
+    category: 'engineering',
+    workflowStyle: 'workflow:heavy',
+    highlights: Object.freeze(['improve', 'agy-loop', 'full-stop', 'file-pr']),
+  }),
+  Object.freeze({
+    id: 'delegate-skills',
+    label: 'Delegate Skills',
+    repo: 'amElnagdy/delegate-skills',
+    category: 'delegation',
+    workflowStyle: null,
+    highlights: Object.freeze(['claude-delegate', 'codex-delegate', 'agy-delegate']),
+  }),
+  Object.freeze({
+    id: 'egm',
+    label: 'Elephant-Goldfish Model',
+    repo: 'google/elephant-goldfish-model',
+    category: 'review',
+    workflowStyle: null,
+    highlights: Object.freeze(['comprehension', 'implementation_readiness', 'synthesizer']),
+  }),
+]);
+
+/**
+ * 外部 CLI / MCP / 网关生态推荐位（独立于 skills-sources 的 SKILL.md 解析器）。
+ * 绝不混入 EXTERNAL_CATALOG_SOURCES，以免 safeRelativeSkillPath() 报错或拉空。
+ */
+export const EXTERNAL_CLI_MCP_ECOSYSTEM = Object.freeze([
+  Object.freeze({
+    id: 'rtk',
+    name: 'RTK',
+    kind: 'cli',
+    repo: 'rtk-ai/rtk',
+    category: 'token-saving',
+    summary: 'Rust 编写的命令行输出压缩器，减少 git/测试/编译日志输入 Token。',
+  }),
+  Object.freeze({
+    id: 'caveman',
+    name: 'Caveman',
+    kind: 'cli',
+    repo: 'JuliusBrussee/caveman',
+    category: 'token-saving',
+    summary: '本地代理与输出压缩思路，在发送给模型前过滤无关日志与 JSON 噪音。',
+  }),
+  Object.freeze({
+    id: 'markitdown',
+    name: 'MarkItDown',
+    kind: 'cli',
+    repo: 'microsoft/markitdown',
+    category: 'document-preprocess',
+    summary: '微软开源 Python CLI，将 Office / PDF / ZIP 转为干净 Markdown 再送模型。',
+  }),
+  Object.freeze({
+    id: 'spec-kit',
+    name: 'Spec Kit',
+    kind: 'scaffold',
+    repo: 'github/spec-kit',
+    category: 'workflow',
+    summary: 'GitHub 官方 SDD 规范驱动开发 CLI 脚手架（需求 → 方案 → 任务清单）。',
+  }),
+  Object.freeze({
+    id: 'rea',
+    name: 'REA',
+    kind: 'mcp',
+    repo: 'morluto/rea',
+    category: 'reverse-engineering',
+    summary: '通过 MCP 聚合 IDA/Ghidra/Hopper 等本机逆向工具，零侵入插件本体。',
+  }),
+  Object.freeze({
+    id: 'omniroute',
+    name: 'OmniRoute',
+    kind: 'gateway',
+    repo: 'cheaper-inference/OmniRoute',
+    category: 'routing',
+    summary: '多供应商 API 网关与免费额度轮换参考项目。',
+  }),
+  Object.freeze({
+    id: 'graphify',
+    name: 'Graphify',
+    kind: 'cli',
+    repo: null,
+    category: 'code-graph',
+    summary: '本地 TreeSitter AST 代码知识图谱工具（可选外部增强，按本机探测接入）。',
+  }),
+  Object.freeze({
+    id: 'understand-anything',
+    name: 'Understand Anything',
+    kind: 'cli',
+    repo: null,
+    category: 'code-graph',
+    summary: '交互式代码仓库知识图谱工具（可选外部增强）。',
+  }),
+  Object.freeze({
+    id: 'agent-reach',
+    name: 'Agent Reach',
+    kind: 'cli',
+    repo: null,
+    category: 'web-access',
+    summary: '多平台网页内容读取聚合工具（需用户本机按需配置与登录态）。',
+  }),
+]);

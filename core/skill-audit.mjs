@@ -228,6 +228,7 @@ export function auditSkillBudget({ projectRoot = '', dirs = null, limitChars = S
   items.sort((a, b) => b.estChars - a.estChars);
   const pct = Math.round((totalChars / Math.max(1, limitChars)) * 1000) / 10;
   const level = pct >= 90 ? 'critical' : (pct >= 75 ? 'warn' : 'ok');
+  const conflicts = detectSkillConflicts(items);
   return {
     limitChars,
     totalChars,
@@ -235,7 +236,174 @@ export function auditSkillBudget({ projectRoot = '', dirs = null, limitChars = S
     level,
     count: items.length,
     scannedDirs,
+    conflicts,
     note: '估算占用（frontmatter 字符 + 每条约 40 字符清单开销）',
     items,
+  };
+}
+
+const WORKFLOW_HEAVY_RE = /\b(superpowers|spec[- ]?kit|full[- ]?send|mandatory\s+tdd|write\s+a\s+plan\s+before|multi[- ]?round\s+review|spec[- ]driven\s+development|prd\s*->\s*spec)\b|强制头脑风暴|先写完整计划再|多轮评审|需求.{0,4}方案.{0,4}任务/i;
+const WORKFLOW_MINIMAL_RE = /\b(ponytail|karpathy|caveman|minimal\s+steps|no\s+extra\s+docs|surgical\s+changes?|yagni|keep\s+it\s+simple|least\s+work)\b|最少步骤|拒绝多余文档|简单至上|外科手术式修改|防过度设计/i;
+
+/**
+ * 判断单个 Skill 的工作流风格标签：
+ * - 'workflow:heavy'（重流程派）
+ * - 'workflow:minimal'（极简派）
+ * - null（中性/领域型）
+ */
+export function classifyWorkflowStyle(skill = {}) {
+  const hay = [skill.slug, skill.name, skill.description, skill.content].filter(Boolean).join('\n');
+  const isHeavy = WORKFLOW_HEAVY_RE.test(hay);
+  const isMinimal = WORKFLOW_MINIMAL_RE.test(hay);
+  if (isHeavy && !isMinimal) return 'workflow:heavy';
+  if (isMinimal && !isHeavy) return 'workflow:minimal';
+  return null;
+}
+
+/**
+ * 零 Token 确定性检测 Skill 列表中的工作流互斥冲突（workflow:heavy ↔ workflow:minimal）与触发词重叠。
+ */
+export function detectSkillConflicts(items = []) {
+  const heavy = [];
+  const minimal = [];
+  for (const item of items) {
+    const tag = item.workflowStyle || classifyWorkflowStyle(item);
+    if (tag === 'workflow:heavy') heavy.push(item.slug || item.name || 'unknown');
+    else if (tag === 'workflow:minimal') minimal.push(item.slug || item.name || 'unknown');
+  }
+  const conflicts = [];
+  if (heavy.length > 0 && minimal.length > 0) {
+    conflicts.push({
+      id: 'workflow-style-conflict',
+      severity: 'warn',
+      heavy,
+      minimal,
+      message: `检测到互斥工作流同时存在：重流程 [${heavy.join(', ')}] ↔ 极简派 [${minimal.join(', ')}]，建议二选一避免指令打架`,
+    });
+  }
+  return conflicts;
+}
+
+const AI_SLOP_PATTERNS = [
+  { id: 'fake-green-or-true', label: '包含 || true 假绿掩盖', re: /\|\|\s*true\b/ },
+  { id: 'fake-green-silently', label: '包含 ErrorAction SilentlyContinue', re: /-ErrorAction\s+SilentlyContinue\b/i },
+  { id: 'ui-purple-gradient', label: '常见 AI 模板紫蓝渐变', re: /linear-gradient\([^)]*(?:#(?:7c3aed|6366f1|8b5cf6|a855f7)|purple|indigo)/i },
+  { id: 'todo-placeholder', label: '残留 TODO/FIXME 占位符', re: /\b(?:TODO|FIXME|PLACEHOLDER)\b/ },
+];
+
+const FLUFF_LINE_RE = /^(?:you are an? expert|always be helpful|think step by step|make sure to|it is important to|please ensure|remember to|don't forget to)/i;
+
+/**
+ * Impeccable 式零 LLM Token 确定性质量扫描（预算超标、空话占比、假绿占位、前端 AI 模板味、工作流风格）。
+ */
+export function scanDeterministicQuality(content, { slug = '', name = '', maxChars = 16000 } = {}) {
+  const txt = String(content || '');
+  const lines = txt.split(/\r?\n/);
+  const nonEmpty = lines.map(l => l.trim()).filter(Boolean);
+  const fluffLines = nonEmpty.filter(l => FLUFF_LINE_RE.test(l)).length;
+  const fluffRatio = nonEmpty.length ? Math.round((fluffLines / nonEmpty.length) * 1000) / 1000 : 0;
+  const findings = [];
+
+  if (txt.length > maxChars) {
+    findings.push({
+      id: 'char-budget-exceeded',
+      severity: 'warn',
+      label: `内容长度 ${txt.length} 字符，超过建议上限 ${maxChars}`,
+    });
+  }
+  if (fluffRatio >= 0.2 && fluffLines >= 3) {
+    findings.push({
+      id: 'high-fluff-ratio',
+      severity: 'warn',
+      label: `空话/套话行占比 ${(fluffRatio * 100).toFixed(1)}%（${fluffLines}/${nonEmpty.length}）`,
+    });
+  }
+  for (const rule of AI_SLOP_PATTERNS) {
+    if (rule.re.test(txt)) {
+      findings.push({ id: rule.id, severity: 'warn', label: rule.label });
+    }
+  }
+
+  const workflowStyle = classifyWorkflowStyle({ slug, name, content: txt });
+  return {
+    ok: findings.length === 0,
+    chars: txt.length,
+    estimatedTokens: estimateTokensFromChars(txt.length),
+    fluffRatio,
+    workflowStyle,
+    findings,
+  };
+}
+
+function textBigrams(text) {
+  const s = String(text || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim();
+  const out = new Set();
+  for (const tok of s.split(/\s+/).filter(Boolean)) {
+    if (tok.length <= 2) { out.add(tok); continue; }
+    for (let i = 0; i < tok.length - 1; i += 1) out.add(tok.slice(i, i + 2));
+  }
+  return out;
+}
+
+function jaccardSimilarity(a, b) {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter += 1;
+  return inter / (a.size + b.size - inter);
+}
+
+/**
+ * Hermes 式 Skill 下半场生命周期审计：
+ * - 标出超过 staleDays 未调用（或调用为 0）的冷 Skill（只提示建议归档，绝不自动删除）
+ * - 标出描述/名称高度相似的疑似重复 Skill 对，建议人工合并
+ */
+export function auditSkillLifecycle(items = [], usageMap = {}, { staleDays = 30, nowMs = Date.now(), duplicateThreshold = 0.65 } = {}) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  const staleMs = Math.max(1, Number(staleDays) || 30) * 24 * 3600 * 1000;
+  const cold = [];
+  const grams = list.map((it) => ({
+    key: it.slug || it.name || '',
+    set: textBigrams([it.name, it.slug, it.description].filter(Boolean).join(' ')),
+  }));
+
+  for (const it of list) {
+    const key = it.slug || it.name || '';
+    const stat = usageMap && usageMap[key] ? usageMap[key] : null;
+    if (!stat) continue;
+    const count = Number(stat.count || 0);
+    const lastUsedAt = Number(stat.lastUsedAt || 0);
+    if (count === 0) {
+      cold.push({ slug: key, reason: 'never_used', count: 0, lastUsedAt: null });
+    } else if (lastUsedAt > 0 && nowMs - lastUsedAt > staleMs) {
+      cold.push({
+        slug: key,
+        reason: 'stale',
+        count,
+        lastUsedAt,
+        idleDays: Math.floor((nowMs - lastUsedAt) / (24 * 3600 * 1000)),
+      });
+    }
+  }
+
+  const duplicatePairs = [];
+  for (let i = 0; i < grams.length; i += 1) {
+    for (let j = i + 1; j < grams.length; j += 1) {
+      const sim = jaccardSimilarity(grams[i].set, grams[j].set);
+      if (sim >= duplicateThreshold) {
+        duplicatePairs.push({
+          a: grams[i].key,
+          b: grams[j].key,
+          similarity: Math.round(sim * 1000) / 1000,
+        });
+      }
+    }
+  }
+  duplicatePairs.sort((x, y) => y.similarity - x.similarity);
+
+  return {
+    staleDays,
+    cold,
+    duplicatePairs,
+    summary: `冷 Skill ${cold.length} 个，疑似重复 ${duplicatePairs.length} 对（仅提示，不自动删除）`,
   };
 }

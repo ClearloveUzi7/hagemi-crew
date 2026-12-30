@@ -245,11 +245,11 @@ export function captureGitStatusSnapshot(cwd) {
 }
 
 /**
- * 比对前后 Git 快照，检测只读任务是否违规篡改工作区，以及返回发生变动的文件路径。
+ * 比对前后 Git 快照，检测只读任务是否违规篡改工作区，以及返回发生变动的文件路径与覆盖完整性。
  */
 export function diffGitStatusSnapshots(beforeSnap, afterSnap) {
   if (!beforeSnap?.isGitRepo || !afterSnap?.isGitRepo) {
-    return { changed: false, changedFiles: [] };
+    return { changed: false, changedFiles: [], coverageComplete: false };
   }
   const beforeSet = new Set(beforeSnap.entries || []);
   const afterSet = new Set(afterSnap.entries || []);
@@ -261,7 +261,46 @@ export function diffGitStatusSnapshots(beforeSnap, afterSnap) {
     if (!afterSet.has(line)) changedLines.push(line);
   }
   const files = [...new Set(changedLines.map((l) => l.slice(3).trim()).filter(Boolean))];
-  return { changed: files.length > 0, changedFiles: files };
+  return { changed: files.length > 0, changedFiles: files, coverageComplete: true };
+}
+
+/**
+ * 计算三态 readOnlyViolation：
+ * - true：只读任务且证据显示工作区发生变动
+ * - false：非只读任务，或只读任务且覆盖完整未发现变动
+ * - null：只读任务但覆盖不完整（例如非 Git 仓库，无法证明未修改）
+ */
+export function computeReadOnlyViolation(readOnly, gitDiff) {
+  if (!readOnly) return false;
+  if (gitDiff?.changed) return true;
+  if (gitDiff?.coverageComplete === false) return null;
+  return false;
+}
+
+const FAKE_EXIT_ZERO_PATTERNS = [
+  { id: "permission_denied", re: /\b(?:permission denied|auto[- ]denied|deniedTool)\b/i },
+  { id: "not_logged_in", re: /\b(?:not logged in|loggedIn["']?\s*:\s*false|please run.*login|authentication required)\b/i },
+];
+
+/**
+ * 检测「假 exit 0」：退出码为 0 但既无有效输出也无文件变更，或出现明显权限拒绝/未登录信号。
+ */
+export function detectFakeExitZero({ code, stdout = "", stderr = "", summary = "", changedFiles = [] } = {}) {
+  if (code !== 0) return { fake: false, reason: null };
+  const cleanSummary = String(summary || "").trim();
+  const cleanOut = String(stdout || "").trim();
+  const cleanErr = String(stderr || "").trim();
+  const hasChanges = Array.isArray(changedFiles) && changedFiles.length > 0;
+  if (!cleanSummary && !cleanOut && !hasChanges) {
+    return { fake: true, reason: "empty_output_and_no_changes" };
+  }
+  const probeText = `${cleanSummary}\n${cleanErr}`;
+  for (const p of FAKE_EXIT_ZERO_PATTERNS) {
+    if (p.re.test(probeText) && !hasChanges) {
+      return { fake: true, reason: p.id };
+    }
+  }
+  return { fake: false, reason: null };
 }
 
 /**
@@ -276,6 +315,7 @@ export function buildGuardedCliPrompt(prompt, opts = {}) {
   }
   if (opts.goldfish) {
     lines.push("- GOLDFISH BLIND REVIEW: Judge strictly from the code/diff and acceptance criteria; do not assume prior claims are true.");
+    lines.push("- CHECKLIST: Trace data flow, boundary conditions, failure modes, and regression coverage (if UI changed, note clarity/AI-template smells).");
   }
   lines.push("");
   lines.push(String(prompt || "").trim());
@@ -300,7 +340,7 @@ export function buildRelayResultV1(fields = {}) {
     stopReason: fields.stopReason || null,
     exitCode: fields.exitCode === undefined ? null : fields.exitCode,
     readOnly: Boolean(fields.readOnly),
-    readOnlyViolation: Boolean(fields.readOnlyViolation),
+    readOnlyViolation: fields.readOnlyViolation === null ? null : Boolean(fields.readOnlyViolation),
     changedFiles: Array.isArray(fields.changedFiles) ? fields.changedFiles : [],
     summary: String(fields.summary || ""),
     usage: { promptTokens, completionTokens, totalTokens, cachedTokens },

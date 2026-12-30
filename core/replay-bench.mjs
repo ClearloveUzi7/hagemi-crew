@@ -239,4 +239,61 @@ function createReplayBench(options = {}) {
   };
 }
 
+/**
+ * GStack 式按需 A/B 淘汰评估器：
+ * 对比「裸跑 baseline」vs「挂载 Skill candidate」的成功率、Token 与耗时，
+ * 给出 keep / neutral / retire 建议（不主动烧额度，由用户显式调用）。
+ */
+function summarizeABArm(samples = []) {
+  const arr = (Array.isArray(samples) ? samples : []).filter(Boolean);
+  if (!arr.length) return { count: 0, successRate: 0, avgTokens: 0, avgDurationMs: 0 };
+  const okCount = arr.filter((s) => Boolean(s.passed || s.ok || s.success)).length;
+  const totalTok = arr.reduce((sum, s) => sum + Math.max(0, Number(s.tokens ?? s.totalTokens ?? 0)), 0);
+  const totalMs = arr.reduce((sum, s) => sum + Math.max(0, Number(s.durationMs ?? 0)), 0);
+  return {
+    count: arr.length,
+    successRate: Math.round((okCount / arr.length) * 1000) / 1000,
+    avgTokens: Math.round(totalTok / arr.length),
+    avgDurationMs: Math.round(totalMs / arr.length),
+  };
+}
+
+export function evaluateSkillAB(baselineSamples, candidateSamples, { maxTokenInflationPct = 20, minSuccessGain = 0.05 } = {}) {
+  const baseline = summarizeABArm(baselineSamples);
+  const candidate = summarizeABArm(candidateSamples);
+  if (baseline.count === 0 || candidate.count === 0) {
+    return { ok: false, verdict: "insufficient_data", reason: "基准组或实验组样本为空", baseline, candidate };
+  }
+  const successDelta = Math.round((candidate.successRate - baseline.successRate) * 1000) / 1000;
+  const tokenDelta = candidate.avgTokens - baseline.avgTokens;
+  const tokenDeltaPct = baseline.avgTokens > 0
+    ? Math.round(((candidate.avgTokens - baseline.avgTokens) / baseline.avgTokens) * 1000) / 10
+    : 0;
+  const durationDeltaMs = candidate.avgDurationMs - baseline.avgDurationMs;
+
+  let verdict = "neutral";
+  let reason = "成功率与成本无显著差异";
+  if (successDelta < 0) {
+    verdict = "retire";
+    reason = `成功率下降 ${(Math.abs(successDelta) * 100).toFixed(1)} 个百分点，建议移除`;
+  } else if (successDelta === 0 && tokenDeltaPct > maxTokenInflationPct) {
+    verdict = "retire";
+    reason = `成功率未提升，但平均 Token 膨胀 ${tokenDeltaPct}%（阈值 ${maxTokenInflationPct}%），建议移除`;
+  } else if (successDelta >= minSuccessGain || (successDelta >= 0 && tokenDeltaPct <= -10)) {
+    verdict = "keep";
+    reason = successDelta >= minSuccessGain
+      ? `成功率提升 ${(successDelta * 100).toFixed(1)} 个百分点`
+      : `持平成功率下平均 Token 节省 ${Math.abs(tokenDeltaPct)}%`;
+  }
+
+  return {
+    ok: true,
+    verdict,
+    reason,
+    baseline,
+    candidate,
+    delta: { successDelta, tokenDelta, tokenDeltaPct, durationDeltaMs },
+  };
+}
+
 export { FakeClock, createStubMcp, Recorder, Replayer, ChaosInjector, createReplayBench };

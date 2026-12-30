@@ -175,6 +175,16 @@ function buildWorkerSystemPrompt({ cwd, mode, profileName, profileLabel, profile
     "3. 严格遵守工作区边界，禁止编造未观察到的文件内容或命令输出。",
     "4. 完成全部操作后，用简洁清晰的中文汇报：做了什么改动、涉及哪些文件、验证结果如何、是否存在未解决的阻塞项。"
   ];
+  if (mode === "edit" || mode === "full") {
+    lines.push(
+      "",
+      "精简工程准则（防过度设计与返工）：",
+      "- 先思考再编码：需求存在关键歧义时明确列出阻塞点并停下，不要擅自脑补。",
+      "- 简单至上 / 防造轮子：优先复用仓库现有模块与语言/平台原生能力，能少装依赖绝不装新包，能 50 行解决不写 200 行。",
+      "- 外科手术式修改：每一行 diff 须能追溯到本次任务，禁顺手重构无关代码。",
+      "- 目标驱动验证：优先跑可证伪检查，如实贴出退出码与失败栈。"
+    );
+  }
   if (Array.isArray(allowedPaths) && allowedPaths.length > 0) {
     lines.push(
       "",

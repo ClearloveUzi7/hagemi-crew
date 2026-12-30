@@ -432,19 +432,33 @@ export class OrbitStore {
     const baseUrl = assertHttpUrl(input.baseUrl, "Base URL");
 
     const data = this.readProvidersRaw();
-    const idx = input.id ? data.providers.findIndex((p) => p.id === input.id) : -1;
+    const requestedId = input.id !== undefined ? String(input.id || "").trim() : "";
+    const previousId = String(input.previousId || input.originalId || "").trim();
+    const idx = previousId
+      ? data.providers.findIndex((p) => p.id === previousId)
+      : (requestedId ? data.providers.findIndex((p) => p.id === requestedId) : -1);
     const existing = idx >= 0 ? data.providers[idx] : null;
+    const oldId = existing ? existing.id : "";
     const usedIds = new Set(data.providers.map((p) => p.id));
 
     let id;
     if (existing) {
-      id = existing.id;
-    } else if (input.id) {
-      const customId = String(input.id).trim();
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(customId)) {
+      if (requestedId && requestedId !== existing.id) {
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(requestedId)) {
+          throw new Error("渠道 ID 仅允许 1~64 位英文字母、数字、连字符(-)或下划线(_)");
+        }
+        if (data.providers.some((p, i) => i !== idx && p.id === requestedId)) {
+          throw new Error(`渠道 ID 已存在：${requestedId}`);
+        }
+        id = requestedId;
+      } else {
+        id = existing.id;
+      }
+    } else if (requestedId) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(requestedId)) {
         throw new Error("渠道 ID 仅允许 1~64 位英文字母、数字、连字符(-)或下划线(_)");
       }
-      id = customId;
+      id = requestedId;
     } else {
       id = slugify(name);
     }
@@ -497,10 +511,13 @@ export class OrbitStore {
     else data.providers.push(record);
     this.saveProvidersRaw(data);
 
-    // Also sync updated apiUrl / apiKey to any already-mounted native models belonging to this provider
-    this._syncProviderToMountedModels(
-      apiKeyExplicitlyUpdated ? { ...record, _apiKeyExplicitlyUpdated: true } : record
-    );
+    // Also sync updated apiUrl / apiKey (and rename provider id if changed) to mounted native models
+    const syncPayload = {
+      ...record,
+      ...(apiKeyExplicitlyUpdated ? { _apiKeyExplicitlyUpdated: true } : {}),
+      ...(oldId && id !== oldId ? { _previousProviderId: oldId } : {}),
+    };
+    this._syncProviderToMountedModels(syncPayload);
     return this.sanitizeProvider(record);
   }
 
@@ -784,13 +801,23 @@ export class OrbitStore {
   _syncProviderToMountedModels(providerRecord) {
     const data = this.readCustomModelsRaw();
     let changed = false;
+    const previousId = providerRecord._previousProviderId || "";
+    const oldPrefix = previousId ? `models/${previousId}/` : "";
     const prefix = `models/${providerRecord.id}/`;
     const apiUrl = normalizeCompletionUrl(providerRecord.baseUrl, providerRecord.protocol);
     const apiFormat = providerRecord.protocol === "anthropic" ? "anthropic" : "openai";
     const providerType = providerRecord.protocol === "anthropic" ? "anthropic" : "openai";
 
     for (const m of data.models) {
-      if (m._orbitProviderId === providerRecord.id || (typeof m.name === "string" && m.name.startsWith(prefix))) {
+      const matchesOld = previousId && (m._orbitProviderId === previousId || (typeof m.name === "string" && m.name.startsWith(oldPrefix)));
+      const matchesNew = m._orbitProviderId === providerRecord.id || (typeof m.name === "string" && m.name.startsWith(prefix));
+      if (matchesOld || matchesNew) {
+        if (matchesOld) {
+          m._orbitProviderId = providerRecord.id;
+          if (typeof m.name === "string" && m.name.startsWith(oldPrefix)) {
+            m.name = `${prefix}${m.name.slice(oldPrefix.length)}`;
+          }
+        }
         m.apiUrl = apiUrl;
         m.apiFormat = apiFormat;
         m.provider = providerType;
