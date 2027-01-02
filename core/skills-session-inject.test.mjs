@@ -310,3 +310,114 @@ test("已安装扫描：解析 SKILL.md frontmatter 的 github/url/id（含 Mark
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("GET /api/skills/descs/stream：缓存命中首帧 SSE batch 秒返 + 附带中文译文 + done 结束", async () => {
+  const tmp = mkTmp("hc-skill-descs-stream-");
+  const prevStudio = process.env.STITUO_DATA_DIR;
+  try {
+    const studioDir = path.join(tmp, "studio");
+    fs.mkdirSync(studioDir, { recursive: true });
+    process.env.STITUO_DATA_DIR = studioDir;
+    const now = Date.now();
+    fs.writeFileSync(path.join(studioDir, "skill-descs.json"), JSON.stringify({
+      "owner/repo/cached-a": { d: "Fast streaming description for cached skill A.", ts: now },
+    }), "utf8");
+    fs.writeFileSync(path.join(studioDir, "skill-zh.json"), JSON.stringify({
+      "owner/repo/cached-a": { en: "Fast streaming description for cached skill A.", zh: "已缓存技能 A 的极速流式简介。", v: 2, ts: now },
+    }), "utf8");
+
+    const handle = createSkillsRoutes({ spaDir: tmp, bus: null, router: null, isWithinDir: () => true });
+    const chunks = [];
+    let statusCode = 0;
+    let headers = {};
+    const res = {
+      writableEnded: false,
+      writeHead(code, hdrs) { statusCode = code; headers = hdrs || {}; },
+      write(chunk) { chunks.push(String(chunk)); },
+      end() { this.writableEnded = true; },
+    };
+    const handled = await handle({
+      req: { method: "GET", on() {} },
+      res,
+      path: "/api/skills/descs/stream",
+      url: "/api/skills/descs/stream?ids=" + encodeURIComponent("owner/repo/cached-a"),
+      send() {},
+      readBody: async () => ({}),
+    });
+    assert.equal(handled, true);
+    assert.equal(statusCode, 200);
+    assert.match(String(headers["Content-Type"] || ""), /text\/event-stream/);
+    assert.equal(res.writableEnded, true);
+    const body = chunks.join("");
+    assert.match(body, /event: batch/);
+    assert.match(body, /Fast streaming description for cached skill A\./);
+    assert.match(body, /已缓存技能 A 的极速流式简介。/);
+    assert.match(body, /event: done/);
+  } finally {
+    if (prevStudio === undefined) delete process.env.STITUO_DATA_DIR;
+    else process.env.STITUO_DATA_DIR = prevStudio;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("技能使用状态与更新时间：usage 落盘、activeSlugs 识别正在用、installed/stars 返回 updatedAt", async () => {
+  const tmp = mkTmp("hc-skill-usage-upd-");
+  const prevStudio = process.env.STITUO_DATA_DIR;
+  try {
+    const studioDir = path.join(tmp, "studio");
+    const projectDir = path.join(tmp, "proj");
+    fs.mkdirSync(studioDir, { recursive: true });
+    process.env.STITUO_DATA_DIR = studioDir;
+
+    // 预置 stars + updatedAt 缓存
+    fs.writeFileSync(path.join(studioDir, "repo-stars.json"), JSON.stringify({
+      "owner/demo-repo": { stars: 420, updatedAt: "2025-02-14", ts: Date.now() },
+    }), "utf8");
+
+    // 建两个本地已装技能：一个带 frontmatter updatedAt，一个兜底文件 mtime
+    const s1 = path.join(projectDir, ".agy", "skills", "used-demo");
+    const s2 = path.join(projectDir, ".agy", "skills", "mtime-demo");
+    fs.mkdirSync(s1, { recursive: true });
+    fs.mkdirSync(s2, { recursive: true });
+    fs.writeFileSync(path.join(s1, "SKILL.md"), "---\nname: used-demo\nupdatedAt: 2026-06-01\n---\n# Used\n", "utf8");
+    fs.writeFileSync(path.join(s2, "SKILL.md"), "---\nname: mtime-demo\n---\n# Mtime\n", "utf8");
+
+    const bus = createBus({ workspaceId: "ws-usage", dataDir: path.join(tmp, "bus") });
+    bus.addRule({ id: "skill-used-demo", scope: ["*"], content: "active skill", storage: "project" });
+
+    const handle = createSkillsRoutes({ spaDir: projectDir, bus, router: null, isWithinDir: () => true });
+
+    // 1) POST /api/skills/usage 记录使用
+    const postU = await callRoute(handle, { method: "POST", url: "/api/skills/usage", body: { slug: "mtime-demo" } });
+    assert.equal(postU.status, 200);
+    assert.equal(postU.body.ok, true);
+    assert.ok(postU.body.entry.lastUsedAt > 0);
+
+    // 2) GET /api/skills/usage 返回 activeSlugs 与 usage
+    const getU = await callRoute(handle, { method: "GET", url: "/api/skills/usage" });
+    assert.equal(getU.status, 200);
+    assert.ok(getU.body.activeSlugs.includes("used-demo"));
+    assert.ok(getU.body.usage["mtime-demo"]?.lastUsedAt > 0);
+
+    // 3) GET /api/skills/installed 返回 inUse / lastUsedAt / updatedAt
+    const inst = await callRoute(handle, { method: "GET", url: `/api/skills/installed?cwd=${encodeURIComponent(projectDir)}` });
+    assert.equal(inst.status, 200);
+    const p1 = inst.body.project.find(x => x.slug === "used-demo");
+    const p2 = inst.body.project.find(x => x.slug === "mtime-demo");
+    assert.equal(p1.inUse, true);
+    assert.equal(p1.updatedAt, "2026-06-01");
+    assert.equal(p2.inUse, false);
+    assert.ok(p2.lastUsedAt > 0);
+    assert.match(p2.updatedAt, /^\d{4}-\d{2}-\d{2}$/);
+
+    // 4) GET /api/skills/stars 返回 stars 与 updatedAt
+    const st = await callRoute(handle, { method: "GET", url: "/api/skills/stars?repos=owner/demo-repo" });
+    assert.equal(st.status, 200);
+    assert.equal(st.body.stars["owner/demo-repo"], 420);
+    assert.equal(st.body.updatedAt["owner/demo-repo"], "2025-02-14");
+  } finally {
+    if (prevStudio === undefined) delete process.env.STITUO_DATA_DIR;
+    else process.env.STITUO_DATA_DIR = prevStudio;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

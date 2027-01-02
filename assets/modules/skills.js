@@ -184,6 +184,80 @@ async function loadSkillDomains() {
   } catch {}
 }
 
+// ── 技能使用状态徽章（「正在用」「今天用过」「昨天用过」「N 天前用过」，超 30 天不写）与更新时间徽章 ──
+const SKILL_USAGE_LOCAL = { activeSlugs: new Set(), lastUsedAt: {} };
+
+function formatSkillUsageBadge(item, isEn) {
+  if (!item || !item.slug) return '';
+  const slug = String(item.slug).trim();
+  const inUse = Boolean(item.inUse || SKILL_USAGE_LOCAL.activeSlugs.has(slug));
+  if (inUse) {
+    return `<span class="tag ok" data-usage-slug="${esc(slug)}" title="${isEn ? 'Currently injected in active session rules' : '当前已注入并激活在会话规则中'}">${isEn ? 'In use' : '正在用'}</span>`;
+  }
+  const ts = Number(SKILL_USAGE_LOCAL.lastUsedAt[slug] || item.lastUsedAt) || 0;
+  if (!ts) return '';
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const d = new Date(ts);
+  const usedDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const dayDiff = Math.round((todayStart - usedDayStart) / 86400000);
+  if (dayDiff > 30) return '';
+  let label = '';
+  if (dayDiff <= 0) label = isEn ? 'Used today' : '今天用过';
+  else if (dayDiff === 1) label = isEn ? 'Used yesterday' : '昨天用过';
+  else label = isEn ? `Used ${dayDiff}d ago` : `${dayDiff} 天前用过`;
+  const exact = d.toISOString().slice(0, 10);
+  return `<span class="tag ice" data-usage-slug="${esc(slug)}" title="${isEn ? `Last used: ${exact}` : `最近使用：${exact}`}">${label}</span>`;
+}
+
+function formatSkillUpdatedBadge(updatedAt, isEn, idxAttr = '') {
+  const s = String(updatedAt || '').trim().slice(0, 10);
+  const attr = idxAttr ? ` data-updated-idx="${idxAttr}"` : '';
+  if (!s) {
+    return idxAttr ? `<span class="tag"${attr} style="display:none;white-space:nowrap"></span>` : '';
+  }
+  const d = new Date(s + 'T00:00:00Z');
+  if (!Number.isFinite(d.getTime())) {
+    return idxAttr ? `<span class="tag"${attr} style="display:none;white-space:nowrap"></span>` : '';
+  }
+  const ageDays = Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000));
+  let label = '';
+  if (ageDays <= 0) label = isEn ? 'Updated today' : '今天更新';
+  else if (ageDays < 30) label = isEn ? `Updated ${ageDays}d ago` : `${ageDays}天前更新`;
+  else if (ageDays < 365) label = isEn ? `Updated ${Math.floor(ageDays / 30)}mo ago` : `${Math.floor(ageDays / 30)}个月前更新`;
+  else label = isEn ? `Updated ${Math.floor(ageDays / 365)}y ago` : `${Math.floor(ageDays / 365)}年前更新`;
+  const isStale = ageDays >= 180;
+  const isVeryStale = ageDays >= 365;
+  if (isVeryStale) label += isEn ? ' · Stale' : ' · 较久未更新';
+  const cls = isStale ? 'tag warn' : 'tag';
+  const tip = isStale
+    ? (isEn ? `Last updated: ${s} (over 6 months ago — verify compatibility)` : `最后更新：${s}（已超过 6 个月未更新，使用前请确认是否仍适用）`)
+    : (isEn ? `Last updated: ${s}` : `最后更新：${s}`);
+  return `<span class="${cls}"${attr} title="${esc(tip)}" style="display:inline-flex;align-items:center;white-space:nowrap">🕒 ${esc(label)}</span>`;
+}
+
+function markSkillUsedLocal(slug, { active = false, syncServer = true } = {}) {
+  const key = String(slug || '').trim();
+  if (!key) return;
+  const now = Date.now();
+  SKILL_USAGE_LOCAL.lastUsedAt[key] = now;
+  if (active) SKILL_USAGE_LOCAL.activeSlugs.add(key);
+  for (const s of LAST_SKILLS_LIST) {
+    if (s && s.slug === key) {
+      s.lastUsedAt = now;
+      if (active) s.inUse = true;
+    }
+  }
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  const html = formatSkillUsageBadge({ slug: key, inUse: active || SKILL_USAGE_LOCAL.activeSlugs.has(key), lastUsedAt: now }, isEn);
+  document.querySelectorAll(`[data-usage-slot="${CSS.escape(key)}"]`).forEach(slot => {
+    slot.innerHTML = html;
+  });
+  if (syncServer && typeof API !== 'undefined' && typeof API.skillsMarkUsed === 'function') {
+    API.skillsMarkUsed(key).catch(() => {});
+  }
+}
+
 // 卡片简介 HTML：中文优先（内置译文），英文小字备查
 function skillDescHtml(s) {
   const isEn = (typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en');
@@ -198,7 +272,12 @@ function skillDescHtml(s) {
   }
   // 中文模式：以完整中文为主；无译文时先显示英文并提示译文生成中（不重复英文大段）
   const main = zh || en;
-  if (!main) return '<span class="dim">简介获取中…</span>';
+  if (!main) {
+    if (s._descLoaded) {
+      return '<span class="dim" style="opacity:.8">暂无公开简介，点击卡片可查看 SKILL.md</span>';
+    }
+    return '<span class="dim">简介获取中…</span>';
+  }
   if (zh) {
     return `<div title="${esc(en ? (zh + '\n\n[English]\n' + en) : zh)}" style="color:var(--txt);line-height:1.55;word-break:break-word">${esc(zh)}</div>`;
   }
@@ -304,6 +383,7 @@ async function injectSkillToSession(opts = {}) {
       }
     }
     if (typeof loadRules === 'function') loadRules();
+    markSkillUsedLocal(slug, { active: true, syncServer: false });
     return { ok: true, copied, inserted, len, ruleId, degraded, res };
   } catch (e) {
     const copied = await clipPromise;
@@ -347,11 +427,19 @@ async function scanInstalledSkills() {
         box.innerHTML = `<div class="muted" style="font-size:12px;padding:10px">该目录下暂未扫描到已安装的 Skill</div>`;
         return;
       }
-      box.innerHTML = list.map(it => `
+      const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+      box.innerHTML = list.map(it => {
+        const usageTag = formatSkillUsageBadge(it, isEn);
+        const updTag = formatSkillUpdatedBadge(it.updatedAt, isEn);
+        return `
         <div style="padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--glass-card);display:flex;flex-direction:column;gap:5px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
             <b style="font-size:13px">${esc(it.name || it.slug)}</b>
-            <span class="tag ${scope === 'global' ? 'ice' : 'ok'}" style="font-size:10.5px">${scope === 'global' ? '全局' : '项目'}</span>
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+              <span data-usage-slot="${esc(it.slug)}" style="display:contents">${usageTag}</span>
+              ${updTag}
+              <span class="tag ${scope === 'global' ? 'ice' : 'ok'}" style="font-size:10.5px">${scope === 'global' ? '全局' : '项目'}</span>
+            </div>
           </div>
           <div class="dim" style="font-family:var(--mono);font-size:10.5px;word-break:break-all">${esc(it.path)}</div>
           <div class="muted" style="font-size:12px;line-height:1.45">${esc(it.description || '本地已安装 Skill')}</div>
@@ -360,7 +448,8 @@ async function scanInstalledSkills() {
             <button class="btn ghost" style="padding:2px 8px;font-size:11px" data-inst-session="${esc(it.slug)}">注入会话</button>
             <button class="btn ghost" style="padding:2px 8px;font-size:11px;color:var(--err,#f87171)" data-inst-uninst="${esc(scope)}:${esc(it.slug)}">卸载</button>
           </div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
       box.querySelectorAll('[data-inst-view]').forEach(btn => btn.addEventListener('click', () => {
         const [sc, sl] = btn.dataset.instView.split(':');
         const hit = (sc === 'global' ? gl : pj).find(x => x.slug === sl);
@@ -849,85 +938,179 @@ function renderCustomAndFavSkills() {
   }));
 }
 
-// 批量补齐每张卡的真实简介（英文来自 skills.sh 详情页，中文来自预翻译缓存）；不阻塞首屏渲染
-let _hydratingSkillDescs = false;
+// 批量补齐每张卡的真实简介（英文来自 skills.sh 详情页，中文来自预翻译缓存）；支持代次取消与 SSE 逐张流式渲染
+let _hydrateDescGen = 0;
+let _hydrateDescAbort = null;
 let _zhRepollTimer = 0;
 async function hydrateSkillDescs() {
-  if (_hydratingSkillDescs) return;
+  const myGen = ++_hydrateDescGen;
+  if (_hydrateDescAbort) {
+    try { _hydrateDescAbort.abort(); } catch {}
+    _hydrateDescAbort = null;
+  }
+  if (_zhRepollTimer) {
+    clearTimeout(_zhRepollTimer);
+    _zhRepollTimer = 0;
+  }
   seedSkillZh(LAST_SKILLS_LIST);
-  const targets = [];
+  const needEnTargets = [];
+  const needZhTargets = [];
   LAST_SKILLS_LIST.forEach((s, i) => {
-    const needEn = !s.description && s.id;
-    const needZh = (s.description || s.descriptionZh) && !SKILL_CN_TRANS[s.slug] && s.id;
-    if (needEn || needZh) targets.push({ id: s.id, idx: i, slug: s.slug });
-  });
-  if (!targets.length) return;
-  _hydratingSkillDescs = true;
-  const BATCH = 12;
-  let stillNeedZh = 0;
-  try {
-    for (let k = 0; k < targets.length; k += BATCH) {
-      const chunk = targets.slice(k, k + BATCH);
-      try {
-        const r = await API.skillDescs(chunk.map(t => t.id));
-        const descs = r.descs || {};
-        const zh = r.zh || {};
-        for (const t of chunk) {
-          const item = LAST_SKILLS_LIST[t.idx] || LAST_SKILLS_LIST.find(x => x.slug === t.slug);
-          const en = descs[t.id] || '';
-          if (en && item) item.description = en;
-          const zhv = zh[t.id] || '';
-          if (zhv) SKILL_CN_TRANS[t.slug] = zhv;
-          else if (en) stillNeedZh++;
-          const el = document.querySelector(`[data-desc-idx="${t.idx}"]`);
-          if (item && !item.description && !SKILL_CN_TRANS[t.slug]) {
-            el?.closest('.skill-card')?.remove();
-          } else if (el && item) {
-            el.innerHTML = skillDescHtml(item);
-          }
-        }
-      } catch { /* 单批失败不影响其它批 */ }
+    if (!s || !s.id) return;
+    if (!s.description && !s._descLoaded) {
+      needEnTargets.push({ id: s.id, idx: i, slug: s.slug });
+    } else if ((s.description || s.descriptionZh) && !SKILL_CN_TRANS[s.slug]) {
+      needZhTargets.push({ id: s.id, idx: i, slug: s.slug });
     }
-    LAST_SKILLS_LIST = LAST_SKILLS_LIST.filter(s => s.description || SKILL_CN_TRANS[s.slug]);
-    const cntTag = $('#skills-count-tag');
-    if (cntTag && LAST_SKILLS_LIST.length) cntTag.textContent = `共 ${LAST_SKILLS_LIST.length} 个结果`;
-  } finally { _hydratingSkillDescs = false; }
+  });
+  // 缺英文简介的空卡最高优（首屏立刻出字），已有英文仅缺译文的放第二梯队
+  const targets = [...needEnTargets, ...needZhTargets];
+  if (!targets.length) return;
+  const ctrl = new AbortController();
+  _hydrateDescAbort = ctrl;
+  let stillNeedZh = 0;
+
+  const targetById = new Map();
+  for (const t of targets) {
+    if (!targetById.has(t.id)) targetById.set(t.id, []);
+    targetById.get(t.id).push(t);
+  }
+
+  const applyOne = (id, desc, zhv) => {
+    if (myGen !== _hydrateDescGen) return;
+    const list = targetById.get(id) || [];
+    for (const t of list) {
+      const item = LAST_SKILLS_LIST[t.idx] || LAST_SKILLS_LIST.find(x => x.slug === t.slug);
+      if (!item) continue;
+      if (desc) item.description = desc;
+      item._descLoaded = true;
+      if (zhv) SKILL_CN_TRANS[t.slug] = zhv;
+      else if (item.description && !SKILL_CN_TRANS[t.slug]) stillNeedZh++;
+      const el = document.querySelector(`[data-desc-idx="${t.idx}"]`);
+      if (el) el.innerHTML = skillDescHtml(item);
+    }
+  };
+
+  const streamChunk = async (chunk) => {
+    const idsParam = encodeURIComponent(chunk.map(t => t.id).join(','));
+    const resp = await fetch(`/api/skills/descs/stream?ids=${idsParam}`, {
+      signal: ctrl.signal,
+      headers: { Accept: 'text/event-stream' },
+    });
+    if (!resp.ok || !resp.body || typeof resp.body.getReader !== 'function') {
+      throw new Error(`stream unavailable (${resp.status})`);
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    const handleFrame = (rawFrame) => {
+      if (myGen !== _hydrateDescGen) return;
+      let ev = 'message';
+      let dataStr = '';
+      for (const line of rawFrame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) ev = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+      }
+      if (!dataStr) return;
+      try {
+        const payload = JSON.parse(dataStr);
+        if (ev === 'batch' && Array.isArray(payload.items)) {
+          for (const it of payload.items) applyOne(it.id, it.desc || '', it.zh || '');
+        } else if (ev === 'item' && payload.id) {
+          applyOne(payload.id, payload.desc || '', payload.zh || '');
+        }
+      } catch { /* 忽略半截帧 */ }
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (myGen !== _hydrateDescGen) {
+        reader.cancel().catch(() => {});
+        return;
+      }
+      buf += decoder.decode(value, { stream: true });
+      const parts = buf.split(/\r?\n\r?\n/);
+      buf = parts.pop() || '';
+      for (const frame of parts) handleFrame(frame);
+    }
+    if (buf.trim()) handleFrame(buf);
+  };
+
+  const fallbackChunk = async (chunk) => {
+    const r = await API.skillDescs(chunk.map(t => t.id));
+    if (myGen !== _hydrateDescGen) return;
+    const descs = r.descs || {};
+    const zh = r.zh || {};
+    for (const t of chunk) applyOne(t.id, descs[t.id] || '', zh[t.id] || '');
+  };
+
+  try {
+    // 每次最多 40 张走 SSE 流式逐张渲染（先扫空卡，再补译文）
+    const STREAM_BATCH = 40;
+    for (let k = 0; k < targets.length; k += STREAM_BATCH) {
+      if (myGen !== _hydrateDescGen || ctrl.signal.aborted) break;
+      const chunk = targets.slice(k, k + STREAM_BATCH);
+      try {
+        await streamChunk(chunk);
+      } catch (e) {
+        if (myGen !== _hydrateDescGen || ctrl.signal.aborted || e?.name === 'AbortError') break;
+        // 降级为小批并行，避免 12 张绑定互相卡死
+        for (let j = 0; j < chunk.length; j += 6) {
+          if (myGen !== _hydrateDescGen || ctrl.signal.aborted) break;
+          try { await fallbackChunk(chunk.slice(j, j + 6)); } catch { /* 单批失败继续 */ }
+        }
+      }
+    }
+  } finally {
+    if (_hydrateDescAbort === ctrl) _hydrateDescAbort = null;
+  }
   // 首次打开时译文可能还在后台烘焙：约 3 秒后再拉一次缓存（幂等、只对缺失项）
-  if (stillNeedZh && !_zhRepollTimer) {
+  if (myGen === _hydrateDescGen && stillNeedZh && !_zhRepollTimer) {
     _zhRepollTimer = setTimeout(() => {
       _zhRepollTimer = 0;
+      if (myGen !== _hydrateDescGen) return;
       const miss = LAST_SKILLS_LIST.filter(s => s.description && !SKILL_CN_TRANS[s.slug]).slice(0, 40);
       if (miss.length) hydrateSkillDescs();
     }, 3000);
   }
 }
 
-let _hydratingSkillStars = false;
+let _hydrateStarsGen = 0;
 async function hydrateSkillStars() {
-  if (_hydratingSkillStars) return;
-  const repos = [...new Set(LAST_SKILLS_LIST.filter(s => typeof s.stars !== 'number' && /^[\w.-]+\/[\w.-]+$/.test(s.source || '')).map(s => s.source))];
+  const myGen = ++_hydrateStarsGen;
+  const repos = [...new Set(LAST_SKILLS_LIST.filter(s => (typeof s.stars !== 'number' || !s.updatedAt) && /^[\w.-]+\/[\w.-]+$/.test(s.source || '')).map(s => s.source))];
   if (!repos.length) return;
-  _hydratingSkillStars = true;
-  try {
-    for (let k = 0; k < repos.length; k += 30) {
-      const chunk = repos.slice(k, k + 30);
-      try {
-        const r = await API.skillsStars(chunk);
-        const stMap = r.stars || {};
-        LAST_SKILLS_LIST.forEach((s, idx) => {
-          if (typeof stMap[s.source] === 'number') {
-            s.stars = stMap[s.source];
-            const el = document.querySelector(`[data-star-idx="${idx}"]`);
-            if (el) {
-              el.style.display = 'inline-flex';
-              el.textContent = `★ ${formatCompactNum(s.stars)}`;
-              el.title = `GitHub Star: ${Number(s.stars).toLocaleString()}`;
-            }
+  const isEn = typeof CUR_LANG !== 'undefined' && CUR_LANG === 'en';
+  for (let k = 0; k < repos.length; k += 30) {
+    if (myGen !== _hydrateStarsGen) return;
+    const chunk = repos.slice(k, k + 30);
+    try {
+      const r = await API.skillsStars(chunk);
+      if (myGen !== _hydrateStarsGen) return;
+      const stMap = r.stars || {};
+      const updMap = r.updatedAt || {};
+      LAST_SKILLS_LIST.forEach((s, idx) => {
+        if (typeof stMap[s.source] === 'number') {
+          s.stars = stMap[s.source];
+          const el = document.querySelector(`[data-star-idx="${idx}"]`);
+          if (el) {
+            el.style.display = 'inline-flex';
+            el.textContent = `★ ${formatCompactNum(s.stars)}`;
+            el.title = `GitHub Star: ${Number(s.stars).toLocaleString()}`;
           }
-        });
-      } catch {}
-    }
-  } finally { _hydratingSkillStars = false; }
+        }
+        if (updMap[s.source]) {
+          s.updatedAt = updMap[s.source];
+          const uel = document.querySelector(`[data-updated-idx="${idx}"]`);
+          if (uel) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = formatSkillUpdatedBadge(s.updatedAt, isEn, String(idx));
+            if (tmp.firstElementChild) uel.replaceWith(tmp.firstElementChild);
+          }
+        }
+      });
+    } catch {}
+  }
 }
 
 function renderSkillCards() {
@@ -1018,8 +1201,10 @@ function renderSkillCards() {
         </div>
         <div class="skill-card-repo" title="${esc(srcLine)}">${esc(srcLine)}</div>
         <div class="skill-card-stats">
+          <span data-usage-slot="${esc(s.slug)}" style="display:contents">${formatSkillUsageBadge(s, isEn)}</span>
           <span class="tag warn" data-star-idx="${_i}" title="GitHub Star 数" style="display:${typeof s.stars === 'number' ? 'inline-flex' : 'none'};align-items:center;gap:3px;white-space:nowrap">★ ${typeof s.stars === 'number' ? formatCompactNum(s.stars) : ''}</span>
           ${s.installs != null ? `<span class="tag ice" title="全网累计安装次数：${Number(s.installs).toLocaleString()} 次" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>${formatCompactNum(s.installs)}</span>` : '<span class="tag">SKILL</span>'}
+          ${formatSkillUpdatedBadge(s.updatedAt, isEn, String(_i))}
           ${s.estDescTokens ? `<span class="tag" title="${isEn ? 'Estimated startup context cost (frontmatter)' : '预计常驻上下文开销（frontmatter）'}">~${Number(s.estDescTokens)} tok</span>` : ''}
           ${repoUrl ? `<button class="btn ghost skill-copy-url" data-copy-repo="${esc(repoUrl)}" onclick="event.stopPropagation()" title="一键复制项目地址：${esc(repoUrl)}">📋 复制地址</button>` : ''}
         </div>
@@ -1112,6 +1297,7 @@ function renderSkillCards() {
   // 一键将 Skill 带入执行控制台（同时自动注入会话规则并预填执行控制台任务）
   $$('[data-skill-cockpit]').forEach(btn => btn.addEventListener('click', () => {
     const slug = btn.dataset.skillCockpit;
+    markSkillUsedLocal(slug);
     const source = btn.dataset.ssrc;
     const desc = btn.dataset.sdesc || '';
     const item = LAST_SKILLS_LIST.find(x => x.slug === slug);
@@ -1143,6 +1329,7 @@ function renderSkillCards() {
   // 六维互相赋能：Skill 市场 -> 提示词优化二次编译
   $$('[data-skill-prompt]').forEach(btn => btn.addEventListener('click', () => {
     const slug = btn.dataset.skillPrompt;
+    markSkillUsedLocal(slug);
     const source = btn.dataset.ssrc;
     const desc = btn.dataset.sdesc || '';
     $('#po-raw-input').value = `基于 Agent Skill [@${slug}] (${source}) 的能力规范，结合当前工作区需求编译定制化 Gemini/Antigravity 执行指令：\n技能简介：${desc}\n`;

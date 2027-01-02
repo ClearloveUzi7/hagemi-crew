@@ -4,6 +4,34 @@
 
 ---
 
+## v3.1.0 — 聊天室指令与打擂台升级、Skills 市场流式极速简介、使用状态与更新时间徽章 (2027-01-02)
+
+### 💬 聊天室协同升级（从纯讨论室 → 指挥部）
+- **斜杠指令与快捷动作条**（`core/chatroom-commands.mjs`、`core/routes/chatroom.mjs`、`assets/chatroom.js`）：支持 `/grill`（3–5 题默认推荐项对齐）、`/spec`（导出 `ToSpec` 规格书）、`/ticket`（垂直切片并行单）、`/verify`（红队 `goldfish` 盲审）、`/arena`（打擂台）、`/dispatch`（直接派单执行），输入区一键呼出。
+- **聊到干一键 Worktree 派单**（`POST /api/chatrooms/:roomId/dispatch`）：助手消息栏新增 `🚀 派单` 按钮，直接调起 `worker_execute(useWorktree: true)` 真实改代码，并自动将含分支、退出码与摘要的 `🚀 执行回执` 卡片回贴到聊天室（只产 Diff 与验证报告，合入由人确认）。
+- **打擂台模式 (`arena`) 与管家按需路由 (`boss_dispatch`)**（`core/chatroom-store.mjs`、`core/chatroom-engine.mjs`）：
+  - 新增 `MODE_PRESETS.arena`（首轮盲写 + `pickArenaJudge()` 优先选跨厂商裁判）及 2 个一键开房模板 `tpl-arena`（打擂台竞技场）、`tpl-boss-hub`（管家指挥群），模板总数扩至 8 个；
+  - `selectSpeakers()` 新增 `boss_dispatch` 策略，按复杂度仅点名 1–2 位最相关成员发言，避免全员刷屏与空耗 Token。
+- **输入区待发消息队列**：回合进行中发送的新消息自动进入 `#cr-queue-bar` 待发队列；上轮成功自动续发，失败或中止时自动暂停队列防止盲发。
+
+### ⚡ Skills 市场极速简介、使用状态与新鲜度提醒
+- **流式早停 + SSE 逐张推送，彻底修复「简介获取中...」卡死**（`core/routes/skills.mjs`、`assets/modules/skills.js`）：
+  - 移除前端 `_hydratingSkillDescs` 死锁，改为单调代次 + `AbortController`，重新搜索立即中止旧拉取；
+  - 新增 `GET /api/skills/descs/stream`（SSE）：磁盘缓存命中首帧 `batch` 秒返，未命中项 12 并发回源、每完成 1 张立刻推给前端渲染；
+  - 后端改用 `body.getReader()` 读到 `</head>` 且提取完整 `<meta name="description">` 后即刻 `cancel()`，省掉约 90% HTML/RSC 传输；单页超时收紧至 3.8s、加同 `id` 单飞去重；空结果缓存 TTL 从 24 小时缩至 5 分钟；
+  - 缺英文空卡排第一梯队优先出字，无公开简介时友好提示「暂无公开简介，点击卡片可查看 SKILL.md」。
+- **技能最近使用状态徽章**（`GET/POST /api/skills/usage`、`skill-usage.json`）：
+  - 在市场卡片与本地已安装列表中展示：`正在用`（已激活在当前会话规则中）、`今天用过`、`昨天用过`、`N 天前用过`，超过 30 天未用不显示；注入/送入控制台/送入提示词优化后原地秒更。
+- **技能更新时间与过时提醒**：
+  - 复用 GitHub Star 查询顺手采集 `pushedAt / updatedAt`（零额外请求，缓存 7 天），本地已装技能优先读 frontmatter `updatedAt / updated` 兜底文件 `mtime`；
+  - 卡片展示 `🕒 今天更新` / `N天前更新` / `N个月前更新` / `N年前更新`，超过 180 天切琥珀色提醒，超过 1 年标出 `· 较久未更新`。
+
+### 🔧 质量与验证
+- 修复官网 `index.html` `data-fact="version"` 与主版本号同步（`site-sync` 门禁全绿）。
+- 新增 `core/chatroom-commands.test.mjs`、`core/skills-session-inject.test.mjs`（SSE 流式简介、使用状态与更新时间用例）及 `scripts/e2e-console-smoke.mjs` 对应路由 mock，全部单测与 `e2e-console-smoke --strict` 11/11 通过。
+
+---
+
 ## v2.4.10 — PreInvocation 按会话节流瘦身与 X-Ray 断崖计数修复 (2026-12-23)
 
 - **Hook 节流降本**（`vendor/external-orchestrator/hooks/pre-invocation.mjs`）：将全局单键 `lastKey` 升级为按 `conversationId` 隔离的 `byCid` 原子持久化状态（7 天 TTL / 200 条 LRU）。首轮、档位/路线/渠道签名变更、距上次完整注入 ≥ 28 步时发完整版；距上次提醒 ≥ 7 步时发 ≤50 字短锚点；中间步与同一步重复调用静默跳过；`异构复核判词协议` 同轮仅发一次。`readUncollectedRuns()` 待收割后台结果与工作台注入规则永不节流。

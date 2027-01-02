@@ -8,6 +8,8 @@ import path from 'node:path';
 import { callSingleProvider } from '../../vendor/external-orchestrator/lib/llm-client.mjs';
 import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, personaToCard } from '../character-card.mjs';
 import { collectGitDiffEvidence } from '../chatroom-evidence.mjs';
+import { parseSlashCommand, buildSlashPrompt, pickArenaJudge, SLASH_COMMANDS } from '../chatroom-commands.mjs';
+import { executeWorkerTask } from '../../vendor/external-orchestrator/lib/executor.mjs';
 
 // ---------- Markdown 导出目录选择辅助 ----------
 function expandHomePath(raw) {
@@ -604,6 +606,119 @@ export async function handleChatroomRoutes(ctx) {
               goldfish,
             });
             send(200, { ok: true, goldfish, result }); return true;
+          }
+          if (action === 'dispatch' && req.method === 'POST') {
+            const body = await readBody(req);
+            const cur = crStore.getRoom(roomId);
+            if (!cur) { send(404, { ok: false, error: 'room not found' }); return true; }
+            if (cur.rules?.intimate) { send(403, { ok: false, error: 'intimate room blocks workspace dispatch' }); return true; }
+            const taskText = String(body?.task || '').trim();
+            if (!taskText) { send(400, { ok: false, error: 'task required' }); return true; }
+            const cwd = String(body?.cwd || cur.workspacePath || '').trim();
+            if (!cwd || !fs.existsSync(cwd)) {
+              send(400, { ok: false, error: '房间未绑定有效工作区目录，请先在设置中指定工作区路径' });
+              return true;
+            }
+            const mode = ['readonly', 'edit', 'full'].includes(body?.mode) ? body.mode : 'edit';
+            const useWorktree = body?.useWorktree !== false && mode !== 'readonly';
+            const profile = String(body?.profile || 'coder').trim() || 'coder';
+            const resExec = await executeWorkerTask(orchStore, {
+              cwd,
+              task: taskText,
+              mode,
+              profile,
+              useWorktree,
+              maxTurns: Math.min(20, Math.max(2, Number(body?.maxTurns) || 10)),
+            });
+            const modified = [...(resExec?.modifiedFiles || []), ...(resExec?.createdFiles || [])];
+            const receiptLines = [
+              `【🚀 聊天室直派 Worktree 执行回执】`,
+              `- 状态：${resExec?.ok ? '✅ 完成' : '❌ 失败/中止'}（mode=${mode}, worktree=${useWorktree}）`,
+              `- 变动文件（${modified.length}）：${modified.length ? modified.slice(0, 10).join(', ') : '无'}`,
+              `- 摘要：${String(resExec?.summary || resExec?.error || '无输出').slice(0, 1200)}`,
+              `（可点击顶栏「🐟 盲审验收」直接召集红队核查本次改动）`,
+            ];
+            const receiptMsg = crStore.appendMessage(roomId, {
+              role: 'assistant',
+              senderType: 'system',
+              senderName: '🚀 执行回执',
+              avatar: '🚀',
+              content: receiptLines.join('\n'),
+              createdAt: Date.now(),
+            });
+            send(200, { ok: Boolean(resExec?.ok), result: resExec, message: receiptMsg });
+            return true;
+          }
+          if (action === 'slash' && req.method === 'POST') {
+            const body = await readBody(req);
+            const cur = crStore.getRoom(roomId);
+            if (!cur) { send(404, { ok: false, error: 'room not found' }); return true; }
+            const parsed = parseSlashCommand(body?.content || '');
+            if (!parsed) {
+              send(400, { ok: false, error: 'unsupported slash command', supported: SLASH_COMMANDS });
+              return true;
+            }
+            const msgs = crStore.listMessages(roomId) || [];
+            const built = buildSlashPrompt(parsed, { roomTitle: cur.title, recentMessages: msgs });
+            if (built?.mode === 'local_spec') {
+              const specMsg = crStore.appendMessage(roomId, {
+                role: 'assistant',
+                senderType: 'system',
+                senderName: '📋 ToSpec 规格书',
+                avatar: '📋',
+                content: built.markdown,
+                createdAt: Date.now(),
+              });
+              send(200, { ok: true, command: 'spec', markdown: built.markdown, message: specMsg });
+              return true;
+            }
+            if (built?.mode === 'verify') {
+              if (cur.rules?.intimate) { send(403, { ok: false, error: 'intimate room blocks git diff verify' }); return true; }
+              const diffEv = collectGitDiffEvidence(cur.workspacePath, {
+                mode: 'unstaged',
+                isBlockedFile: engineMod.isBlockedContextFile,
+                sanitize: engineMod.sanitizeContextText,
+              });
+              const prompt = [
+                '【🐟 /verify 金鱼零前文盲审 · 红队验收】',
+                built.testSummary ? `\n【测试摘要】\n${built.testSummary}` : '',
+                diffEv.ok ? `\n${diffEv.block}` : '\n（当前工作区未检测到新的 Git Diff）',
+              ].filter(Boolean).join('\n');
+              const redTeam = (cur.members || [])
+                .filter((m) => !m.muted && /devil|skeptic|ops|architect/i.test(String(m.personaId || m.id || '')))
+                .map((m) => m.id);
+              const result = await crEngine.runUserTurn(roomId, {
+                content: prompt,
+                mentions: redTeam.length ? redTeam : ['__all__'],
+                goldfish: true,
+              });
+              send(200, { ok: true, command: 'verify', goldfish: true, result });
+              return true;
+            }
+            if (built?.mode === 'arena') {
+              const arenaPlan = pickArenaJudge(cur.members || []);
+              const candIds = arenaPlan.candidates.map((m) => m.memberId || m.id).filter(Boolean);
+              const result = await crEngine.runUserTurn(roomId, {
+                content: built.prompt,
+                mentions: candIds.length ? candIds : ['__all__'],
+              });
+              send(200, {
+                ok: true,
+                command: 'arena',
+                judge: arenaPlan.judge ? { id: arenaPlan.judge.memberId || arenaPlan.judge.id, name: arenaPlan.judge.displayName || arenaPlan.judge.id } : null,
+                crossVendor: arenaPlan.crossVendor,
+                sameVendorFallback: arenaPlan.sameVendorFallback,
+                result,
+              });
+              return true;
+            }
+            if (built?.mode === 'dispatch') {
+              send(200, { ok: true, command: 'dispatch', delegateTo: 'dispatch', task: built.task });
+              return true;
+            }
+            const result = await crEngine.runUserTurn(roomId, { content: built.prompt });
+            send(200, { ok: true, command: parsed.command, result });
+            return true;
           }
           if (action === 'auto-assign' && req.method === 'POST') {
             const cur = crStore.getRoom(roomId);

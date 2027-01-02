@@ -88,6 +88,7 @@ const steps = [
       "core/wave1-hardening.test.mjs",
       "core/wave2-workflow.test.mjs",
       "core/wave3-ecosystem.test.mjs",
+      "core/chatroom-commands.test.mjs",
       "vendor/auto-continue/test/fake-green.test.mjs",
       "vendor/auto-continue/test/cache-guard.test.mjs",
       "vendor/auto-continue/test/idle-wakeup-guard.test.mjs",

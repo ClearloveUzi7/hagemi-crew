@@ -15,6 +15,7 @@ import { recordExternalUsage } from "./usage-recorder.mjs";
 import { matchLorebookEntries } from "./chatroom-lorebook.mjs";
 import { collectGitDiffEvidence, collectStackTraceEvidence } from "./chatroom-evidence.mjs";
 import { getActiveAgendaPhase, nextAgendaStep, DECISION_CARD_PROMPT, parseDecisionCard } from "./chatroom-agenda.mjs";
+import { selectBossDispatchSpeakers } from "./chatroom-commands.mjs";
 
 const MODEL_COOLDOWN_FAILS = 2;
 const MODEL_COOLDOWN_MS = 3 * 60 * 1000;
@@ -367,6 +368,21 @@ export function selectSpeakers(room, messages, { mentions, isBlindRound1, person
 
   const policy = String(rules.speakerPolicy || room?.speakerPolicy || "round_robin");
 
+  // 2.5) boss_dispatch：群管家按需精准点名（1–2 位），避免全员齐刷刷废话烧 Token
+  if (policy === "boss_dispatch") {
+    const keywords = extractKeywords(messages);
+    return selectBossDispatchSpeakers(room, messages, {
+      scoreMember: (m) => {
+        const blob = memberSearchBlob(m, personaStore);
+        let score = 0;
+        for (const kw of keywords) {
+          if (blob.includes(kw)) score += 1 + Math.min(2, kw.length / 4);
+        }
+        return score;
+      },
+    });
+  }
+
   // 3) local_relevance：本地关键词打分；支持 rules.speakersPerRound（0 = 全员活跃，否则取前 N 位；缺省兼容旧行为 2 位）
   if (policy === "local_relevance") {
     const includeChair = room?.mode === "casual" || room?.mode === "brainstorm";
@@ -498,7 +514,8 @@ const MODE_PRESETS = {
   casual: { rules: { blindRound1: false, antiSycophancy: false, allowPass: true, speakerPolicy: "round_robin", maxRounds: 8, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "direct" },
   debate: { rules: { blindRound1: true, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 6, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "offload" },
   warroom: { rules: { blindRound1: true, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 10, memberTimeoutMs: 90000 }, billingMode: "offload" },
-  brainstorm: { rules: { blindRound1: false, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 12, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "direct" }
+  brainstorm: { rules: { blindRound1: false, antiSycophancy: true, allowPass: true, speakerPolicy: "local_relevance", maxRounds: 12, memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS }, billingMode: "direct" },
+  arena: { rules: { blindRound1: true, antiSycophancy: true, allowPass: false, speakerPolicy: "boss_dispatch", maxRounds: 4, memberTimeoutMs: 90000 }, billingMode: "offload" }
 };
 
 class FallbackStore {

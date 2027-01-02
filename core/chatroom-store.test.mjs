@@ -93,8 +93,8 @@ test("BUILTIN_PERSONAS：13 张双语人格卡（7 研讨 + 6 闲聊含 Gemini �
   }
 });
 
-test("ROOM_TEMPLATES：6 个一键开房模板（含深夜谈天说地）", () => {
-  assert.equal(ROOM_TEMPLATES.length, 6);
+test("ROOM_TEMPLATES：8 个一键开房模板（含打擂台竞技场与管家指挥群）", () => {
+  assert.equal(ROOM_TEMPLATES.length, 8);
   const ids = new Set();
   for (const t of ROOM_TEMPLATES) {
     assert.ok(t.id, "模板缺少 id");

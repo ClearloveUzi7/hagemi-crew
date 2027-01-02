@@ -521,11 +521,21 @@ async function run() {
       if (p === "/api/skills/installed") {
         return json(route, 200, { ok: true, global: [], project: [] });
       }
+      if (p === "/api/skills/descs/stream" && method === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream; charset=utf-8",
+          body: 'event: done\ndata: {"ok":true,"count":0}\n\n',
+        });
+      }
       if (p === "/api/skills/descs" && method === "GET") {
         return json(route, 200, { ok: true, descs: {}, zh: {} });
       }
+      if (p === "/api/skills/usage") {
+        return json(route, 200, { ok: true, activeSlugs: [], usage: {} });
+      }
       if (p === "/api/skills/stars" && method === "GET") {
-        return json(route, 200, { ok: true, stars: {} });
+        return json(route, 200, { ok: true, stars: {}, updatedAt: {} });
       }
       // --- P2-3 项目插件池 mock（预览/导入/挂载/卸载/移除本地状态机）---
       if (p === "/api/skills/pool" && method === "GET") {

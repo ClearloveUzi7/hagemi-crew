@@ -97,6 +97,45 @@
     return r.ok;
   }
 
+  /** 7. Direct Worktree dispatch from chatroom message/decision card */
+  async function dispatchRoomTask(roomId, task, opts = {}) {
+    const en = isEn();
+    const clean = String(task || '').trim();
+    if (!clean) {
+      notify(en ? 'Dispatch task cannot be empty' : '派单任务内容不能为空', 'err');
+      return { ok: false };
+    }
+    notify(en ? 'Dispatching task to Worktree worker…' : '正在将任务直派至 Worktree 外派执行…');
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/dispatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        task: clean,
+        mode: opts.mode || 'edit',
+        useWorktree: opts.useWorktree !== false,
+        profile: opts.profile || 'coder',
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      notify(en ? 'Worktree task completed; receipt posted to room' : 'Worktree 执行完成，回执已回贴进聊天室');
+    } else {
+      notify(j.error || (en ? 'Worktree dispatch failed' : 'Worktree 直派失败'), 'err');
+    }
+    return j;
+  }
+
+  /** 8. Run chatroom slash command (/grill /spec /ticket /verify /arena /dispatch) */
+  async function runSlashCommand(roomId, content) {
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/slash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: String(content || '').trim() }),
+    });
+    const j = await r.json().catch(() => ({}));
+    return { status: r.status, ok: r.ok && j.ok !== false, data: j };
+  }
+
   window.HaGemiChatBridge = {
     sendSummaryToCockpit,
     saveMessageToAvoidRules,
@@ -104,5 +143,7 @@
     setMessageFeedback,
     setRoomGitDiffMode,
     triggerVerifyRound,
+    dispatchRoomTask,
+    runSlashCommand,
   };
 })();

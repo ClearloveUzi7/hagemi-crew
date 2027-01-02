@@ -124,6 +124,24 @@ export const MODE_PRESETS = {
       memberTimeoutMs: DEFAULT_MEMBER_TIMEOUT_MS
     },
     billingMode: "direct"
+  },
+  arena: {
+    rules: {
+      blindRound1: true,
+      antiSycophancy: true,
+      allowPass: false,
+      autoCrossDiscuss: true,
+      followUpMentions: false,
+      speakersPerRound: 0,
+      replyLength: "detailed",
+      personaMode: "companion",
+      intimate: false,
+      speakerPolicy: "boss_dispatch",
+      maxRounds: 4,
+      maxTokensPerRoom: DEFAULT_MAX_TOKENS_PER_ROOM,
+      memberTimeoutMs: 90000
+    },
+    billingMode: "offload"
   }
 };
 
@@ -383,6 +401,24 @@ export const ROOM_TEMPLATES = [
     mode: "debate",
     rules: { maxRounds: 8 },
     personaIds: ["persona-architect", "persona-operator", "persona-economist", "persona-pragmatist"],
+    memberCount: 4
+  },
+  {
+    id: "tpl-arena",
+    title: { zh: "⚔️ 打擂台竞技场", en: "⚔️ Model Arena" },
+    desc: { zh: "3 席异构盲写交卷 + 跨厂商裁判按隐藏 Rubric 评分与融合嫁接", en: "3 candidates blind-draft + cross-vendor judge scores & grafts" },
+    mode: "arena",
+    rules: { blindRound1: true, maxRounds: 4, speakerPolicy: "boss_dispatch" },
+    personaIds: ["persona-architect", "persona-pragmatist", "persona-skeptic", "persona-synthesizer"],
+    memberCount: 4
+  },
+  {
+    id: "tpl-boss-hub",
+    title: { zh: "🤖 管家指挥群", en: "🤖 Boss Dispatch Hub" },
+    desc: { zh: "群管家按需精准点名 1–2 位发言，配合 /grill /spec /dispatch 从聊到干闭环", en: "Dispatcher picks 1–2 relevant speakers on demand + /grill /spec /dispatch" },
+    mode: "debate",
+    rules: { blindRound1: false, autoCrossDiscuss: false, speakerPolicy: "boss_dispatch", maxRounds: 12 },
+    personaIds: ["persona-architect", "persona-pragmatist", "persona-operator", "persona-skeptic"],
     memberCount: 4
   }
 ];

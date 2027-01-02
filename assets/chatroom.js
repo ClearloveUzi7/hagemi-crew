@@ -271,6 +271,9 @@
     hostProfile: { name: '主脑 Gemini', avatar: '🧠', avatarUrl: '', color: '#6366f1', personaId: '' },
     modelHealth: {},
     pendingAttachments: [],
+    pendingQueue: [],
+    queuePaused: false,
+    inFlightTurn: false,
     memSearchQuery: '',
     memSearchResults: [],
     trashPersonas: [],
@@ -673,22 +676,84 @@
     if (res.room?.id) await loadRoomDetail(res.room.id, false);
   }
 
-  async function sendTurn() {
+  function renderQueueBar() {
+    const bar = state.root && state.root.querySelector('#cr-queue-bar');
+    if (!bar) return;
+    const q = state.pendingQueue || [];
+    if (!q.length) { bar.innerHTML = ''; return; }
+    const en = isEn();
+    const pauseTag = state.queuePaused
+      ? `<span style="color:var(--warn);font-weight:600">${en ? '⏸ Paused (error)' : '⏸ 已暂停（上轮异常）'}</span><button type="button" class="cr-mini-btn" data-cr-queue-resume="1">${en ? 'Resume' : '继续发送'}</button>`
+      : `<span>${en ? `Queued (${q.length})` : `待发队列 (${q.length})`}</span>`;
+    bar.innerHTML = `<div class="cr-reply-bar" style="gap:6px;flex-wrap:wrap">
+      ${pauseTag}
+      ${q.map((item, idx) => `<span class="cr-att-chip" title="${esc(item.content)}">${esc(item.content.slice(0, 28))}${item.content.length > 28 ? '…' : ''} <button type="button" data-cr-queue-rm="${idx}">✕</button></span>`).join('')}
+      <button type="button" class="cr-mini-btn" data-cr-queue-clear="1">${en ? 'Clear' : '清空'}</button>
+    </div>`;
+  }
+
+  async function sendTurn(overridePayload = null) {
     if (!state.room) return;
     const ta = state.root.querySelector('#cr-input');
-    const content = (ta?.value || '').trim();
-    const attachments = state.pendingAttachments.slice();
+    const content = overridePayload ? String(overridePayload.content || '').trim() : (ta?.value || '').trim();
+    const attachments = overridePayload ? (overridePayload.attachments || []) : state.pendingAttachments.slice();
     if (!content && attachments.length === 0) return;
-    ta.value = '';
-    const mentions = Array.from(state.selectedMentions);
-    state.selectedMentions.clear();
-    state.pendingAttachments = [];
-    // 取消芯片高亮并清空附件条但不重绘输入框
-    state.root.querySelectorAll('[data-cr-mention]').forEach(ch => ch.classList.remove('active'));
-    const attBar = state.root.querySelector('#cr-att-list');
-    if (attBar) attBar.innerHTML = '';
-    // 乐观上屏：按回车瞬间立刻在聊天流里渲染用户自己的气泡，无需等模型返回！
+    if (!overridePayload && ta) ta.value = '';
+    const mentions = overridePayload ? (overridePayload.mentions || []) : Array.from(state.selectedMentions);
+    if (!overridePayload) {
+      state.selectedMentions.clear();
+      state.pendingAttachments = [];
+      state.root.querySelectorAll('[data-cr-mention]').forEach(ch => ch.classList.remove('active'));
+      const attBar = state.root.querySelector('#cr-att-list');
+      if (attBar) attBar.innerHTML = '';
+    }
     const roomId = state.room.id;
+
+    // 运行中发送自动入待发队列（不丢消息、不盲目并发撞车）
+    if (state.inFlightTurn && !overridePayload) {
+      state.pendingQueue.push({ content, mentions, attachments });
+      renderQueueBar();
+      notify(isEn() ? `Queued (${state.pendingQueue.length})` : `当前回合进行中，已加入待发队列（第 ${state.pendingQueue.length} 条）`);
+      return;
+    }
+
+    // 斜杠命令拦截（/grill /spec /ticket /verify /arena /dispatch）
+    if (/^\/(grill|spec|ticket|verify|arena|dispatch)(?:\s|$)/i.test(content) && window.HaGemiChatBridge?.runSlashCommand) {
+      state.inFlightTurn = true;
+      state.statusText = isEn() ? `Running ${content.split(/\s+/)[0]}…` : `正在执行指令 ${content.split(/\s+/)[0]}…`;
+      updateStatusStrip();
+      let okSlash = false;
+      try {
+        const res = await window.HaGemiChatBridge.runSlashCommand(roomId, content);
+        if (res.ok && res.data?.delegateTo === 'dispatch') {
+          const dRes = await window.HaGemiChatBridge.dispatchRoomTask(roomId, res.data.task || '');
+          okSlash = Boolean(dRes?.ok);
+        } else if (res.ok) {
+          okSlash = true;
+          notify(isEn() ? `Executed /${res.data?.command}` : `已执行 /${res.data?.command}`);
+        } else {
+          notify(res.data?.error || (isEn() ? 'Slash command failed' : '斜杠指令执行失败'), 'err');
+        }
+        await loadRoomDetail(roomId, false);
+      } catch (e) {
+        notify(e.message, 'err');
+      } finally {
+        state.inFlightTurn = false;
+        state.statusText = '';
+        updateStatusStrip();
+        if (!okSlash && state.pendingQueue.length) {
+          state.queuePaused = true;
+          renderQueueBar();
+        } else if (!state.queuePaused && state.pendingQueue.length) {
+          const next = state.pendingQueue.shift();
+          renderQueueBar();
+          setTimeout(() => sendTurn(next), 50);
+        }
+      }
+      return;
+    }
+
+    // 乐观上屏：按回车瞬间立刻在聊天流里渲染用户自己的气泡，无需等模型返回！
     const mentionNames = mentions.map(id => {
       if (id === '__ALL__' || id === '__all__') return t('mentionAll');
       const found = (state.room.members || []).find(x => (x.memberId || x.id) === id);
@@ -713,8 +778,10 @@
     renderMessagesOnly(true);
     const rqEl = state.root && state.root.querySelector('#cr-reply-bar');
     if (rqEl) rqEl.innerHTML = '';
+    state.inFlightTurn = true;
     state.statusText = isEn() ? 'Running discussion round…' : '正在驱动哈基米发言…';
     updateStatusStrip();
+    let hadErr = false;
     try {
       const turnRes = await api('/api/chatrooms/' + encodeURIComponent(roomId) + '/turn', {
         method: 'POST',
@@ -724,10 +791,20 @@
       if (turnRes?.modelHealth) state.modelHealth = turnRes.modelHealth;
       api('/api/chatrooms').then(r => { state.rooms = r.rooms || []; renderRoomsOnly(); }).catch(() => {});
     } catch (e) {
+      hadErr = true;
       notify(e.message, 'err');
     } finally {
+      state.inFlightTurn = false;
       state.statusText = '';
       updateStatusStrip();
+      if (hadErr && state.pendingQueue.length) {
+        state.queuePaused = true;
+        renderQueueBar();
+      } else if (!state.queuePaused && state.pendingQueue.length) {
+        const next = state.pendingQueue.shift();
+        renderQueueBar();
+        setTimeout(() => sendTurn(next), 50);
+      }
     }
   }
 
@@ -1397,6 +1474,7 @@
                 ${!isUser ? `<button class="cr-mini-btn${isSkipped ? ' active' : ''}" data-cr-skip="${esc(m.id)}" title="${esc(enUi ? 'Collapse' : '折叠')}">⏭️</button>` : ''}
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-regen="${esc(m.id)}">${esc(t('regen'))}</button>` : ''}
                 ${!isUser ? `<button class="cr-mini-btn" data-cr-to-rule="${esc(m.id)}">${esc(t('saveRuleMsg'))}</button>` : ''}
+                ${!isUser ? `<button class="cr-mini-btn" data-cr-dispatch-wt="${esc(m.id)}" title="${esc(enUi ? 'Dispatch to Worktree' : '直派 Worktree 执行')}">🚀 ${esc(enUi ? 'Dispatch' : '派单')}</button>` : ''}
                 <button class="cr-mini-btn" data-cr-fork="${esc(m.id)}">${esc(t('forkBtn'))}</button>
                 <button class="cr-mini-btn" data-cr-trunc="${esc(m.id)}">${esc(t('truncate'))}</button>
               </div>`;
@@ -1648,8 +1726,9 @@
         <div class="cr-composer-wrap">
           <div class="cr-composer">
             <div class="cr-at-popup" id="cr-at-popup"></div>
+            <div id="cr-queue-bar"></div>
             <div id="cr-reply-bar">${state.replyTo ? `<div class="cr-reply-bar"><span>↩ ${esc(state.replyTo.senderName || '')}: ${esc(String(state.replyTo.content || '').slice(0, 60))}</span><button type="button" class="cr-mini-btn" id="cr-btn-clear-reply">✕</button></div>` : ''}</div>
-            <div class="cr-mentions-row"><span class="cr-mention-hint">${esc(t('mentionHint'))}</span>${mentionChips}</div>
+            <div class="cr-mentions-row"><span class="cr-mention-hint">${esc(t('mentionHint'))}</span>${mentionChips}<span style="opacity:.4;margin:0 4px">|</span><button type="button" class="cr-mini-btn" data-cr-slash-insert="/grill ">/grill</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/spec">/spec</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/ticket ">/ticket</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/arena ">/arena</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/verify">/verify</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/dispatch ">/dispatch</button></div>
             <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => (a.type === 'image' && a.dataUrl)
               ? `<span class="cr-att-chip cr-att-chip-img"><img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span><button type="button" data-cr-rm-att="${i}">✕</button></span>`
               : `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>
@@ -2963,6 +3042,54 @@
         const msg = (state.messages || []).find(m => m.id === toRuleBtn.dataset.crToRule);
         if (msg && window.HaGemiChatBridge?.saveMessageToAvoidRules) {
           await window.HaGemiChatBridge.saveMessageToAvoidRules(msg.content, msg.senderName || msg.memberName || msg.memberId || '');
+        }
+        return;
+      }
+      const dispatchBtn = target.closest('[data-cr-dispatch-wt]');
+      if (dispatchBtn && state.room) {
+        const msg = (state.messages || []).find(m => m.id === dispatchBtn.dataset.crDispatchWt);
+        if (msg && window.HaGemiChatBridge?.dispatchRoomTask) {
+          await window.HaGemiChatBridge.dispatchRoomTask(state.room.id, `按以下圆桌结论落地修改并验证：\n${String(msg.content || '').slice(0, 1800)}`);
+          await loadRoomDetail(state.room.id, false);
+        }
+        return;
+      }
+      const slashBtn = target.closest('[data-cr-slash-insert]');
+      if (slashBtn) {
+        const cmd = slashBtn.dataset.crSlashInsert || '';
+        const inp = state.root && state.root.querySelector('#cr-input');
+        if (inp) {
+          if (cmd === '/spec' || cmd === '/verify') {
+            inp.value = cmd;
+            sendTurn();
+          } else {
+            inp.value = cmd + (inp.value || '').replace(/^\/[a-z]+\s*/i, '');
+            inp.focus();
+          }
+        }
+        return;
+      }
+      const qRm = target.closest('[data-cr-queue-rm]');
+      if (qRm) {
+        const idx = Number(qRm.dataset.crQueueRm);
+        if (Number.isInteger(idx) && idx >= 0) state.pendingQueue.splice(idx, 1);
+        renderQueueBar();
+        return;
+      }
+      if (target.closest('[data-cr-queue-clear]')) {
+        state.pendingQueue = [];
+        state.queuePaused = false;
+        renderQueueBar();
+        return;
+      }
+      if (target.closest('[data-cr-queue-resume]')) {
+        state.queuePaused = false;
+        if (!state.inFlightTurn && state.pendingQueue.length) {
+          const next = state.pendingQueue.shift();
+          renderQueueBar();
+          sendTurn(next);
+        } else {
+          renderQueueBar();
         }
         return;
       }

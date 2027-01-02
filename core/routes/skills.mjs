@@ -50,60 +50,121 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
       .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
       .replace(/&#x2F;/g, '/').replace(/\s+/g, ' ').trim();
   }
-  async function fetchSkillDesc(id) {
+  const DESC_CACHE_TTL_OK_MS = 7 * 86400 * 1000;
+  const DESC_CACHE_TTL_EMPTY_MS = 5 * 60 * 1000;
+  const _descInFlight = new Map();
+
+  function getCachedSkillDesc(id) {
     const cache = loadDescCache();
     const hit = cache[id];
-    const isTruncated = hit && hit.d && /(\.\.\.|…)$/.test(hit.d.trim());
-    const ttl = (hit && hit.d && !isTruncated) ? 7 * 86400 * 1000 : 86400 * 1000;
-    if (hit && !isTruncated && (Date.now() - hit.ts) < ttl) return hit.d || '';
-    if (!id) return '';
-    let desc = '';
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6500);
-      const r = await fetch(`https://skills.sh/${id}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; stitu-o-workbench/2.0)', 'Accept': 'text/html' },
-        signal: ctrl.signal,
-      });
-      clearTimeout(timer);
-      if (r.ok) {
-        const html = await r.text();
-        let fullJsonDesc = '';
-        const jm = html.match(/"description":"((?:[^"\\]|\\.)+)"/) || html.match(/\\"description\\":\\"((?:[^\\]|\\[^"])+)\\"/);
-        if (jm && jm[1]) {
-          try { fullJsonDesc = JSON.parse('"' + jm[1].replace(/\\"/g, '"') + '"'); } catch { fullJsonDesc = jm[1]; }
-          fullJsonDesc = decodeEntities(fullJsonDesc);
-        }
-        let metaDesc = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) || [])[1]
-          || (html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i) || [])[1]
-          || '';
-        metaDesc = decodeEntities(metaDesc);
-        desc = (fullJsonDesc && fullJsonDesc.length >= metaDesc.length) ? fullJsonDesc : metaDesc;
-        // 过滤 skills.sh 通用的占位描述（不是真实简介）
-        if (/an installable skill for AI agents, published by/i.test(desc)) desc = '';
-      }
-    } catch { /* 超时/网络失败 */ }
-    // skills.sh 无结果/占位描述时回退 SkillForge markdown 接口提取简介（复合 id 取末段 slug 再试）
-    if (!desc) {
-      const sfTryId = String(id || '').split('/').filter(Boolean).pop() || '';
-      if (/^[a-z0-9][a-z0-9._-]*$/i.test(sfTryId)) {
-        try {
-          const md = await fetchSkillForgeMarkdown(sfTryId);
-          if (md) {
-            const fm = parseFrontmatter(md);
-            let d0 = fm.description || '';
-            if (!d0) {
-              const rm = md.match(/\n#\s+[^\n]+\r?\n+([^\n#][^\n]*)/);
-              if (rm) d0 = rm[1].trim();
-            }
-            d0 = decodeEntities(d0).slice(0, 500);
-            if (d0) desc = d0;
-          }
-        } catch { /* 回退失败保持空结果 */ }
-      }
+    if (!hit) return { hit: false, desc: '' };
+    const isTruncated = hit.d && /(\.\.\.|…)$/.test(hit.d.trim());
+    const ttl = (hit.d && !isTruncated) ? DESC_CACHE_TTL_OK_MS : DESC_CACHE_TTL_EMPTY_MS;
+    if (!isTruncated && (Date.now() - hit.ts) < ttl) {
+      return { hit: true, desc: hit.d || '' };
     }
-    cache[id] = { d: desc, ts: Date.now() };
-    return desc;
+    return { hit: false, desc: '' };
+  }
+
+  function extractMetaDesc(html) {
+    const raw = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) || [])[1]
+      || (html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i) || [])[1]
+      || '';
+    const d = decodeEntities(raw);
+    return /an installable skill for AI agents, published by/i.test(d) ? '' : d;
+  }
+
+  async function readHtmlUntilDescOrEnd(r, maxBytes = 160 * 1024) {
+    if (!r.body || typeof r.body.getReader !== 'function') {
+      return await r.text();
+    }
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let html = '';
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value ? value.byteLength : 0;
+        html += decoder.decode(value, { stream: true });
+        if (/<\/head>/i.test(html)) {
+          const metaDesc = extractMetaDesc(html);
+          if (metaDesc && metaDesc.length >= 20 && !/(\.\.\.|…)$/.test(metaDesc.trim())) {
+            reader.cancel().catch(() => {});
+            return html;
+          }
+        }
+        if (totalBytes >= maxBytes) {
+          reader.cancel().catch(() => {});
+          break;
+        }
+      }
+      html += decoder.decode();
+    } catch { /* 流中断返回已读片段 */ }
+    return html;
+  }
+
+  async function fetchSkillDesc(id) {
+    if (!id) return '';
+    const cached = getCachedSkillDesc(id);
+    if (cached.hit) return cached.desc;
+    if (_descInFlight.has(id)) return _descInFlight.get(id);
+    const cache = loadDescCache();
+    const job = (async () => {
+      let desc = '';
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3800);
+        const r = await fetch(`https://skills.sh/${id}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; stitu-o-workbench/2.0)', 'Accept': 'text/html' },
+          signal: ctrl.signal,
+        });
+        if (r.ok) {
+          const html = await readHtmlUntilDescOrEnd(r);
+          clearTimeout(timer);
+          let fullJsonDesc = '';
+          const jm = html.match(/"description":"((?:[^"\\]|\\.)+)"/) || html.match(/\\"description\\":\\"((?:[^\\]|\\[^"])+)\\"/);
+          if (jm && jm[1]) {
+            try { fullJsonDesc = JSON.parse('"' + jm[1].replace(/\\"/g, '"') + '"'); } catch { fullJsonDesc = jm[1]; }
+            fullJsonDesc = decodeEntities(fullJsonDesc);
+          }
+          const metaDesc = extractMetaDesc(html);
+          desc = (fullJsonDesc && fullJsonDesc.length >= metaDesc.length) ? fullJsonDesc : metaDesc;
+          // 过滤 skills.sh 通用的占位描述（不是真实简介）
+          if (/an installable skill for AI agents, published by/i.test(desc)) desc = '';
+        } else {
+          clearTimeout(timer);
+        }
+      } catch { /* 超时/网络失败 */ }
+      // skills.sh 无结果/占位描述时回退 SkillForge markdown 接口提取简介（复合 id 取末段 slug 再试）
+      if (!desc) {
+        const sfTryId = String(id || '').split('/').filter(Boolean).pop() || '';
+        if (/^[a-z0-9][a-z0-9._-]*$/i.test(sfTryId)) {
+          try {
+            const md = await fetchSkillForgeMarkdown(sfTryId);
+            if (md) {
+              const fm = parseFrontmatter(md);
+              let d0 = fm.description || '';
+              if (!d0) {
+                const rm = md.match(/\n#\s+[^\n]+\r?\n+([^\n#][^\n]*)/);
+                if (rm) d0 = rm[1].trim();
+              }
+              d0 = decodeEntities(d0).slice(0, 500);
+              if (d0) desc = d0;
+            }
+          } catch { /* 回退失败保持空结果 */ }
+        }
+      }
+      cache[id] = { d: desc, ts: Date.now() };
+      return desc;
+    })();
+    _descInFlight.set(id, job);
+    try {
+      return await job;
+    } finally {
+      _descInFlight.delete(id);
+    }
   }
 
   // ── Skill 中文简介磁盘缓存（id -> { en:英文原文, zh:中文译文, ts }）──────────────────
@@ -176,7 +237,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     return out;
   }
 
-  // ── GitHub 仓库 Star 数磁盘缓存（owner/repo -> { stars, ts }，7 天 TTL）───────────
+  // ── GitHub 仓库 Star 数与更新时间磁盘缓存（owner/repo -> { stars, updatedAt, ts }，7 天 TTL）──
   const STARS_CACHE_FILE = join(DESC_CACHE_DIR, 'repo-stars.json');
   let repoStarsCache = null;
   function loadStarsCache() {
@@ -189,14 +250,33 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
     try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(STARS_CACHE_FILE, JSON.stringify(repoStarsCache || {}), 'utf8'); }
     catch {}
   }
-  async function fetchRepoStars(repo) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) return null;
+  function normalizeUpdatedDate(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+    const d = new Date(s);
+    if (!Number.isFinite(d.getTime())) return '';
+    return d.toISOString().slice(0, 10);
+  }
+  async function fetchRepoInfo(repo) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) return { stars: null, updatedAt: '' };
     const cache = loadStarsCache();
     const hit = cache[repo];
-    if (hit && (Date.now() - hit.ts) < 7 * 86400 * 1000 && hit.stars != null) return hit.stars;
+    if (hit && (Date.now() - hit.ts) < 7 * 86400 * 1000 && hit.stars != null && typeof hit.updatedAt === 'string' && hit.updatedAt) {
+      return { stars: hit.stars, updatedAt: hit.updatedAt };
+    }
     const tryUrls = [
-      { url: `https://ungh.cc/repos/${repo}`, pick: d => d?.repo?.stars ?? d?.stars },
-      { url: `https://api.github.com/repos/${repo}`, pick: d => d?.stargazers_count },
+      {
+        url: `https://ungh.cc/repos/${repo}`,
+        pickStars: d => d?.repo?.stars ?? d?.stars,
+        pickUpdated: d => d?.repo?.pushedAt || d?.repo?.updatedAt || d?.pushedAt || d?.updatedAt || '',
+      },
+      {
+        url: `https://api.github.com/repos/${repo}`,
+        pickStars: d => d?.stargazers_count,
+        pickUpdated: d => d?.pushed_at || d?.updated_at || '',
+      },
     ];
     for (const t of tryUrls) {
       try {
@@ -206,15 +286,53 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         clearTimeout(tm);
         if (r.ok) {
           const d = await r.json();
-          const st = t.pick(d);
-          if (typeof st === 'number') {
-            cache[repo] = { stars: st, ts: Date.now() };
-            return st;
+          const st = t.pickStars(d);
+          const upd = normalizeUpdatedDate(t.pickUpdated(d));
+          if (typeof st === 'number' || upd) {
+            const mergedStars = typeof st === 'number' ? st : (hit?.stars ?? null);
+            const mergedUpd = upd || (hit?.updatedAt || '');
+            cache[repo] = { stars: mergedStars, updatedAt: mergedUpd, ts: Date.now() };
+            return { stars: mergedStars, updatedAt: mergedUpd };
           }
         }
       } catch {}
     }
-    return hit?.stars ?? null;
+    return { stars: hit?.stars ?? null, updatedAt: hit?.updatedAt || '' };
+  }
+
+  // ── Skill 最近使用记录磁盘缓存（slug -> { lastUsedAt, count }）────────────────────
+  const USAGE_CACHE_FILE = join(DESC_CACHE_DIR, 'skill-usage.json');
+  let skillUsageCache = null;
+  function loadUsageCache() {
+    if (skillUsageCache) return skillUsageCache;
+    try { skillUsageCache = existsSync(USAGE_CACHE_FILE) ? (JSON.parse(readFileSync(USAGE_CACHE_FILE, 'utf8')) || {}) : {}; }
+    catch { skillUsageCache = {}; }
+    return skillUsageCache;
+  }
+  function saveUsageCache() {
+    try { mkdirSync(DESC_CACHE_DIR, { recursive: true }); writeFileSync(USAGE_CACHE_FILE, JSON.stringify(skillUsageCache || {}), 'utf8'); }
+    catch {}
+  }
+  function recordSkillUsage(slug) {
+    const key = String(slug || '').trim();
+    if (!key) return null;
+    const cache = loadUsageCache();
+    const prev = cache[key] && typeof cache[key] === 'object' ? cache[key] : {};
+    const entry = { lastUsedAt: Date.now(), count: (Number(prev.count) || 0) + 1 };
+    cache[key] = entry;
+    saveUsageCache();
+    return entry;
+  }
+  function getActiveSkillSlugs() {
+    const out = new Set();
+    try {
+      const rules = bus && typeof bus.getActiveRules === 'function' ? bus.getActiveRules() : [];
+      for (const r of (rules || [])) {
+        const id = String(r?.id || '').trim();
+        if (id.startsWith('skill-') && id.length > 6) out.add(id.slice(6));
+      }
+    } catch {}
+    return out;
   }
 
   // ── SkillForge（skills.yangsir.net）第三源接入 ─────────────────────────────
@@ -1086,17 +1204,26 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
           });
         }
         skills.sort((a, b) => (Number(b.installs) || 0) - (Number(a.installs) || 0));
-        // 命中缓存的真实简介与 Star 数先填上（不发网络）；用 SkillForge 自带中文简介预热译文缓存，减少模型翻译消耗
+        // 命中缓存的真实简介、Star 数、更新时间与最近使用状态先填上（不发网络）；用 SkillForge 自带中文简介预热译文缓存
         {
           const _c = loadDescCache();
           const _sc = loadStarsCache();
           const _zc = loadZhCache();
+          const _uc = loadUsageCache();
+          const _activeSlugs = getActiveSkillSlugs();
           let zhSeeded = false;
           for (const sk of skills) {
             const c = _c[sk.id] || (sk.sfId ? _c[sk.sfId] : null);
             if (c && c.d && !sk.descriptionZh) sk.description = c.d;
             const sc = _sc[sk.source];
             if (sc && typeof sc.stars === 'number') sk.stars = sc.stars;
+            if (sc && sc.updatedAt && !sk.updatedAt) sk.updatedAt = sc.updatedAt;
+            else if (sk.updatedAt) sk.updatedAt = normalizeUpdatedDate(sk.updatedAt);
+            const slugKey = String(sk.slug || '').trim();
+            if (slugKey) {
+              sk.inUse = _activeSlugs.has(slugKey);
+              sk.lastUsedAt = Number(_uc[slugKey]?.lastUsedAt) || null;
+            }
             if (sk.descriptionZh && sk.description && sk.id) {
               const cur = _zc[sk.id];
               if (!(cur && cur.v === 2 && cur.en === sk.description && cur.zh)) {
@@ -1138,14 +1265,69 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
         { send(502, { ok: false, error: lastErr, skills: [] }); return true; }
       }
-      // GET /api/skills/descs?ids=a,b,c — 批量回源 skills.sh 详情页抓真实简介（带磁盘缓存，并发 6）
+      // GET /api/skills/descs/stream?ids=a,b,c — SSE 流式逐张推送简介（缓存命中首帧秒返，未命中并发 12 抓完即推）
+      if (path === '/api/skills/descs/stream') {
+        if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
+        const dsp = new URL('http://localhost' + url).searchParams;
+        const ids = [...new Set((dsp.get('ids') || '').split(',').map(s => s.trim()).filter(Boolean))].slice(0, 60);
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        let closed = false;
+        req.on('close', () => { closed = true; });
+        const emit = (event, payload) => {
+          if (closed || res.writableEnded) return;
+          try { res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); } catch { closed = true; }
+        };
+        const cachedBatch = [];
+        const missIds = [];
+        const pending = [];
+        for (const id of ids) {
+          const hit = getCachedSkillDesc(id);
+          if (hit.hit) {
+            const zhVal = hit.desc ? getZhCached(id, hit.desc) : '';
+            if (hit.desc && !zhVal) pending.push({ id, text: hit.desc });
+            cachedBatch.push({ id, desc: hit.desc, zh: zhVal });
+          } else {
+            missIds.push(id);
+          }
+        }
+        if (cachedBatch.length) emit('batch', { items: cachedBatch });
+        let dirty = false;
+        if (missIds.length && !closed) {
+          const queue = [...missIds];
+          const concurrency = Math.min(12, Math.max(1, queue.length));
+          const workers = new Array(concurrency).fill(0).map(async () => {
+            while (queue.length && !closed) {
+              const id = queue.shift();
+              if (id == null) break;
+              let desc = '';
+              try { desc = await fetchSkillDesc(id); } catch { desc = ''; }
+              dirty = true;
+              const zhVal = desc ? getZhCached(id, desc) : '';
+              if (desc && !zhVal) pending.push({ id, text: desc });
+              emit('item', { id, desc, zh: zhVal });
+            }
+          });
+          await Promise.all(workers);
+        }
+        if (dirty) saveDescCache();
+        if (pending.length && router) { translateItems(pending).catch(() => {}); }
+        emit('done', { ok: true, count: ids.length });
+        if (!res.writableEnded) res.end();
+        return true;
+      }
+      // GET /api/skills/descs?ids=a,b,c — 批量回源 skills.sh 详情页抓真实简介（带磁盘缓存，并发 12）
       if (path === '/api/skills/descs') {
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const dsp = new URL('http://localhost' + url).searchParams;
         const ids = (dsp.get('ids') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
         const descs = {};
         const queue = [...ids];
-        const workers = new Array(Math.min(6, Math.max(1, ids.length))).fill(0).map(async () => {
+        const workers = new Array(Math.min(12, Math.max(1, ids.length))).fill(0).map(async () => {
           while (queue.length) {
             const id = queue.shift();
             if (id == null) break;
@@ -1339,6 +1521,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const scope = body?.scope === 'global' ? 'global' : 'project';
         const targetCwd = body?.cwd ? resolve(body.cwd) : resolve(spaDir);
         if (!slug) { send(400, { ok: false, error: 'skill slug required' }); return true; }
+        recordSkillUsage(slug);
 
         // 候选 SKILL.md 来源：本地已装（优先，秒返回）→ SkillForge / GitHub / jsDelivr（带超时）→ 本地缓存
         const normRepo = source.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
@@ -1541,23 +1724,41 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         }
         { send(200, meta); return true; }
       }
-      // GET /api/skills/stars?repos=a/b,c/d — 批量获取 GitHub Star 数（带 7 天缓存）
+      // GET /api/skills/usage & POST /api/skills/usage — 技能使用状态（正在用 / 最近使用时间）
+      if (path === '/api/skills/usage') {
+        if (req.method === 'GET') {
+          const usage = loadUsageCache();
+          const activeSlugs = [...getActiveSkillSlugs()];
+          { send(200, { ok: true, activeSlugs, usage }); return true; }
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const slug = sanitizeSkillSlug(body?.slug || body?.name);
+          if (!slug) { send(400, { ok: false, error: 'skill slug required' }); return true; }
+          const entry = recordSkillUsage(slug);
+          { send(200, { ok: true, slug, entry }); return true; }
+        }
+        { send(405, { error: 'method not allowed' }); return true; }
+      }
+      // GET /api/skills/stars?repos=a/b,c/d — 批量获取 GitHub Star 数与更新时间（带 7 天缓存）
       if (path === '/api/skills/stars') {
         if (req.method !== 'GET') { send(405, { error: 'method not allowed' }); return true; }
         const sp = new URL('http://localhost' + url).searchParams;
         const repos = [...new Set((sp.get('repos') || '').split(',').map(s => s.trim()).filter(s => /^[\w.-]+\/[\w.-]+$/.test(s)))].slice(0, 40);
         const stars = {};
+        const updatedAt = {};
         let idx = 0;
         const CONC = 6;
         await Promise.all(Array.from({ length: Math.min(CONC, Math.max(1, repos.length)) }, async () => {
           while (idx < repos.length) {
             const repo = repos[idx++];
-            const st = await fetchRepoStars(repo);
-            if (typeof st === 'number') stars[repo] = st;
+            const info = await fetchRepoInfo(repo);
+            if (typeof info.stars === 'number') stars[repo] = info.stars;
+            if (info.updatedAt) updatedAt[repo] = info.updatedAt;
           }
         }));
         saveStarsCache();
-        { send(200, { ok: true, stars }); return true; }
+        { send(200, { ok: true, stars, updatedAt }); return true; }
       }
       // GET /api/projects — 枚举本机常用工作区项目（默认当前项目）
       if (path === '/api/projects') {
@@ -1587,6 +1788,8 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
         const sp = new URL('http://localhost' + url).searchParams;
         const targetCwd = sp.get('cwd') ? resolve(sp.get('cwd')) : resolve(spaDir);
         const homeDir = process.env.HOME || process.env.USERPROFILE || '.';
+        const _usageCache = loadUsageCache();
+        const _activeSlugs = getActiveSkillSlugs();
         const scanDir = (dirPath, scope) => {
           const out = [];
           // 提取 frontmatter 字段；兼容 [label](url) Markdown 链接写法，取括号内真实 URL
@@ -1609,7 +1812,7 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
               }
               const slug = ent.name;
               const skillFile = join(dirPath, slug, 'SKILL.md');
-              let name = slug, description = '', content = '';
+              let name = slug, description = '', content = '', fileUpdatedAt = '';
               if (existsSync(skillFile)) {
                 try {
                   content = readFileSync(skillFile, 'utf8');
@@ -1618,10 +1821,16 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
                   if (nm) name = nm[1].replace(/^["']|["']$/g, '').trim();
                   if (dm) description = dm[1].replace(/^["']|["']$/g, '').trim();
                 } catch {}
+                try {
+                  const st = statSync(skillFile);
+                  if (st && st.mtime) fileUpdatedAt = st.mtime.toISOString().slice(0, 10);
+                } catch {}
               }
               const gh = fmVal(content, 'github');
               const uu = fmVal(content, 'url');
               const fid = fmVal(content, 'id');
+              const fmUpdated = normalizeUpdatedDate(fmVal(content, 'updatedAt') || fmVal(content, 'updated'));
+              const usageRec = _usageCache[slug];
               out.push({
                 slug, name, description, scope,
                 path: join(dirPath, slug).replace(/\\/g, '/'),
@@ -1630,6 +1839,9 @@ export function createSkillsRoutes({ spaDir, bus = null, router, isWithinDir }) 
                 githubUrl: /^https?:\/\//i.test(gh) ? gh : '',
                 url: /^https?:\/\//i.test(uu) ? uu : '',
                 sfId: /^[\w.-]+$/.test(fid) ? fid : '',
+                updatedAt: fmUpdated || fileUpdatedAt,
+                inUse: _activeSlugs.has(slug),
+                lastUsedAt: Number(usageRec?.lastUsedAt) || null,
               });
             }
           } catch {}

@@ -421,6 +421,8 @@ const API = {
   skillsInstall: (payload) => API.j('/api/skills/install', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 12000 }),
   skillsUninstall: (payload) => API.j('/api/skills/uninstall', { method: 'POST', body: JSON.stringify(payload) }),
   skillsInstalled: (cwd) => API.j(`/api/skills/installed?cwd=${encodeURIComponent(cwd || '')}`),
+  skillsUsage: () => API.j('/api/skills/usage'),
+  skillsMarkUsed: (slug) => API.j('/api/skills/usage', { method: 'POST', body: JSON.stringify({ slug }) }),
   skillsStars: (repos) => API.j(`/api/skills/stars?repos=${encodeURIComponent((repos || []).join(','))}`, { timeoutMs: 25000 }),
   skillsReadme: (source, slug, sfId = '', cwd = '', local = false) => API.j(`/api/skills/readme?source=${encodeURIComponent(source || '')}&slug=${encodeURIComponent(slug || '')}${sfId ? `&sfId=${encodeURIComponent(sfId)}` : ''}${cwd ? `&cwd=${encodeURIComponent(cwd)}` : ''}${local ? '&local=1' : ''}`, { timeoutMs: 30000 }),
   skillsImportCustom: (payload) => API.j('/api/skills/import-custom', { method: 'POST', body: JSON.stringify(payload) }),
