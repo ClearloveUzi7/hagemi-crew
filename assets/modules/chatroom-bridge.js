@@ -136,6 +136,25 @@
     return { status: r.status, ok: r.ok && j.ok !== false, data: j };
   }
 
+  /** 9. Invoke Web Brain (Azure Lens) inside chatroom (free research / arena judge) */
+  async function lensReply(roomId, prompt = '', opts = {}) {
+    const en = isEn();
+    const r = await fetch(`/api/chatrooms/${encodeURIComponent(roomId)}/lens-reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: String(prompt || '').trim(), ...(opts || {}) }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      notify(j.completed
+        ? (en ? 'Web Brain posted reply to chatroom' : '网页副脑已将结论回贴进聊天室')
+        : (j.hint || (en ? 'Web Brain running in background' : '网页副脑后台生成中')));
+    } else {
+      notify(j.error || (en ? 'Web Brain call failed' : '网页副脑调用失败'), 'err');
+    }
+    return j;
+  }
+
   window.HaGemiChatBridge = {
     sendSummaryToCockpit,
     saveMessageToAvoidRules,
@@ -145,5 +164,6 @@
     triggerVerifyRound,
     dispatchRoomTask,
     runSlashCommand,
+    lensReply,
   };
 })();

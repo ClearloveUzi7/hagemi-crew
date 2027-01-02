@@ -717,6 +717,33 @@
       return;
     }
 
+    // /lens 快捷召唤网页副脑（免 API Key 联网调研 / 打擂台免费裁判）
+    if (/^\/lens(?:\s|$)/i.test(content) && window.HaGemiChatBridge?.lensReply) {
+      state.inFlightTurn = true;
+      state.statusText = isEn() ? 'Calling Web Brain (Gemini Web)…' : '正在召唤网页副脑 (Gemini Web)…';
+      updateStatusStrip();
+      let okLens = false;
+      try {
+        const promptArg = content.replace(/^\/lens\s*/i, '').trim();
+        const lRes = await window.HaGemiChatBridge.lensReply(roomId, promptArg);
+        okLens = Boolean(lRes?.ok);
+        await loadRoomDetail(roomId, false);
+      } catch (e) {
+        notify(e.message, 'err');
+      } finally {
+        state.inFlightTurn = false;
+        state.statusText = '';
+        updateStatusStrip();
+        if (okLens) {
+          setTimeout(() => { drainQueue(); }, 0);
+        } else if (state.pendingQueue.length) {
+          state.queuePaused = true;
+          renderQueueBar();
+        }
+      }
+      return;
+    }
+
     // 斜杠命令拦截（/grill /spec /ticket /verify /arena /dispatch）
     if (/^\/(grill|spec|ticket|verify|arena|dispatch)(?:\s|$)/i.test(content) && window.HaGemiChatBridge?.runSlashCommand) {
       state.inFlightTurn = true;
@@ -1728,7 +1755,7 @@
             <div class="cr-at-popup" id="cr-at-popup"></div>
             <div id="cr-queue-bar"></div>
             <div id="cr-reply-bar">${state.replyTo ? `<div class="cr-reply-bar"><span>↩ ${esc(state.replyTo.senderName || '')}: ${esc(String(state.replyTo.content || '').slice(0, 60))}</span><button type="button" class="cr-mini-btn" id="cr-btn-clear-reply">✕</button></div>` : ''}</div>
-            <div class="cr-mentions-row"><span class="cr-mention-hint">${esc(t('mentionHint'))}</span>${mentionChips}<span style="opacity:.4;margin:0 4px">|</span><button type="button" class="cr-mini-btn" data-cr-slash-insert="/grill ">/grill</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/spec">/spec</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/ticket ">/ticket</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/arena ">/arena</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/verify">/verify</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/dispatch ">/dispatch</button></div>
+            <div class="cr-mentions-row"><span class="cr-mention-hint">${esc(t('mentionHint'))}</span>${mentionChips}<span style="opacity:.4;margin:0 4px">|</span><button type="button" class="cr-mini-btn" data-cr-slash-insert="/grill ">/grill</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/spec">/spec</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/ticket ">/ticket</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/arena ">/arena</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/verify">/verify</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/dispatch ">/dispatch</button><button type="button" class="cr-mini-btn" data-cr-slash-insert="/lens " title="免 API Key，召唤网页副脑（Gemini Web）联网调研或做打擂台免费裁判">👁 /lens</button></div>
             <div class="cr-att-list" id="cr-att-list">${state.pendingAttachments.map((a, i) => (a.type === 'image' && a.dataUrl)
               ? `<span class="cr-att-chip cr-att-chip-img"><img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span><button type="button" data-cr-rm-att="${i}">✕</button></span>`
               : `<span class="cr-att-chip">📎 ${esc(a.name)} <button type="button" data-cr-rm-att="${i}">✕</button></span>`).join('')}</div>

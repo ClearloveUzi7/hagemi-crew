@@ -357,6 +357,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:13px;flex-wrap:wrap;gap:10px">
               <div style="display:flex;align-items:center;gap:12px">
                 <button class="btn primary" id="btn-flow-dispatch">开始执行 ▶</button>
+                <button class="btn ghost" id="btn-flow-lens-consult" title="免 API Key，调用网页副脑（Gemini Web）对当前任务做深度方案会诊与风险评估">👁 网页副脑会诊</button>
                 <button class="btn ghost" id="btn-flow-swarm" title="一键生成 Antigravity /swarm 三段式编排指令（探索 → 外派编码 → 交叉审计与避坑沉淀）并复制">🐝 生成编排指令</button>
                 <button class="btn ghost" id="btn-flow-distill-rule" title="将本次执行或编排结论一键提炼并写入当前项目避坑规则库 (.agy/rules/rules.json)">📌 沉淀避坑规则</button>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);cursor:pointer">
@@ -1297,6 +1298,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
           <input type="text" id="po-test-input" style="flex:1;min-width:240px" placeholder="输入真实测试问题/样例数据（如：请帮我审查这段登录鉴权代码）…" />
           <button class="btn primary" id="btn-po-playground">对比试跑（原版 vs 优化版）▶</button>
+          <button class="btn ghost" id="btn-po-lens-play" title="免 API Key，直接用网页副脑（Gemini Web）免费试跑当前提示词效果">👁 网页副脑免费试跑</button>
           <div id="po-snapshots-bar" style="display:flex;gap:6px;flex-wrap:wrap"></div>
         </div>
 
@@ -1652,6 +1654,7 @@
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <select class="inp" id="sm-translate-model" style="width:auto;max-width:240px;padding:2px 8px;font-size:11px" title="选择用于精译的模型（默认跟随当前主力模型）"><option value="">跟随当前主力模型</option></select>
           <button class="btn ghost" id="sm-btn-translate" style="padding:2px 8px;font-size:11px">🤖 用模型翻译 / 精译</button>
+          <button class="btn ghost" id="sm-btn-lens-read" style="padding:2px 8px;font-size:11px" title="免 API Key，用网页副脑免费做中文精读与风险评估">👁 网页副脑精读</button>
         </div>
       </div>
       <div id="sm-desc-zh" style="font-size:13px;line-height:1.6;color:var(--txt);padding:8px 10px;border-radius:8px;background:var(--input-bg);border:1px solid var(--border)">-</div>

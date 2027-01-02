@@ -10,6 +10,7 @@ import { parseCharacterCardFromPng, embedCharacterCardInPng, cardToPersona, pers
 import { collectGitDiffEvidence } from '../chatroom-evidence.mjs';
 import { parseSlashCommand, buildSlashPrompt, pickArenaJudge, SLASH_COMMANDS } from '../chatroom-commands.mjs';
 import { executeWorkerTask } from '../../vendor/external-orchestrator/lib/executor.mjs';
+import { getLensRuntime, startLensAsk } from '../lens-mcp.mjs';
 
 // ---------- Markdown 导出目录选择辅助 ----------
 function expandHomePath(raw) {
@@ -873,6 +874,57 @@ export async function handleChatroomRoutes(ctx) {
             if (!md || !String(md).trim()) { send(400, { ok: false, error: 'empty export' }); return true; }
             try { fs.writeFileSync(fullPath, md, 'utf8'); } catch (e) { send(500, { ok: false, error: e.message }); return true; }
             send(200, { ok: true, path: fullPath, dir: resolved.dir, fileName, bytes: Buffer.byteLength(md, 'utf8') });
+            return true;
+          }
+          if (action === 'lens-reply' && req.method === 'POST') {
+            const body = await readBody(req);
+            const room = crStore.getRoom(roomId);
+            if (!room) { send(404, { ok: false, error: 'room not found' }); return true; }
+            const recentMsgs = crStore.listMessages(roomId).slice(-10);
+            const historyText = recentMsgs
+              .map(m => `[${m.senderName || m.role}]: ${String(m.content || '').slice(0, 600)}`)
+              .join('\n\n');
+            const userPrompt = String(body?.prompt || '').trim();
+            const isJudge = body?.role === 'arena_judge' || (room.mode === 'arena' && !userPrompt);
+            const finalPrompt = isJudge
+              ? `你是独立跨厂商免费裁判（Gemini Web）。请阅读以下群聊讨论/打擂台方案（主题：${room.title || roomId}），逐项点评优缺点、选出最佳底座并指出落选方案中值得嫁接的 1-2 个亮点：\n\n${historyText}`
+              : `当前群聊主题：${room.title || roomId}\n\n近期讨论记录：\n${historyText || '(暂无历史消息)'}\n\n请以「网页副脑 (Gemini Web)」身份直接回答或补充联网调研结论：\n${userPrompt || '请总结上述讨论的盲区并给出独立建议。'}`;
+            const rt = getLensRuntime();
+            const started = await startLensAsk(rt, {
+              prompt: finalPrompt,
+              mode: body?.mode || 'default',
+              account: body?.account || '',
+              files: Array.isArray(body?.files) ? body.files : [],
+            }, 'chatroom');
+            if (!started?.ok || !started.runId) {
+              send(200, { ok: false, error: started?.error || '网页副脑未能启动', started });
+              return true;
+            }
+            if (body?.wait === false) {
+              send(200, { ok: true, pending: true, runId: started.runId, started });
+              return true;
+            }
+            const waited = await rt.bgRuns.wait(rt.store, { runIds: [started.runId], mode: 'all', timeoutSec: Math.min(110, Math.max(10, Number(body?.timeoutSec) || 85)) });
+            const doneItem = (waited?.completed || []).find(x => x.runId === started.runId) || rt.store.getRunRecord(started.runId);
+            const answer = String(doneItem?.answer || '').trim();
+            if (answer) {
+              const appended = crStore.appendMessage(roomId, {
+                role: 'assistant',
+                senderId: 'azure-lens',
+                senderName: isJudge ? '👁 网页副脑 · 免费裁判' : '👁 网页副脑 (Gemini Web)',
+                model: `azure-lens:${body?.mode || 'default'}`,
+                content: answer,
+                meta: { source: 'azure-lens', runId: started.runId, mode: body?.mode || 'default' },
+              });
+              send(200, { ok: true, runId: started.runId, message: appended, completed: true });
+              return true;
+            }
+            send(200, {
+              ok: true,
+              pending: true,
+              runId: started.runId,
+              hint: '网页副脑仍在后台生成中，可稍后在「模型与协作 → 👁 网页副脑」查看完整结果。',
+            });
             return true;
           }
           send(404, { ok: false, error: `unknown chatroom endpoint: ${sub}` }); return true;

@@ -4,6 +4,22 @@
 
 ---
 
+## v3.2.1 — 网页副脑全模块打通与登录态探测修复 (2027-01-02)
+
+### 👁 网页副脑（Azure Lens）全控制台联动
+- **驾驶舱直连**（`stitu_console.html`、`assets/modules/lens.js`）：新增「👁 网页副脑调研」按钮（`#btn-flow-lens-consult`），可直接将当前任务目标交给 Gemini 网页副脑免费联网/深度调研，并以统一结果弹窗展示。
+- **提示词优化试跑**（`stitu_console.html`、`assets/modules/lens.js`）：新增「👁 网页副脑试跑」按钮（`#btn-po-lens-play`），免消耗 API 额度直接在网页副脑中实测优化后的提示词效果。
+- **Skills 市场深度解读**（`stitu_console.html`、`assets/modules/lens.js`）：技能详情弹窗新增「👁 网页副脑解读」按钮（`#sm-btn-lens-read`），一键让网页副脑剖析技能用途、适用场景与潜在冲突。
+- **聊天室 `/lens` 与免费裁判通道**（`core/routes/chatroom.mjs`、`assets/modules/chatroom-bridge.js`、`assets/chatroom.js`）：
+  - 新增 `POST /api/chatrooms/:roomId/lens-reply`，支持常规副脑发言（`👁 网页副脑 (Gemini Web)`）与打擂台免费裁判模式（`👁 网页副脑 · 免费裁判`）；
+  - 聊天室输入区新增 `👁 /lens` 快捷按钮并拦截 `/lens` 指令，回复自动写入房间历史流。
+- **前端公共桥接**（`assets/modules/lens.js`）：暴露 `window.HaGemiLens`（`askAndShow` / `openResultModal` / `refreshState`），供控制台各模块复用。
+
+### 🐛 问题修复
+- **修复网页副脑已登录仍显示「尚未登录」**（`assets/modules/lens.js`、`core/routes/lens.mjs`）：对齐 `inspectAccount()` 实际返回结构（以 `status === 'ready' && hasLoggedInIdentity !== false` 判定登录态，并正确回显 `accountDisplayName` / `detectedEmail` / `accountTier` / `detectedModel`），同时在 `POST /api/lens/accounts/inspect` 响应中补齐派生字段 `loggedIn`。
+
+---
+
 ## v3.2.0 — 苍蓝星瞳多账号网页副脑整合、跨渠道工具解包、上下文水位条与宽屏阅读弹窗 (2027-01-02)
 
 ### 👁 苍蓝星瞳（Azure Lens）多账号 Gemini 网页副脑融合（方案 B）

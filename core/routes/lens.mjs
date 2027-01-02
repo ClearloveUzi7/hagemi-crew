@@ -90,7 +90,8 @@ export function createLensRoutes({ getRuntime = getLensRuntime } = {}) {
         if (req.method !== 'POST') { send(405, { ok: false, error: 'method not allowed' }); return true; }
         const body = await readBody(req);
         const info = await driver.inspectAccount(body?.account || body?.id || '', { autoLaunch: Boolean(body?.autoLaunch) });
-        send(200, { ok: true, ...info });
+        const loggedIn = Boolean(info && info.status === 'ready' && info.hasLoggedInIdentity !== false);
+        send(200, { ok: true, ...info, loggedIn });
         return true;
       }
 
