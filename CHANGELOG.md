@@ -4,6 +4,27 @@
 
 ---
 
+## v3.2.0 — 苍蓝星瞳多账号网页副脑整合、跨渠道工具解包、上下文水位条与宽屏阅读弹窗 (2027-01-02)
+
+### 👁 苍蓝星瞳（Azure Lens）多账号 Gemini 网页副脑融合（方案 B）
+- **极简核心引擎（零第三方依赖）**：收编 `A16Nights/antigravity-azure-lens`（MIT）核心后端引擎 14 个模块至 `vendor/azure-lens/lib/`（221 KB，保留原作者 `LICENSE`），舍弃 1MB+ 易碎仿站壳，复用哈基米统一架构。
+- **4 个按需 MCP 工具（同进程懒加载、不膨胀宿主 Prefix 预算）**（`core/lens-mcp.mjs`、`mcp-server.mjs`）：
+  - `so_lens_ask`：非阻塞后台派单（Deep Research / Google 联网搜索 / 画图 Imagen / 视频 Veo / 音乐 Lyria / Canvas / 本机多文件静默上传），毫秒返回 `runId` 绕开 3 分钟超时；
+  - `so_lens_wait`：增量回收后台任务结果（支持 `all` / `any`）；
+  - `so_lens_cancel`：主动中止后台任务并释放并发槽位；
+  - `so_lens_accounts`：多账号独立浏览器 Profile 槽位管理（`list` / `switch` / `add` / `inspect` / `login` / `stop`）。
+- **控制台「👁 网页副脑」面板与 REST 路由**（`core/routes/lens.mjs`、`assets/modules/lens.js`、`stitu_console.html`）：支持多账号槽位管理、真实浏览器弹窗登录（不绕过登录/2FA/人机验证）、状态探测、快速调研试跑台与后台任务监控查看全文。
+
+### 🔧 同步上游 `external-orchestrator` `v1.10.x` 核心增强
+- **跨渠道工具包装自动解包与 IDE 别名对齐**（`vendor/external-orchestrator/lib/worker-tools.mjs`）：新增 `normalizeWorkerToolCall`，自动循环解包代理包装层（`DeferExecuteTool`、`run_mcp`、`exec_tools`、`mcp_openai_tools_*`、`functions.*`），安全对齐常见 IDE 别名（`Read`/`Edit`/`Write`/`Glob`/`Grep`/`LS`/`Shell`）与参数字段并清洗 `<no value>` 占位路径；映射后仍 100% 遵守模式权限、写域与只读安全门。
+- **会话上下文水位进度条**（`vendor/external-orchestrator/lib/context-window.mjs`、`core/routes/orch.mjs`、`assets/modules/models-ledger.js`）：按模型族自动匹配上下文窗口上限，监控台每张卡片实时展示绿/琥珀/红三段水位条与精确百分比。
+- **会话卡片宽屏独立阅读弹窗（`⛶ 放大`）**（`assets/modules/models-ledger.js`）：一键弹出 96%×92%（最高 1380px）宽屏阅读窗口，支持「全部展开 / 全部折叠」、`Esc`/遮罩关闭，打开期间自动暂停轮询刷新不跳动。
+
+### 🧪 质量与门禁
+- 新增 `core/lens-mcp.test.mjs` 与 `core/upstream-eo-sync.test.mjs`，官网 `index.html` 注册工具数同步为 `30`（`site-sync` 全绿），`e2e-console-smoke --strict` 11/11 通过。
+
+---
+
 ## v3.1.0 — 聊天室指令与打擂台升级、Skills 市场流式极速简介、使用状态与更新时间徽章 (2027-01-02)
 
 ### 💬 聊天室协同升级（从纯讨论室 → 指挥部）

@@ -3307,6 +3307,68 @@ $('#btn-test-provider').addEventListener('click', async () => {
     if (n >= 1000) return (n / 1000).toFixed(1) + "k";
     return String(n);
   }
+  function renderContextMeter(run){
+    var used = Number(run && run.contextTokens) || 0;
+    var win = Number(run && run.contextWindow) || 0;
+    var pct = Number(run && run.contextPercent);
+    if (!Number.isFinite(pct) && win > 0) pct = Math.min(100, Math.round((used / win) * 1000) / 10);
+    if (!win || !Number.isFinite(pct)) return '';
+    var color = pct >= 85 ? '#ef4444' : (pct >= 65 ? '#f59e0b' : '#10b981');
+    var tip = T('上下文水位：', 'Context: ') + fmtShortTok(used) + ' / ' + fmtShortTok(win) + ' (' + pct + '%)';
+    return '<span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0" title="' + esc(tip) + '">'
+      + '<span style="width:52px;height:5px;border-radius:99px;background:var(--border);overflow:hidden;display:inline-block"><span style="display:block;height:100%;width:' + Math.min(100, pct) + '%;background:' + color + '"></span></span>'
+      + '<span style="font-size:10.5px;color:' + color + ';font-family:var(--mono)">' + pct + '%</span>'
+      + '</span>';
+  }
+  var wideReaderOpen = false;
+  function closeWideReader(){
+    wideReaderOpen = false;
+    var el = document.getElementById('orch-wide-reader-modal');
+    if (el) el.remove();
+  }
+  function openWideReader(runId){
+    var run = lastRuns.find(function(r){ return String(r.runId || r.id || '') === String(runId); });
+    if (!run) return;
+    closeWideReader();
+    wideReaderOpen = true;
+    var id = run.runId || run.id || runId;
+    var titleRaw = String(run.taskTitle || run.task || id).replace(/\s+/g, ' ').trim();
+    var steps = Array.isArray(run.stepsLog) ? run.stepsLog : [];
+    var modFiles = Array.isArray(run.modifiedFiles) ? run.modifiedFiles : [];
+    var creFiles = Array.isArray(run.createdFiles) ? run.createdFiles : [];
+    var modal = document.createElement('div');
+    modal.id = 'orch-wide-reader-modal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:1600;background:rgba(6,10,18,.68);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px';
+    modal.innerHTML = '<div style="width:min(96vw,1380px);height:92vh;background:var(--glass-hi,#111827);border:1px solid var(--border,#26303f);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.55)">'
+      + '<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+        + statusPill(run.status || run.state || 'unknown')
+        + '<b style="font-size:14px;flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(titleRaw) + '">' + esc(titleRaw) + '</b>'
+        + (run.model ? '<span class="tag ice" style="font-family:var(--mono)">' + esc(run.model) + '</span>' : '')
+        + renderContextMeter(run)
+        + '<button type="button" class="btn ghost" id="btn-wide-expand-all" style="padding:3px 10px;font-size:11.5px">' + esc(T('全部展开', 'Expand all')) + '</button>'
+        + '<button type="button" class="btn ghost" id="btn-wide-collapse-all" style="padding:3px 10px;font-size:11.5px">' + esc(T('全部折叠', 'Collapse all')) + '</button>'
+        + '<button type="button" class="btn ghost" id="btn-wide-close" style="padding:3px 10px;font-size:12px">✕</button>'
+      + '</div>'
+      + '<div id="orch-wide-reader-body" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px">'
+        + (run.task ? '<details open class="metric-box" style="padding:10px 12px"><summary style="cursor:pointer;font-weight:600;font-size:12.5px">' + esc(T('主脑指令 / 完整任务', 'Prompt / Full task')) + '</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px">' + esc(run.task) + '</pre></details>' : '')
+        + '<details open class="metric-box" style="padding:10px 12px"><summary style="cursor:pointer;font-weight:600;font-size:12.5px">' + esc(T('结果与摘要', 'Result & Summary')) + '</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:12px">' + esc(run.output || run.result || run.summary || run.digest || T('暂无正文', 'No output')) + '</pre></details>'
+        + (steps.length ? '<details open class="metric-box" style="padding:10px 12px"><summary style="cursor:pointer;font-weight:600;font-size:12.5px">' + esc(T('执行步骤流', 'Steps') + ' (' + steps.length + ')') + '</summary><div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">'
+          + steps.map(function(s){ return '<details style="padding:6px 8px;border:1px solid var(--border);border-radius:6px"><summary style="cursor:pointer;font-size:12px"><b>Step ' + esc(s.step) + '</b> ' + esc(s.action || '') + '</summary><pre class="dim" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;font-size:11.5px">' + esc(s.detail || '') + '</pre></details>'; }).join('')
+          + '</div></details>' : '')
+        + ((modFiles.length + creFiles.length) ? '<details open class="metric-box" style="padding:10px 12px"><summary style="cursor:pointer;font-weight:600;font-size:12.5px">' + esc(T('变更文件', 'Changed files') + ' (' + (modFiles.length + creFiles.length) + ')') + '</summary><div style="margin-top:6px;font-family:var(--mono);font-size:11.5px">'
+          + modFiles.map(function(f){ return '<div>M ' + esc(f) + '</div>'; }).join('')
+          + creFiles.map(function(f){ return '<div>A ' + esc(f) + '</div>'; }).join('')
+          + '</div></details>' : '')
+      + '</div>'
+    + '</div>';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function(ev){ if (ev.target === modal) closeWideReader(); });
+    var onEsc = function(ev){ if (ev.key === 'Escape') { closeWideReader(); document.removeEventListener('keydown', onEsc); } };
+    document.addEventListener('keydown', onEsc);
+    var cBtn = document.getElementById('btn-wide-close'); if (cBtn) cBtn.addEventListener('click', function(){ closeWideReader(); document.removeEventListener('keydown', onEsc); });
+    var exBtn = document.getElementById('btn-wide-expand-all'); if (exBtn) exBtn.addEventListener('click', function(){ modal.querySelectorAll('details').forEach(function(d){ d.open = true; }); });
+    var coBtn = document.getElementById('btn-wide-collapse-all'); if (coBtn) coBtn.addEventListener('click', function(){ modal.querySelectorAll('details').forEach(function(d){ d.open = false; }); });
+  }
   function renderCard(run, idx){
     var id = run.runId || run.id || ("run-" + idx);
     var shortId = String(id).slice(-6);
@@ -3367,6 +3429,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
         + statusPill(st)
         + '<b style="font-size:12.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(titleRaw) + '">' + esc(titleText) + '</b>'
         + '<div style="display:flex;gap:4px;flex-shrink:0">'
+          + '<button class="btn ghost btn-orch-wide-read" data-run-id="' + esc(id) + '" style="padding:2px 8px;font-size:11px" title="' + esc(T("宽屏独立阅读弹窗", "Wide reader modal")) + '">⛶ ' + esc(T("放大", "Wide")) + '</button>'
           + '<button class="btn ghost btn-orch-toggle-row" data-run-id="' + esc(id) + '" style="padding:2px 8px;font-size:11px">' + esc(isOpen ? T("收起", "Collapse") : T("展开", "Expand")) + '</button>'
           + '<button class="btn ghost btn-orch-verify-one" data-run-id="' + esc(id) + '" style="padding:2px 8px;font-size:11px">' + esc(T("校验引用", "Verify")) + '</button>'
         + '</div>'
@@ -3375,6 +3438,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
         + (run.model ? '<span style="font-family:var(--mono);flex-shrink:0">' + esc(run.model) + '</span><span>·</span>' : '')
         + '<span style="flex-shrink:0">' + T("步数", "Steps") + ' ' + p.steps + '/' + p.max + '</span>'
         + '<span>·</span><span style="flex-shrink:0">' + fmtShortTok(p.tokens) + ' tok</span>'
+        + renderContextMeter(run)
         + '<div style="width:90px;height:5px;border-radius:99px;background:var(--border);overflow:hidden;flex-shrink:0"><div style="height:100%;width:' + pct + '%;background:var(--accent,#818cf8)"></div></div>'
         + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere" title="' + esc(digestOneLine) + '">' + esc(digestOneLine) + '</span>'
         + '<span style="font-family:var(--mono);opacity:.7;flex-shrink:0">#' + esc(shortId) + '</span>'
@@ -3560,7 +3624,12 @@ $('#btn-test-provider').addEventListener('click', async () => {
       if (window.HaGemiPoster && typeof window.HaGemiPoster.exportWeeklyPng === "function") window.HaGemiPoster.exportWeeklyPng();
     });
     var bv = $id("btn-orch-verify-citations"); if (bv) bv.addEventListener("click", function(){ verifyCitations(""); });
-    var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null; if (b) verifyCitations(b.getAttribute("data-run-id") || "", true); });
+    var cards = $id("orch-live-board-cards"); if (cards) cards.addEventListener("click", function(ev){
+      var wb = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-wide-read") : null;
+      if (wb) { openWideReader(wb.getAttribute("data-run-id") || ""); return; }
+      var b = ev.target && ev.target.closest ? ev.target.closest(".btn-orch-verify-one") : null;
+      if (b) verifyCitations(b.getAttribute("data-run-id") || "", true);
+    });
     var panel = $id("orch-live-board-panel");
     if (panel) panel.addEventListener("toggle", function(){ if (panel.open) loadLiveBoard(); });
     try {
@@ -3574,7 +3643,7 @@ $('#btn-test-provider').addEventListener('click', async () => {
     } catch (e) {}
     loadBudgetCfg(); loadLiveBoard();
     try { setInterval(function(){
-      if (document.hidden) return;
+      if (document.hidden || wideReaderOpen) return;
       var p = $id("orch-live-board-panel");
       if (!p || !p.open) return;
       var persp = $id("persp-cockpit");

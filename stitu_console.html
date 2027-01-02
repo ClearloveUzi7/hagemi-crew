@@ -572,6 +572,43 @@
           </div>
           <pre class="term" id="sys-wave4-out" style="display:none;margin-top:8px;max-height:240px"></pre>
         </details>
+        <details class="panel" id="lens-web-brain-panel" style="margin-top:10px;background:var(--input-bg)">
+          <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px">
+            <span>▸</span>
+            <span>👁 网页副脑 · 多账号 Gemini（Azure Lens 引擎）</span>
+            <span class="tag ice" id="lens-panel-badge">展开加载</span>
+            <span class="dim" style="font-weight:400;font-size:11.5px">免 API Key · Deep Research · 原生文件上传 · 异步非阻塞</span>
+          </summary>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input type="text" class="inp" id="lens-new-label" placeholder="新槽位昵称（可留空自动识别 Google 账号名）" style="flex:1;min-width:180px;font-size:12px" />
+              <button type="button" class="btn primary" id="btn-lens-add-account" style="font-size:12px">+ 新增槽位并登录</button>
+              <button type="button" class="btn ghost" id="btn-lens-refresh" style="font-size:12px">↻ 刷新状态</button>
+            </div>
+            <div id="lens-accounts-list" style="display:flex;flex-direction:column;gap:6px"></div>
+            <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px">
+              <div style="font-size:12px;font-weight:600">快速调研 / 文件审阅试跑台（MCP 工具：so_lens_ask / so_lens_wait）</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <select class="inp" id="lens-ask-mode" style="width:auto;font-size:12px">
+                  <option value="default">常规问答 / 分析</option>
+                  <option value="deep_research">Deep Research 深度研究</option>
+                  <option value="google_search">Google 联网搜索</option>
+                  <option value="canvas">Canvas 画布</option>
+                  <option value="image">制作图片 (Imagen)</option>
+                  <option value="video">制作视频 (Veo)</option>
+                  <option value="music">制作音乐 (Lyria)</option>
+                </select>
+                <input type="text" class="inp" id="lens-ask-files" placeholder="可选：附带本机文件绝对路径（逗号分隔，最多 10 个）" style="flex:1;min-width:200px;font-size:12px" />
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-end">
+                <textarea class="inp" id="lens-ask-prompt" rows="2" placeholder="输入发给 Gemini 网页副脑的问题或代码审阅指令…" style="flex:1;font-size:12px;resize:vertical"></textarea>
+                <button type="button" class="btn primary" id="btn-lens-ask" style="font-size:12px;white-space:nowrap">🚀 后台派发</button>
+              </div>
+            </div>
+            <div id="lens-runs-list" style="display:flex;flex-direction:column;gap:6px"></div>
+            <pre class="term" id="lens-run-detail" style="display:none;max-height:280px;white-space:pre-wrap"></pre>
+          </div>
+        </details>
       </div>
       </div>
 
@@ -1871,6 +1908,7 @@
 <script src="/assets/modules/cmd-palette.js?v=2.7.0"></script>
 <script src="/assets/modules/onboarding-wizard.js?v=2.7.0"></script>
 <script src="/assets/modules/host-quota.js?v=2.7.0"></script>
+<script src="/assets/modules/lens.js?v=3.1.0"></script>
 <div class="guide-drawer-backdrop" id="guide-drawer-backdrop" style="display:none;position:fixed;inset:0;background:rgba(6,10,18,.55);z-index:1200;backdrop-filter:blur(3px)"></div>
 <aside class="guide-drawer" id="guide-drawer" style="display:none;position:fixed;top:0;right:0;height:100vh;width:min(560px,92vw);background:var(--glass-hi);border-left:1px solid var(--border,#26303f);z-index:1201;overflow-y:auto;padding:16px 18px;box-shadow:-12px 0 40px rgba(0,0,0,.45)">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;position:sticky;top:0;background:inherit;padding-bottom:8px;border-bottom:1px solid var(--border,#26303f)">

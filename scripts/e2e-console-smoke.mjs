@@ -531,6 +531,12 @@ async function run() {
       if (p === "/api/skills/descs" && method === "GET") {
         return json(route, 200, { ok: true, descs: {}, zh: {} });
       }
+      if (p === "/api/lens/state" && method === "GET") {
+        return json(route, 200, { ok: true, activeAccountId: "", accounts: [], activeRuns: [], uncollectedRuns: [], history: [] });
+      }
+      if (p.startsWith("/api/lens/")) {
+        return json(route, 200, { ok: true });
+      }
       if (p === "/api/skills/usage") {
         return json(route, 200, { ok: true, activeSlugs: [], usage: {} });
       }

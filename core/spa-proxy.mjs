@@ -31,6 +31,7 @@ import { createSkillPoolRoutes } from './routes/skill-pool.mjs';
 import { createRoiRoutes } from './routes/roi.mjs';
 import { createPipelineRoutes } from './routes/pipeline.mjs';
 import { createHostQuotaRoutes } from './routes/host-quota.mjs';
+import { createLensRoutes } from './routes/lens.mjs';
 
 const LOG_TAG = '[stitu-o]';
 
@@ -111,6 +112,7 @@ export function createSpaProxy(options = {}) {
   const handleRoiRoutes = createRoiRoutes({ getChatroomBundle });
   const handlePipelineRoutes = createPipelineRoutes({ spaDir, getChatroomBundle });
   const handleHostQuotaRoutes = createHostQuotaRoutes();
+  const handleLensRoutes = createLensRoutes();
 
   function log(event, detail) {
     const traceId = Math.random().toString(36).slice(2, 10);
@@ -248,6 +250,7 @@ async function handleApi(req, res, url) {
       if (await handlePromptRoutes({ req, res, path, send, readBody })) return;
       if (await handleSkillPoolRoutes({ req, res, path, url, send, readBody })) return;
       if (await handleSkillsRoutes({ req, res, path, url, send, readBody })) return;
+      if (await handleLensRoutes({ req, res, path, url, send, readBody })) return;
       // GET /api/health — bus.healthbar()
       if (await handleCoreApiRoutes({ req, path, url, send, readBody })) return;
       // POST /api/prompt/playground — 提示词工坊双栏真机试跑对比（原版 vs 优化版 + 变量注入）

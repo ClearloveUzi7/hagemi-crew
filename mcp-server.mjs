@@ -11,6 +11,7 @@ import { createBus } from './core/bus.mjs';
 import { createSpaProxy } from './core/spa-proxy.mjs';
 import * as agyAdapter from './core/adapters/adapter-agy-agency-agents.mjs';
 import { ROOM_MCP_TOOLS, isRoomTool, handleRoomTool } from './core/chatroom-mcp.mjs';
+import { LENS_MCP_TOOLS, isLensTool, handleLensTool } from './core/lens-mcp.mjs';
 import { sortToolsCanonical } from './core/mcp-tools-canonical.mjs';
 
 const LOG_TAG = '[stitu-o-mcp]';
@@ -127,6 +128,7 @@ async function getTools() {
     });
   }
   tools.push(...ROOM_MCP_TOOLS);
+  tools.push(...LENS_MCP_TOOLS);
   toolsCache = sortToolsCanonical(tools);
   return toolsCache;
 }
@@ -171,6 +173,10 @@ async function handleRequest(req) {
     try {
       if (isRoomTool(name)) {
         const res = await handleRoomTool(name, args || {});
+        return send({ jsonrpc: '2.0', id: req.id, result: res });
+      }
+      if (isLensTool(name)) {
+        const res = await handleLensTool(name, args || {});
         return send({ jsonrpc: '2.0', id: req.id, result: res });
       }
       const r = await router.callTool(name, args || {}, traceId);

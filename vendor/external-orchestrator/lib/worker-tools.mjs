@@ -911,27 +911,279 @@ export function getWorkerToolSchemas(mode = "edit") {
   return names.map((n) => ALL_TOOL_DEFS[n]);
 }
 
+const CANONICAL_TOOLS = new Set(Object.keys(ALL_TOOL_DEFS));
+
+const WRAPPER_TOOL_NAMES = new Set([
+  "deferexecutetool",
+  "run_mcp",
+  "exec_tools",
+  "call_mcp",
+  "mcp_call"
+]);
+
+const TOOL_ALIAS_MAP = {
+  read: "read_file",
+  readfile: "read_file",
+  read_file_content: "read_file",
+  viewfile: "read_file",
+  view_file: "read_file",
+  viewfiles: "read_file",
+  view_files: "read_file",
+  cat: "read_file",
+  edit: "edit_file",
+  editfile: "edit_file",
+  searchreplace: "edit_file",
+  search_replace: "edit_file",
+  strreplace: "edit_file",
+  str_replace: "edit_file",
+  str_replace_editor: "edit_file",
+  replace_file_content: "edit_file",
+  write: "write_file",
+  writefile: "write_file",
+  createfile: "write_file",
+  create_file: "write_file",
+  write_to_file: "write_file",
+  ls: "list_dir",
+  listdir: "list_dir",
+  listfiles: "list_dir",
+  list_files: "list_dir",
+  find_by_name: "list_dir",
+  glob: "list_dir",
+  findfiles: "list_dir",
+  find_files: "list_dir",
+  grep: "search_files",
+  ripgrep: "search_files",
+  grep_search: "search_files",
+  searchfiles: "search_files",
+  search_code: "search_files",
+  search: "search_files",
+  shell: "run_command",
+  bash: "run_command",
+  runcommand: "run_command",
+  exec: "run_command",
+  exec_command: "run_command",
+  terminal: "run_command"
+};
+
+function pickFirstDefined(obj, keys) {
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== "") return obj[k];
+  }
+  return undefined;
+}
+
+function cleanSyntheticPath(val, fallbackEmpty = "") {
+  if (typeof val !== "string") return val;
+  let s = val.trim();
+  if (!s || s === "<no value>") return fallbackEmpty;
+  s = s.replace(/^<no value>[\\/]+/i, "");
+  return s || fallbackEmpty;
+}
+
+function parseExtensionsHint(raw) {
+  if (Array.isArray(raw)) {
+    const cleaned = raw.map((e) => String(e || "").trim().toLowerCase()).filter(Boolean).map((e) => (e.startsWith(".") ? e : `.${e}`));
+    return cleaned.length ? cleaned : undefined;
+  }
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const s = raw.trim();
+  const braceMatch = s.match(/\*?\.\{([^}]+)\}$/);
+  if (braceMatch) {
+    const list = braceMatch[1].split(",").map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z0-9]+$/.test(x)).map((x) => `.${x}`);
+    return list.length ? list : undefined;
+  }
+  const singleMatch = s.match(/(?:^|[*/])\*?\.([a-z0-9]+)$/i);
+  if (singleMatch) return [`.${singleMatch[1].toLowerCase()}`];
+  if (/^[a-z0-9]{1,8}$/i.test(s)) return [`.${s.toLowerCase()}`];
+  return undefined;
+}
+
+function parseMaybeObject(val) {
+  if (!val) return null;
+  if (typeof val === "object" && !Array.isArray(val)) return { ...val };
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return null;
+}
+
+function adaptToolArgs(canonicalName, sourceAliasLower, rawArgs) {
+  const src = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...rawArgs } : {};
+  const out = { ...src };
+  if (canonicalName === "read_file") {
+    let p = pickFirstDefined(src, ["path", "file_path", "filePath", "filepath", "file", "target_file", "TargetFile"]);
+    if (!p && Array.isArray(src.files) && src.files.length > 0) {
+      const first = src.files[0];
+      p = typeof first === "string" ? first : first?.path || first?.file_path;
+    }
+    if (!p && Array.isArray(src.paths) && src.paths.length > 0 && typeof src.paths[0] === "string") p = src.paths[0];
+    if (p !== undefined) out.path = cleanSyntheticPath(String(p), "");
+    const start = pickFirstDefined(src, ["start_line", "startLine", "offset", "line_start", "StartLine"]);
+    if (start !== undefined && out.start_line === undefined) {
+      const n = Number(start);
+      if (Number.isFinite(n) && n >= 1) out.start_line = n;
+    }
+    const end = pickFirstDefined(src, ["end_line", "endLine", "line_end", "EndLine"]);
+    if (end !== undefined && out.end_line === undefined) {
+      const n = Number(end);
+      if (Number.isFinite(n) && n >= 1) out.end_line = n;
+    } else if (out.end_line === undefined && src.limit !== undefined) {
+      const lim = Number(src.limit);
+      const base = Number(out.start_line) || 1;
+      if (Number.isFinite(lim) && lim > 0) out.end_line = base + lim - 1;
+    }
+    return out;
+  }
+  if (canonicalName === "edit_file") {
+    const p = pickFirstDefined(src, ["path", "file_path", "filePath", "filepath", "file", "target_file", "TargetFile"]);
+    if (p !== undefined) out.path = cleanSyntheticPath(String(p), "");
+    if (out.target === undefined) {
+      const t = pickFirstDefined(src, ["old_string", "oldString", "old_str", "old_text", "search", "TargetContent"]);
+      if (t !== undefined) out.target = String(t);
+    }
+    if (out.replacement === undefined) {
+      for (const k of ["new_string", "newString", "new_str", "new_text", "replace", "ReplacementContent"]) {
+        if (src[k] !== undefined && src[k] !== null) { out.replacement = String(src[k]); break; }
+      }
+    }
+    if (out.replace_all === undefined) {
+      const ra = pickFirstDefined(src, ["replaceAll", "allow_multiple", "AllowMultiple"]);
+      if (ra !== undefined) out.replace_all = Boolean(ra);
+    }
+    return out;
+  }
+  if (canonicalName === "write_file") {
+    const p = pickFirstDefined(src, ["path", "file_path", "filePath", "filepath", "file", "target_file", "TargetFile"]);
+    if (p !== undefined) out.path = cleanSyntheticPath(String(p), "");
+    if (out.content === undefined) {
+      for (const k of ["file_text", "text", "code", "CodeContent"]) {
+        if (src[k] !== undefined && src[k] !== null) { out.content = String(src[k]); break; }
+      }
+    }
+    return out;
+  }
+  if (canonicalName === "list_dir") {
+    const p = pickFirstDefined(src, ["path", "dir", "directory", "root", "file_path", "search_directory", "SearchDirectory"]);
+    out.path = p !== undefined ? cleanSyntheticPath(String(p), ".") : ".";
+    const depth = pickFirstDefined(src, ["max_depth", "maxDepth", "depth", "MaxDepth"]);
+    if (depth !== undefined && out.max_depth === undefined) {
+      const n = Number(depth);
+      if (Number.isFinite(n) && n >= 1) out.max_depth = n;
+    }
+    const pat = pickFirstDefined(src, ["pattern", "glob", "file_pattern", "Pattern"]);
+    if (pat !== undefined && out.pattern === undefined) out.pattern = String(pat);
+    if ((sourceAliasLower === "glob" || sourceAliasLower === "findfiles" || sourceAliasLower === "find_files") && out.pattern === undefined && typeof src.query === "string") {
+      out.pattern = src.query;
+    }
+    return out;
+  }
+  if (canonicalName === "search_files") {
+    const q = pickFirstDefined(src, ["query", "pattern", "regex", "search_term", "Query", "text"]);
+    if (q !== undefined && out.query === undefined) out.query = String(q);
+    const p = pickFirstDefined(src, ["path", "dir", "directory", "search_path", "SearchPath"]);
+    out.path = p !== undefined ? cleanSyntheticPath(String(p), ".") : ".";
+    if (out.extensions === undefined) {
+      const extHint = parseExtensionsHint(src.extensions ?? src.glob ?? src.include ?? src.type);
+      if (extHint) out.extensions = extHint;
+    }
+    return out;
+  }
+  if (canonicalName === "run_command") {
+    const cmd = pickFirstDefined(src, ["command", "cmd", "script", "CommandLine"]);
+    if (cmd !== undefined && out.command === undefined) out.command = String(cmd);
+    const t = pickFirstDefined(src, ["timeout_ms", "timeoutMs", "timeout"]);
+    if (t !== undefined && out.timeout_ms === undefined) {
+      const n = Number(t);
+      if (Number.isFinite(n) && n > 0) out.timeout_ms = n;
+    }
+    return out;
+  }
+  return out;
+}
+
+/**
+ * 解包代理工具包装层（DeferExecuteTool / run_mcp / mcp_openai_tools_* / functions.*）
+ * 并将常见 IDE 工具别名（Read/Edit/Write/Glob/Grep/LS/Shell）安全映射至标准工具与参数。
+ * 映射后仍 100% 受 mode / allowedPaths / readonlyPaths / 高危命令黑名单约束。
+ */
+export function normalizeWorkerToolCall(rawName, rawArgs) {
+  const originalName = String(rawName || "").trim();
+  let name = originalName;
+  let args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...rawArgs } : {};
+  let unwrapped = false;
+
+  for (let i = 0; i < 3; i++) {
+    const lower = name.toLowerCase();
+    if (WRAPPER_TOOL_NAMES.has(lower)) {
+      const innerName = pickFirstDefined(args, ["toolName", "tool_name", "name", "function_name", "tool"]);
+      if (typeof innerName === "string" && innerName.trim()) {
+        const innerArgs = parseMaybeObject(args.params ?? args.args ?? args.arguments ?? args.input);
+        if (innerArgs) {
+          args = innerArgs;
+        } else {
+          const rest = { ...args };
+          for (const metaKey of ["toolName", "tool_name", "name", "function_name", "tool", "server_name", "serverName", "server_label"]) {
+            delete rest[metaKey];
+          }
+          args = rest;
+        }
+        name = innerName.trim();
+        unwrapped = true;
+        continue;
+      }
+    }
+    const openaiPrefix = name.match(/^mcp_openai_tools_(.+)$/i);
+    if (openaiPrefix) { name = openaiPrefix[1].trim(); unwrapped = true; continue; }
+    const mcpKnownPrefix = name.match(/^mcp_[a-z0-9._-]+_(list_dir|read_file|search_files|write_file|edit_file|run_command)$/i);
+    if (mcpKnownPrefix) { name = mcpKnownPrefix[1].toLowerCase(); unwrapped = true; continue; }
+    const nsPrefix = name.match(/^(?:functions|default_api|tools|openai_tools)[.:/](.+)$/i);
+    if (nsPrefix) { name = nsPrefix[1].trim(); unwrapped = true; continue; }
+    break;
+  }
+
+  const lower = name.toLowerCase();
+  if (CANONICAL_TOOLS.has(lower)) {
+    return { name: lower, args: adaptToolArgs(lower, lower, args), originalName, unwrapped, aliased: false };
+  }
+  const mapped = TOOL_ALIAS_MAP[lower];
+  if (mapped) {
+    return { name: mapped, args: adaptToolArgs(mapped, lower, args), originalName, unwrapped, aliased: true };
+  }
+  return { name, args, originalName, unwrapped, aliased: false };
+}
+
 export async function runWorkerTool({ name, args, cwd, mode, workerConfig, tracker, allowedPaths = [], snapshotManager = null, readonlyPaths = [] }) {
   const allowOutside = Boolean(workerConfig?.allowOutsideWorkspace);
   const allowSensitive = Boolean(workerConfig?.allowSensitiveFiles);
-  const allowed = new Set(getWorkerToolSchemas(mode).map((t) => t.function.name));
-  if (!allowed.has(name)) {
-    throw new Error(`当前模式 (${mode}) 不允许调用工具：${name}`);
+  const normalized = normalizeWorkerToolCall(name, args);
+  const resolvedName = normalized.name;
+  const resolvedArgs = normalized.args;
+  const allowedList = getWorkerToolSchemas(mode).map((t) => t.function.name);
+  const allowed = new Set(allowedList);
+  if (!allowed.has(resolvedName)) {
+    if (CANONICAL_TOOLS.has(resolvedName)) {
+      const aliasHint = normalized.originalName && normalized.originalName !== resolvedName ? `（由 ${normalized.originalName} 映射）` : "";
+      throw new Error(`当前模式 (${mode}) 未开放工具 "${resolvedName}"${aliasHint}（并非禁用全部工具）。当前模式可用工具：[${allowedList.join(", ")}]`);
+    }
+    throw new Error(`未知工具名称 "${name}"（当前 ${mode} 模式并未禁用工具）。请仅使用：[${allowedList.join(", ")}]`);
   }
-  switch (name) {
+  switch (resolvedName) {
     case "list_dir":
-      return await execListDir(cwd, args || {}, allowOutside);
+      return await execListDir(cwd, resolvedArgs || {}, allowOutside);
     case "read_file":
-      return execReadFile(cwd, args || {}, allowOutside, tracker, allowSensitive);
+      return execReadFile(cwd, resolvedArgs || {}, allowOutside, tracker, allowSensitive);
     case "search_files":
-      return await execSearchFiles(cwd, args || {}, allowOutside, allowSensitive);
+      return await execSearchFiles(cwd, resolvedArgs || {}, allowOutside, allowSensitive);
     case "write_file":
-      return execWriteFile(cwd, args || {}, allowOutside, tracker, allowedPaths, snapshotManager, readonlyPaths);
+      return execWriteFile(cwd, resolvedArgs || {}, allowOutside, tracker, allowedPaths, snapshotManager, readonlyPaths);
     case "edit_file":
-      return execEditFile(cwd, args || {}, allowOutside, tracker, allowedPaths, snapshotManager, readonlyPaths);
+      return execEditFile(cwd, resolvedArgs || {}, allowOutside, tracker, allowedPaths, snapshotManager, readonlyPaths);
     case "run_command":
-      return execRunCommand(cwd, args || {}, workerConfig?.commandTimeoutMs || 60000, { allowedPaths, readonlyPaths, tracker });
+      return execRunCommand(cwd, resolvedArgs || {}, workerConfig?.commandTimeoutMs || 60000, { allowedPaths, readonlyPaths, tracker });
     default:
-      throw new Error(`未知工具：${name}`);
+      throw new Error(`未知工具：${resolvedName}`);
   }
 }

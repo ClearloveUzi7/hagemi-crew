@@ -1,6 +1,7 @@
 // Extracted from core/spa-proxy.mjs (Wave 2.5): /api/orch*
 import { readFileSync, existsSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
+import { computeContextMetrics } from '../../vendor/external-orchestrator/lib/context-window.mjs';
 import { recordExternalUsage } from '../usage-recorder.mjs';
 import { getProviderHealthTracker, classifyErrorKind } from '../provider-health.mjs';
 import { parseSpec } from '../model-probe.mjs';
@@ -541,6 +542,13 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                 : [];
               const modifiedFiles = Array.isArray(run?.modifiedFiles) ? run.modifiedFiles.filter(Boolean) : [];
               const createdFiles = Array.isArray(run?.createdFiles) ? run.createdFiles.filter(Boolean) : [];
+              const u = run?.usage || {};
+              const ctxMetrics = computeContextMetrics({
+                promptTokens: u.prompt_tokens ?? u.promptTokens ?? u.input_tokens ?? run?.promptTokens ?? 0,
+                completionTokens: u.completion_tokens ?? u.completionTokens ?? u.output_tokens ?? run?.completionTokens ?? 0,
+                model: run?.model || '',
+                contextWindow: run?.contextWindow || 0,
+              });
               return {
                 ...rest,
                 task: fullTask,
@@ -553,6 +561,9 @@ export function createOrchRoutes({ spaDir, orchBase, router = null }) {
                 fallbackUsed: Boolean(run?.fallbackUsed),
                 buildProgressDigest: digest,
                 matchedConstraint: run?.matchedConstraint ?? null,
+                contextTokens: run?.contextTokens ?? ctxMetrics.contextTokens,
+                contextWindow: run?.contextWindow ?? ctxMetrics.contextWindow,
+                contextPercent: run?.contextPercent ?? ctxMetrics.contextPercent,
               };
             };
             const activeRunsHydrated = activeRuns.map(hydrateRun);
